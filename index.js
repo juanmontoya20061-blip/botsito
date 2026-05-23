@@ -62,7 +62,7 @@ const CONFIG = {
   prefixes: ['.'],
   botName: 'Botsito',
   ownerNumber: '573106351022',
-  fastMode: true,
+  fastMode: false,
   processOldMessages: true,
   processAppendCommands: true,
   allowedGroupJids: ['120363428932271880@g.us', '120363408911410896@g.us','120363426224779563@g.us','120363426386164722@g.us'],
