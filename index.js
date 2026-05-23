@@ -1230,8 +1230,9 @@ async function sendMessageWithTimeout(sock, from, payload, options, timeoutMs = 
 
 // ── ENVÍO DE GIF (anti-repetición mejorado) ──────────────────
 async function sendGif(sock, from, category, caption, mentions = []) {
-  if (CONFIG.fastMode) {
-    await sock.sendMessage(from, { text: caption, mentions }, sendOptions())
+if (CONFIG.fastMode) {
+    console.log('FASTMODE enviando:', caption?.slice(0, 30))
+    await sock.sendMessage(from, { text: caption, mentions }, {})
     return true
   }
   // Anti-repetición de texto de caption
