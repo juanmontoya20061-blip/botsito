@@ -1727,9 +1727,9 @@ if (stickerSource) {
   const levelLabel = { stranger:'nuevito/a',known:'conocido/a',regular:'regular del chat',friend:'amigo/a del bot',bestie:'favorito/a del sistema' }[level]
   
   const header = [
-    `🎌 *${CONFIG.botName} SYSTEM MENU* 🎌`,
+    `🎌 *${CONFIG.botName} SYSTEM MENU V2* 🎌`,
     `┌───────────────────────────┐`,
-    `│  🤖 BOT ACTIVE STATUS     │`,
+    `│  🤖 BOT ACTIVE STATUS V2  │`,
     `│  ─────────────────────    │`,
     `│  conexión: estable 🔥     │`,
     `│  moral: Real 😏`,
@@ -1799,7 +1799,7 @@ if (stickerSource) {
 `/cerrargrupo /abrirgrupo /link /todos /del\n` +
 `/antilink on/off\n\n` +
 
-    `⚠️ *Sistema:* "El caos está bajo control… pero me vale verga."`
+    `⚠️ *Sistema:* "El caos está bajo control."`
 
   await sendGif(sock, from, 'menu', menuText)
   return
