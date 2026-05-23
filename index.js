@@ -1334,7 +1334,10 @@ async function startBot() {
   activeSock = sock
 
   sock.ev.on('connection.update', ({ connection, lastDisconnect, qr }) => {
-    if (qr) { console.log('Escanea el QR:'); qrcode.generate(qr, { small: true }) }
+   if (qr) {
+  console.log('QR_DATA:' + qr)
+  qrcode.generate(qr, { small: true })
+}
     if (connection === 'open') {
       console.log('Bot conectado!')
       acceptMessagesAfterMs = Date.now()
