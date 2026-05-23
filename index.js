@@ -1793,10 +1793,11 @@ if (stickerSource) {
     `/modo18 on/off /caliente /coquetear18 @u\n` +
     `/hotship @u /verdad18 /reto18\n\n` +
 
-    `*🛠 ADMIN*\n` +
-    `/kick @u /banear @u /promote @u /demote @u\n` +
-    `/warn @u /unwarn @u /warnings @u\n` +
-    `/cerrargrupo /abrirgrupo /link /todos /del\n\n` +
+   `*🛠 ADMIN*\n` +
+`/kick @u /banear @u /promote @u /demote @u\n` +
+`/warn @u /unwarn @u /warnings @u\n` +
+`/cerrargrupo /abrirgrupo /link /todos /del\n` +
+`/antilink on/off\n\n` +
 
     `⚠️ *Sistema:* "El caos está bajo control… pero me vale verga."`
 
@@ -3158,7 +3159,7 @@ if (comando === 'coger') {
     await sendText(sock, from, `Anti-link está: ${estado}\nUsa /antilink on para activar\nUsa /antilink off para desactivar`, [], 'antilink')
     return
   }
-  getGroupSettings(from).antilink = value === 'on'
+ getGroupSettings(from).antilink = val === 'on'
   await sendGif(sock, from, 'antilink',
     val === 'on'
       ? 'Anti-link ACTIVADO. Los links serán eliminados automáticamente.'
