@@ -237,7 +237,7 @@ const COMMAND_ALIASES = {
 }
 
 const INTERNAL_COMMAND_KEYS = new Set([
-  'bienvenida','salida','antilink','sticker','sticker_error',
+  'bienvenida','salida','sticker','sticker_error',
   'desconocido','ejemplo','permiso','bot_admin','play_error',
 ])
 
