@@ -1209,6 +1209,7 @@ async function prepareCachedGifFile(category) {
 }
 
 function warmGifCache(categories = CONFIG.gifWarmupCategories) {
+  if (CONFIG.fastMode) return  // <-- agrega esta línea
   for (const cat of categories) {
     const key = safeCacheName(gifFor(cat, 'happy'))
     if (gifWarmupStarted.has(key)) continue
