@@ -1617,8 +1617,9 @@ if (type === 'notify' && isGroup && text && /(https?:\/\/|wa\.me\/|chat\.whatsap
               // solo narra 1 de cada 4 mensajes para no ser invasivo
               if (Math.random() < 0.25) {
                 const tmpl = pickFresh(NARRATOR_TEMPLATES.message, `narr:${from}`, recentNarratorPhrases, 4)
-               const narration = tmpl
+              const narration = tmpl
   .replace('{sender}', userNickname(sender, senderName))
+  .replace('{text}', text.slice(0, 60) + (text.length > 60 ? '…' : ''))
                 await delay(800)
                 await sock.sendMessage(from, { text: narration }).catch(() => {})
               }
