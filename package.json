@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node index.js",
     "check": "node --check index.js",
-    "test": "node --check index.js"
+    "test": "node --check index.js",
+    "postinstall": "node -e \"require('fs').mkdirSync('bin', {recursive:true})\""
   },
   "keywords": [],
   "author": "",

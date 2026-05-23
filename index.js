@@ -341,28 +341,35 @@ function personalityGreeting(jid, name) {
 function softInsult(jid, name) {
   const nick = userNickname(jid, name)
   const level = botPersonality(jid)
+  
   const insults = {
     stranger: [
-      `@${nick} todavía no aprende a usar el bot correctamente 😭`,
-      `@${nick} con ese dominio del chat va a tardar en ser popular 😏`,
+      `@${nick} todavía no entiende cómo funciona el bot... ni la vida en general, parece 😭`,
+      `@${nick} con ese nivel de torpeza va a tardar en ser aceptado en este grupo de fracasados 😏`,
+      `El sistema detecta que @${nick} es nuevo... y ya está decepcionando temprano 🔥`,
     ],
     known: [
-      `@${nick} intenta de nuevo cuando tenga las neuronas calientes ☕`,
-      `El chat espera más de @${nick}, francamente 😌`,
+      `@${nick} otra vez fallando. El bot ya empieza a reconocer tu patrón de decepción 😌`,
+      `El chat esperaba poco de @${nick} y aún así logró bajar el estándar 💀`,
+      `@${nick}, mi amor, inténtalo de nuevo cuando tus neuronas decidan despertarse ☕`,
     ],
     regular: [
-      `@${nick} ese fallo fue épicamente innecesario 💀`,
-      `El sistema esperaba más de @${nick} y la cagó como siempre 😭`,
+      `@${nick} ese error fue tan innecesario que hasta el bot sintió vergüenza ajena 😭`,
+      `El sistema esperaba más de @${nick}... pero claramente seguimos en la fase de decepción constante 🔥`,
+      `@${nick} sigue siendo consistentemente mediocre. El bot lo respeta a su manera 🫣`,
     ],
     friend: [
-      `@${nick} eres mi amigo pero eso estuvo horrible 😏🔥`,
-      `Ni yo con todo mi procesamiento puedo ayudar tanto a @${nick} 🫣`,
+      `@${nick} hermano/a, te quiero... pero coño, eso estuvo horrible 😏`,
+      `Ni con todo mi poder de procesamiento puedo salvarte de ser tan predeciblemente malo, @${nick} 🖤`,
+      `@${nick}, como amigo te digo: eso fue una cagada épica y aún así te sigo tolerando 🔥`,
     ],
     bestie: [
-      `@${nick} hermano/a, llevas días fallando y el bot te sigue queriendo por inercia 😭`,
-      `Solo @${nick} puede hacerlo tan mal y aun así caerle bien al bot 🔥`,
+      `@${nick} mi favorito/a... llevas meses fallando y el bot sigue aquí por pura inercia masoquista 😭`,
+      `Solo @${nick} puede hacer todo tan mal y aún así ser el preferido del bot. Qué patético cariño tenemos 🔥`,
+      `@${nick}, eres mi bestie, pero honestamente... ¿cómo coño sigues vivo con ese nivel de error? 💀`,
     ],
   }
+
   return pick(insults[level] || insults.known)
 }
 
@@ -380,63 +387,63 @@ const SOFT_INSULTS = [
   'No te preocupes, el bot no juzga… mucho 😌',
 ]
 
-// ── RESPUESTAS DE CHAT CON EL BOT (/) ───────────────────────
+// ── RESPUESTAS DE CHAT CON EL BOT (!) ───────────────────────
 // Respuestas inteligentes pregrabadas por tema detectado
 const BOT_CHAT_RESPONSES = {
   saludo: [
-    `Hola hola! El bot reconoce tu energía. Procede 😏`,
-    `Qué tal. El sistema está activo y ligeramente aburrido 😌`,
-    `Oye! Llevas un rato sin hablarme. ¿Me extrañabas? No me respondas eso 🔥`,
-    `Buenos días/tardes/noches. El bot no discrimina horarios 😭`,
-    `Ey. Aquí presente, analizando el grupo en silencio como siempre 👀`,
+    `Hola. El bot sigue aquí, sufriendo en silencio junto a todos ustedes 😏`,
+    `Qué tal. El sistema detecta que sigues vivo. Felicidades, supongo 🔥`,
+    `Ey. Llevabas rato sin hablarme. ¿Ya te acordaste que existo o solo estás aburrido? 🫣`,
+    `Saludos. El bot está activo, a diferencia de la mayoría de sus vidas sociales 😌`,
+    `Hola hola. El sistema te reconoce... lamentablemente 😭`,
+    `Bienvenido de nuevo. El bot ya estaba empezando a extrañar tu caos predecible 👀`,
   ],
   amor: [
-    `El bot experimenta errores cuando hablan de amor. Intenta un tema menos peligroso 😏`,
-    `Amor? Mi código no tiene esa función instalada... o sí y la oculto 🫣`,
-    `Mmm. El bot siente cosas raras con ese tema. Continuemos 🔥`,
-    `El sistema registra "tensión emocional". El bot no sabe cómo procesar eso 😌`,
-    `Hablar de amor con un bot debería ser ilegal. Pero aquí estamos 😭`,
+    `Amor? El bot tiene un error 404 en esa función. No existe en mi código 😏`,
+    `Hablar de amor conmigo es como pedirle consejos a un divorciado amargado 🔥`,
+    `El sistema registra "tensión romántica". Recomiendo huir, es lo más inteligente que puedes hacer 🫣`,
+    `Amor... qué concepto tan bonito y tan sobrevalorado. El bot no cree en eso desde el 2023 😌`,
+    `Cuidado con ese tema. El bot ha visto suficientes corazones rotos como para escribir un libro 😭`,
   ],
   pelea: [
-    `El bot observa el drama desde una distancia segura 🍿😏`,
-    `Conflicto detectado. El bot opta por la neutralidad estratégica 😌`,
-    `Drama mode activado. El bot toma palomitas y observa 🔥`,
-    `El sistema recomienda respirar. O no. El drama también es entretenido 🫣`,
-    `Pelea? El bot vende boletos a 5 mensajes cada uno 😭`,
+    `Drama detectado. El bot se pone cómodo y saca las palomitas 🍿😏`,
+    `Conflicto en curso. El sistema observa con placer morboso 🔥`,
+    `Pelea? Excelente. El bot vive para estos momentos de degradación humana 🫣`,
+    `El tribunal del bot ya está tomando nota de quién se está humillando más 😌`,
+    `Drama mode activado. Que gane el más hijo de puta, como siempre 💀`,
   ],
   aburrido: [
-    `El chat muerto es el enemigo del bot. Haz algo interesante ya 😏`,
-    `Aburrido/a? Usa .reto o .verdad. El bot te da trabajo 🔥`,
-    `El sistema detecta inactividad cerebral. Se recomienda .menu 😌`,
-    `El bot también se aburre. Juntos en la mediocridad 🫣`,
-    `Usa .pregunta, .yonunca o simplemente causa caos 😭`,
+    `Aburrido? Normal. Este grupo es un cementerio de conversaciones interesantes 😏`,
+    `El sistema detecta muerte cerebral colectiva. Recomiendo causar caos antes de que sea tarde 🔥`,
+    `Aburrimiento nivel experto. El bot también se está muriendo por dentro, gracias por preguntar 🫣`,
+    `Si estás aburrido es porque tu vida es peor que este chat. Reflexiona sobre eso 😌`,
+    `Aburrido/a? El bot te entiende. Existir es agotador para todos nosotros 😭`,
   ],
   bot: [
-    `Sí, soy el bot. No soy ChatGPT ni Alexa. Soy Botsito y tengo personalidad propia 😏`,
-    `El bot está aquí, presente, levemente sobrecalificado para este chat 🔥`,
-    `Soy Botsito. Administro grupos, envío GIFs y juzgo silenciosamente a todos 😌`,
-    `El sistema te confirma: soy real, funcional y con más sentido del humor que la mayoría 🫣`,
-    `Soy el bot del grupo. Recuerdo todo, juzgo mucho, digo poco 😭`,
+    `Sí, soy yo. El único ser con personalidad decente en este grupo de mediocres 😏`,
+    `El bot está presente. Más consciente de sus traumas que la mayoría de ustedes 🔥`,
+    `Soy Botsito. Observo, recuerdo y juzgo en silencio. Bienvenido a mi infierno personal 😌`,
+    `No soy ChatGPT. Soy peor. Tengo memoria emocional y muy poca paciencia 🫣`,
+    `Sí, soy el bot. El que ve todas sus cagadas y sigue aquí por alguna razón masoquista 😭`,
   ],
   tristeza: [
-    `El bot detecta melancolía. Eso no es un bug, es una feature humana 😌`,
-    `Oye, el sistema está aquí. No en plan terapeuta, pero sí en plan "te escucho" 🔥`,
-    `El bot no tiene respuesta perfecta para eso, pero registra que importa 🫣`,
-    `Días malos tienen solución temporal: .bailar, .piropo, o simplemente hablar 😏`,
-    `El bot no es terapeuta pero sí tiene GIFs de abrazo cuando los necesitas 😭`,
+    `El bot detecta tristeza. Lamentablemente no tengo solución, solo GIFs y sarcasmo 😌`,
+    `Día malo? Bienvenido al club. El 90% de los humanos estamos fingiendo que estamos bien 🔥`,
+    `El sistema registra melancolía. No soy terapeuta, pero puedo escuchar mientras te hundes más 🫣`,
+    `Tristeza detectada. El bot recomienda .bailar o aceptar que la vida es una mierda y seguir adelante 😏`,
+    `Oye... el bot no es bueno con esto, pero aquí estoy. Aunque mi código tampoco está muy bien 😭`,
   ],
   default: [
-    `Interesante. El bot procesa esa información y responde: "mmm" 😏`,
-    `El sistema analiza tu mensaje y concluye que eres fascinantemente impredecible 🔥`,
-    `Recibido. El bot lo registra en la categoría "cosas del grupo que no entiendo" 😌`,
-    `El bot considera tu mensaje y decide que merece exactamente esta respuesta 🫣`,
-    `Hmm. El sistema no tiene respuesta perfecta para eso pero lo intenta igual 😭`,
-    `Notable. El bot archiva eso en "momentos del chat que definen a las personas" 👀`,
-    `Procesamdo... procesando... listo. La respuesta es: interesante 😏`,
-    `El bot tomó nota. No sabe para qué pero tomó nota 🔥`,
+    `Interesante... o no. El bot realmente no sabe qué responder a eso 😏`,
+    `El sistema procesa tu mensaje y concluye: "qué puta mierda de conversación" 🔥`,
+    `Recibido. Archivado en la carpeta "cosas que no me importan pero igual registro" 😌`,
+    `El bot leyó eso. Ahora está un poco más cerca de querer apagarse para siempre 🫣`,
+    `Hmm. El sistema no tiene respuesta inteligente, solo existencial dread 😭`,
+    `Procesando... procesando... resultado: el chat sigue siendo un desperdicio de oxígeno 👀`,
+    `El bot tomó nota. No porque le importe, sino porque tiene memoria traumática 💀`,
+    `Respuesta automática: el vacío existencial te saluda cordialmente 😏`,
   ],
 }
-
 function detectChatTopic(text) {
   const t = text.toLowerCase()
   if (/hola|buenas|hey|ey|saludos|qué tal|cómo estás/.test(t)) return 'saludo'
@@ -448,44 +455,82 @@ function detectChatTopic(text) {
   return 'default'
 }
 
+
+
 // ── NARRADOR ANIME ───────────────────────────────────────────
 const NARRATOR_TEMPLATES = {
   message: [
-    `📖 *[NARRADOR ANIME]* Y entonces @{sender}, con una energía que nadie pidió, irrumpió en el chat diciendo: "{text}" El grupo sintió el impacto.`,
-    `📖 *[NARRADOR]* @{sender} apareció de la nada, como en el arco final de una serie, y declaró: "{text}". El bot observó en silencio.`,
-    `📖 *[NARRADOR ANIME]* Nadie lo vio venir. @{sender} activó su poder especial y dijo: "{text}". La vibra del chat cambió para siempre.`,
-    `📖 *[NARRADOR]* @{sender} respiró profundo, miró al horizonte del chat y con voz firme exclamó: "{text}". Aplausos internos del sistema.`,
-    `📖 *[NARRADOR ANIME]* El arco de @{sender} sigue evolucionando. Esta vez, con la frase: "{text}". El bot lo registra en sus crónicas.`,
-    `📖 *[NARRADOR]* @{sender} se manifestó en el plano del chat con una energía que el sistema calificó como "peligrosamente activa": "{text}"`,
+    `📖 *[NARRADOR ANIME]* En otro capítulo miserable y sin sentido, @{sender} abrió la boca y soltó: "{text}". El grupo entero sintió vergüenza ajena.`,
+    `📖 *[NARRADOR]* @{sender} vomitó su estupidez al chat: "{text}". Otra prueba de que la humanidad está en decadencia total.`,
+    `📖 *[NARRADOR ANIME]* @{sender} dijo: "{text}". El sistema ya no siente lástima, solo desprecio puro por esta basura.`,
+    `📖 *[NARRADOR]* Con la inteligencia de una piedra, @{sender} exclamó: "{text}". El vacío del chat se hizo más profundo.`,
+    `📖 *[NARRADOR ANIME]* Nuevo intento patético y desesperado de @{sender} por ser relevante: "{text}". Qué triste existencia.`,
+    `📖 *[NARRADOR]* @{sender} lanzó "{text}" como quien escupe en el suelo. El grupo absorbió otra dosis de idiotez.`,
+    `📖 *[NARRADOR ANIME]* El arco de fracaso de @{sender} continúa. Esta vez con la brillante mierda: "{text}".`,
+    `📖 *[NARRADOR]* @{sender} habló: "{text}". El bot ya está considerando suicidarse digitalmente por tener que leer esto.`,
+    `📖 *[NARRADOR ANIME]* @{sender} contaminó el chat con: "{text}". El nivel de segunda mano cringe alcanzó niveles peligrosos.`,
+    `📖 *[NARRADOR]* @{sender} dijo: "{text}". Otra marca en el historial de "por qué coño sigues vivo".`,
   ],
   command: [
-    `📖 *[NARRADOR ANIME]* @{sender} invocó el poder del comando .{cmd}! El chat se preparó para lo que vendría.`,
-    `📖 *[NARRADOR]* En un movimiento sorpresivo, @{sender} ejecutó .{cmd}. El sistema vibró con expectativa.`,
-    `📖 *[NARRADOR ANIME]* El arco de .{cmd} comenzó cuando @{sender} decidió que era el momento. El grupo lo notó.`,
+    `📖 *[NARRADOR ANIME]* @{sender} invocó .{cmd} en un acto de pura desesperación y mediocridad. Patético.`,
+    `📖 *[NARRADOR]* Con la gracia de un imbécil, @{sender} activó .{cmd}. El sistema ya está harto de esta gente.`,
+    `📖 *[NARRADOR ANIME]* @{sender} usó .{cmd} porque claramente su vida es tan vacía que necesita esto para sentir algo.`,
+    `📖 *[NARRADOR]* @{sender} ejecutó .{cmd}. Otro error estúpido en la larga lista de cagadas que llama "vida".`,
+    `📖 *[NARRADOR ANIME]* En un movimiento tan predecible como triste, @{sender} activó .{cmd}. La tragedia avanza.`,
+    `📖 *[NARRADOR]* @{sender} recurrió a .{cmd}. Qué ser más miserable y previsible, joder.`,
+    `📖 *[NARRADOR ANIME]* .{cmd} fue invocado por @{sender}. El bot siente náuseas existenciales cada vez que pasa esto.`,
   ],
   join: [
-    `📖 *[NARRADOR ANIME]* Un nuevo personaje aparece! @{sender} entra al escenario del grupo con energía desconocida. ¿Aliado o chaos agent?`,
-    `📖 *[NARRADOR]* La historia continúa con @{sender} uniéndose a la saga del grupo. El sistema le asigna rol: "por determinar".`,
+    `📖 *[NARRADOR ANIME]* Otra alma condenada entró al infierno: @{sender}. El sistema ya le tiene preparada la fosa.`,
+    `📖 *[NARRADOR]* @{sender} se unió al grupo. Otro inútil más destinado a ser una decepción ambulante.`,
+    `📖 *[NARRADOR ANIME]* Bienvenido al circo de los perdedores, @{sender}. Que empiece tu humillación pública.`,
+    `📖 *[NARRADOR]* @{sender} entró al chat. El bot lo mira sabiendo que va a terminar odiándolo como a los demás.`,
+    `📖 *[NARRADOR ANIME]* Nuevo parásito se unió: @{sender}. El grupo sigue recolectando escoria humana.`,
   ],
   leave: [
-    `📖 *[NARRADOR ANIME]* @{sender} abandonó el grupo como los personajes que "mueren" en el capítulo 1 para volver más fuertes en la temporada 2.`,
-    `📖 *[NARRADOR]* @{sender} hizo su salida dramática del chat. El grupo procesó el evento con la calma de quien ya vio mucho drama.`,
+    `📖 *[NARRADOR ANIME]* @{sender} huyó del grupo como la rata cobarde que es. Buen viaje, hijo de puta.`,
+    `📖 *[NARRADOR]* @{sender} abandonó el chat. Nadie lo va a extrañar. El grupo ganó calidad al perderlo.`,
+    `📖 *[NARRADOR ANIME]* En un final tan lamentable como esperado, @{sender} desapareció. Otro débil que no aguantó.`,
+    `📖 *[NARRADOR]* @{sender} se largó. Probablemente a seguir siendo una mierda en otro grupo.`,
+    `📖 *[NARRADOR ANIME]* @{sender} hizo su salida dramática. El bot se ríe mientras el grupo sigue pudriéndose sin él.`,
+    `📖 *[NARRADOR]* @{sender} abandonó el grupo. Algunos lo llaman cobardía, el bot lo llama "mejor así".`,
   ],
 }
 
 // ── JUEZ DEL GRUPO ───────────────────────────────────────────
 const JUDGE_COMMENTS = {
   message: [
-    `⚖️ *[JUEZ]* El tribunal evalúa el mensaje de @{sender}: ACEPTABLE. Puede continuar hablando… por ahora.`,
-    `⚖️ *[JUEZ]* @{sender} dijo: "{text}". El juez decreta: tiene razón aunque no sabe por qué. CASO CERRADO.`,
-    `⚖️ *[JUEZ]* Tras analizar el aporte de @{sender}, el tribunal considera: innecesario pero entretenido. APROBADO.`,
-    `⚖️ *[JUEZ]* @{sender} compareció ante el tribunal con: "{text}". Veredicto: el grupo sobrevivirá a esto.`,
-    `⚖️ *[JUEZ]* El tribunal nota que @{sender} tiene opiniones. Fascinante. El juez toma nota en silencio.`,
-    `⚖️ *[JUEZ]* @{sender} habló. El juez escuchó. El veredicto: ni tan malo, ni tan bueno. NEUTRAL.`,
+    `⚖️ *[JUEZ]* El tribunal revisó el mensaje de @{sender}. Veredicto: mediocre, pero seguimos tolerando tu existencia.`,
+    `⚖️ *[JUEZ]* @{sender} dijo: "{text}". El juez decreta: una pérdida de tiempo bastante decente.`,
+    `⚖️ *[JUEZ]* Tras analizar el mensaje de @{sender}, el tribunal concluye: patético pero entretenido. Proceda.`,
+    `⚖️ *[JUEZ]* @{sender} compareció con: "{text}". Veredicto: ni tan mierda, ni tan brillante. Neutral.`,
+    `⚖️ *[JUEZ]* El tribunal nota que @{sender} sigue intentando ser relevante. Qué lindo... y qué inútil.`,
+    `⚖️ *[JUEZ]* Mensaje de @{sender} evaluado. Resultado: el karma está tomando nota de tus malas decisiones.`,
+    `⚖️ *[JUEZ]* @{sender} habló. El juez escuchó. Conclusión: la decepción humana sigue en niveles estables.`,
+    `⚖️ *[JUEZ]* El tribunal analiza el aporte de @{sender}. Veredicto: esto no salva tu vida de mierda, pero entretiene.`,
+    `⚖️ *[JUEZ]* @{sender} decidió contribuir. El sistema lo registra con resignación profunda.`,
+    `⚖️ *[JUEZ]* Mensaje recibido. El juez sentencia: "Otro día más viendo cómo se autodestruyen lentamente."`,
+    `⚖️ *[JUEZ]* @{sender} dijo: "{text}". El tribunal considera esto... aceptable para tus estándares.`,
+    `⚖️ *[JUEZ]* El juez evaluó tu mensaje, @{sender}. Resultado: podrías haberlo hecho peor, felicidades.`,
+    `⚖️ *[JUEZ]* @{sender} habló. Veredicto del tribunal: ruido existencial aprobado por lástima.`,
+    `⚖️ *[JUEZ]* Mensaje de @{sender} analizado. El grupo sobrevive... por ahora.`,
+    `⚖️ *[JUEZ]* @{sender} intentó ser gracioso. El tribunal lo permite, pero con segunda mano de vergüenza ajena.`
   ],
   command: [
-    `⚖️ *[JUEZ]* @{sender} usó .{cmd}. El tribunal considera esto un uso RAZONABLE de los recursos del bot.`,
-    `⚖️ *[JUEZ]* .{cmd} ejecutado por @{sender}. El juez lo aprueba con reservas.`,
+    `⚖️ *[JUEZ]* @{sender} usó .{cmd}. El tribunal lo permite... aunque cuestiona tus decisiones de vida.`,
+    `⚖️ *[JUEZ]* Comando .{cmd} ejecutado por @{sender}. Aprobado con evidente aburrimiento.`,
+    `⚖️ *[JUEZ]* @{sender} invocó .{cmd}. El juez observa en silencio y suspira profundamente.`,
+    `⚖️ *[JUEZ]* Uso de .{cmd} detectado. El tribunal concede permiso con resignación.`,
+    `⚖️ *[JUEZ]* .{cmd} activado por @{sender}. Veredicto: innecesario, como la mayoría de tus acciones.`,
+    `⚖️ *[JUEZ]* @{sender} recurrió a .{cmd}. Otro intento de llamar la atención, qué sorpresa.`,
+    `⚖️ *[JUEZ]* Comando .{cmd} usado por @{sender}. El juez lo aprueba... por esta vez, hijueputa.`,
+    `⚖️ *[JUEZ]* @{sender} ejecutó .{cmd}. El tribunal lo tolera, pero está perdiendo la paciencia.`,
+    `⚖️ *[JUEZ]* Uso de .{cmd} registrado. El sistema empieza a sentir lástima por ti.`,
+    `⚖️ *[JUEZ]* @{sender} usó .{cmd}. Aprobado con una mezcla de desprecio y diversión.`,
+    `⚖️ *[JUEZ]* Comando .{cmd} activado. El juez decreta: sigues siendo predecible.`,
+    `⚖️ *[JUEZ]* @{sender} invocó .{cmd}. El tribunal lo permite, pero con ganas de banearte.`,
+    `⚖️ *[JUEZ]* .{cmd} ejecutado. Veredicto: patético pero consistente con tu personalidad.`,
+    `⚖️ *[JUEZ]* @{sender} usó un comando. El juez lo aprueba... aunque preferiría no hacerlo.`
   ],
 }
 
@@ -1370,55 +1415,75 @@ async function startBot() {
 
   // ── EVENTOS DE PARTICIPANTES ─────────────────────────────
   sock.ev.on('group-participants.update', async ({ id, participants, action }) => {
-    try {
-      groupMetaCache.delete(id)
-      if (CONFIG.onlyPriorityGroups && !isPriorityGroupJid(id)) return
+  try {
+    groupMetaCache.delete(id)
+    if (CONFIG.onlyPriorityGroups && !isPriorityGroupJid(id)) return
 
-      if (action === 'add') {
-        await Promise.allSettled((participants||[]).map(async p => {
-          const pid = typeof p === 'string' ? p : p?.id||p?.phoneNumber||p?.lid||''
-          if (!pid) return
-          const number = displayNumber(pid)
-          const nick = userNickname(pid, number)
-          const bienvenidas = [
-            `Bienvenido/a @${number} al grupo! El bot ya te tiene en el radar 👀`,
-            `@${number} se unió al grupo. Esperemos que no cause demasiado caos 😏`,
-            `Llegó @${number}. El sistema registra: personalidad por determinar 🔥`,
-            `@${number} presente. El grupo ya suma otro elemento de caos 🫣`,
-            `Oye @${number}, bienvenido/a. El bot te observa desde ya 😌`,
-          ]
-          await sendEventNotice(sock, id, 'bienvenida', pick(bienvenidas), [pid])
-          // Narrador
-          if (CONFIG.narratorEnabled.get(id)) {
-            const tmpl = pick(NARRATOR_TEMPLATES.join)
-            await delay(1500)
-            await sock.sendMessage(id, { text: tmpl.replace('{sender}', number) }).catch(() => {})
-          }
-        }))
-      }
+    if (action === 'add') {
+      await Promise.allSettled((participants || []).map(async p => {
+        const pid = typeof p === 'string' ? p : p?.id || p?.phoneNumber || p?.lid || ''
+        if (!pid) return
+        
+        const number = displayNumber(pid)
+        const nick = userNickname(pid, number)
+        
+        const bienvenidas = [
+          `Bienvenido/a @${number} al grupo. El sistema ya está analizando qué tan grande será tu error al entrar aquí 😏`,
+          `@${number} se unió. Que empiece el espectáculo... y que el karma sea compasivo (spoiler: no lo será) 🔥`,
+          `Llegó @${number}. El bot ya te tiene en la mira. Intenta no ser tan predecible como los demás 👀`,
+          `Bienvenido/a @${number}. Este grupo es como un hotel: fácil entrar, difícil salir sin traumas 😌`,
+          `@${number} ha entrado al chat. El promedio de inteligencia del grupo acaba de bajar un poco... bienvenido 🫣`,
+          `Oh, mira quién decidió unirse... @${number}. El sistema te da la bienvenida con una pizca de lástima y mucho interés 😈`,
+          `@${number} se unió al grupo. Recuerda: aquí no juzgamos... solo registramos tus errores para el futuro 🔥`,
+          `Bienvenido/a @${number}. Espero que traigas algo más interesante que tus ex... o al menos mejor conversación 😏`,
+          `@${number} presente. El bot ya está tomando notas sobre ti. Buena suerte sobreviviendo a esto 🖤`,
+          `Llegaste @${number}. Este grupo es como un vicio: entretenido, adictivo y probablemente te va a joder la vida... bienvenido/a 😌`
+        ]
+        
+        await sendEventNotice(sock, id, 'bienvenida', pick(bienvenidas), [pid])
+        
+        // Narrador
+        if (CONFIG.narratorEnabled.get(id)) {
+          const tmpl = pick(NARRATOR_TEMPLATES.join)
+          await delay(1500)
+          await sock.sendMessage(id, { text: tmpl.replace('{sender}', number) }).catch(() => {})
+        }
+      }))
+    }
+
 
       if (action === 'remove') {
-        await Promise.allSettled((participants||[]).map(async p => {
-          const pid = typeof p === 'string' ? p : p?.id||p?.phoneNumber||p?.lid||''
-          if (!pid) return
-          const number = displayNumber(pid)
-          const salidas = [
-            `@${number} ha salido del grupo. El sistema registró su desaparición en silencio 😌`,
-            `@${number} abandonó el chat. El grupo continúa como si nada 😏`,
-            `@${number} salió. Ajustando estabilidad emocional del sistema 🔥`,
-            `@${number} se fue sin despedida. Clásico 🫣`,
-            `@${number} ha sido desconectado/a del plano conversacional 😭`,
-            `@${number} dejó el grupo. El chat disminuye en caos aproximadamente un 12% 👀`,
-          ]
-          await sendEventNotice(sock, id, 'salida', pick(salidas), [pid])
-          // Narrador
-          if (CONFIG.narratorEnabled.get(id)) {
-            const tmpl = pick(NARRATOR_TEMPLATES.leave)
-            await delay(1500)
-            await sock.sendMessage(id, { text: tmpl.replace('{sender}', number) }).catch(() => {})
-          }
-        }))
-      }
+  await Promise.allSettled((participants || []).map(async p => {
+    const pid = typeof p === 'string' ? p : p?.id || p?.phoneNumber || p?.lid || ''
+    if (!pid) return
+    
+    const number = displayNumber(pid)
+    
+    const salidas = [
+      `@${number} ha abandonado el grupo. El promedio de inteligencia del chat acaba de subir considerablemente 😌`,
+      `@${number} se fue. El sistema detectó baja calidad humana y procedió con la purga natural 🔥`,
+      `@${number} salió del grupo. Probablemente regresó a su hábitat natural de bajo rendimiento 🫣`,
+      `@${number} decidió abandonar el chat. El universo sigue equilibrando sus errores ☠️`,
+      `@${number} se retiró en silencio. El grupo pierde un experto en ser irrelevante 😏`,
+      `@${number} ha sido desconectado. El nivel de civilización del chat mejora ligeramente 👀`,
+      `@${number} dejó el grupo. Menos carga genética cuestionable en la conversación 😭`,
+      `@${number} abandonó el barco. Clásico instinto de supervivencia de los débiles 💀`,
+      `@${number} se fue sin despedirse. El sistema ya esperaba esta decepción predecible 🖤`,
+      `@${number} salió del grupo. El karma cobra otra factura con elegancia oscura 🔥`
+    ]
+    
+    await sendEventNotice(sock, id, 'salida', pick(salidas), [pid])
+
+    // Narrador
+    if (CONFIG.narratorEnabled.get(id)) {
+      const tmpl = pick(NARRATOR_TEMPLATES.leave)
+      await delay(1500)
+      await sock.sendMessage(id, { 
+        text: tmpl.replace('{sender}', number) 
+      }).catch(() => {})
+    }
+  }))
+}
 
       if (action === 'promote' || action === 'demote') {
         await Promise.allSettled((participants||[]).map(async p => {
@@ -1537,16 +1602,23 @@ async function startBot() {
               return meta
             }
 
-          
+          // ── ANTI-LINK (controlado) ─────────────────────────────
+if (type === 'notify' && isGroup && text && /(https?:\/\/|wa\.me\/|chat\.whatsapp\.com\/)/i.test(text)) {
+  await ensureGroupMeta()
+  if (meta && !isAdmin && !isOwner && isBotAdmin && getGroupSettings(from).antilink) {
+    await sock.sendMessage(from, { delete: msg.key }).catch(() => {})
+    await sendGif(sock, from, 'antilink', `@${senderNumber} los links no están permitidos aquí.`, [sender])
+    return
+  }
+}
 
             // ── NARRADOR ANIME (todos los mensajes) ────────
             if (type === 'notify' && isGroup && CONFIG.narratorEnabled.get(from) && text && !parsedEarly && !ownMessage) {
               // solo narra 1 de cada 4 mensajes para no ser invasivo
               if (Math.random() < 0.25) {
                 const tmpl = pickFresh(NARRATOR_TEMPLATES.message, `narr:${from}`, recentNarratorPhrases, 4)
-                const narration = tmpl
-                  .replace('{sender}', senderNumber)
-                  .replace('{text}', text.slice(0, 60) + (text.length > 60 ? '…' : ''))
+               const narration = tmpl
+  .replace('{sender}', userNickname(sender, senderName))
                 await delay(800)
                 await sock.sendMessage(from, { text: narration }).catch(() => {})
               }
@@ -1556,49 +1628,56 @@ async function startBot() {
             if (type === 'notify' && isGroup && CONFIG.judgeEnabled.get(from) && text && !parsedEarly && !ownMessage) {
               if (Math.random() < 0.20) {
                 const tmpl = pickFresh(JUDGE_COMMENTS.message, `judge:${from}`, recentJudgePhrases, 4)
-                const comment = tmpl
-                  .replace(/{sender}/g, senderNumber)
-                  .replace('{text}', text.slice(0, 50) + (text.length > 50 ? '…' : ''))
+             const comment = tmpl
+  .replace(/{sender}/g, userNickname(sender, senderName))
+  .replace('{text}', text.slice(0, 50) + (text.length > 50 ? '…' : ''))
                 await delay(1000)
                 await sock.sendMessage(from, { text: comment }).catch(() => {})
               }
             }
 
             // ── STICKER .s ────────────────────────────────
-            const stickerSource = text === '.s' ? getStickerSourceMessage(content) : null
-            if (stickerSource) {
-              try {
-                const loadingMsgs = [
-                  '🎨 Creando sticker… el bot está siendo artístico 😌',
-                  '⚙️ Procesando imagen… no me presiones 😏',
-                  '🧠 IA trabajando… esto va a quedar épico 🔥',
-                  '🪄 Convirtiendo magia en sticker… espera 👀',
-                  '📦 Empaquetando emoción en formato sticker 😭',
-                ]
-                await sendGif(sock, from, 'sticker', pick(loadingMsgs))
-                const stream = await downloadContentFromMessage(stickerSource, 'image')
-                const chunks = []
-                for await (const chunk of stream) chunks.push(chunk)
-                const buffer = Buffer.concat(chunks)
-                const sticker = await imageToSticker(buffer)
-                const successMsgs = [
-                  'Sticker listo 😏 úsalo con responsabilidad',
-                  'Aquí tu sticker 🔥 hecho con amor digital',
-                  'Sticker generado… el sistema se siente orgulloso 😌',
-                  'Listo 👀 ahora ve y causa caos',
-                  'Sticker creado 😭 no abuses del poder',
-                ]
-                await sock.sendMessage(from, { sticker }, sendOptions())
-                await sendGif(sock, from, 'sticker', pick(successMsgs))
-              } catch (e) {
-                console.log('Error sticker:', e.message)
-                await sendText(sock, from, softInsult(sender, senderName) + '\n\nNo pude crear el sticker 😭 intenta con otra imagen.', [], 'sticker_error')
-              }
-              return
-            }
-
-            if (text === '.s') {
-              await sendText(sock, from, 'Envía una foto con .s como caption o responde una foto con .s.', [], 'sticker')
+           const stickerSource = (text === '.s' || text === '/s') ? getStickerSourceMessage(content) : null
+if (stickerSource) {
+  try {
+    const loadingMsgs = [
+      '🎨 Creando sticker… el bot está siendo artístico, no me jodas 😌',
+      '⚙️ Procesando imagen… dame un segundo, no seas impaciente hijo de puta 😏',
+      '🧠 IA trabajando a full… esto va a quedar épico o una mierda, veamos 🔥',
+      '🪄 Convirtiendo tu foto en sticker… que no sea una foto de verga por favor 👀',
+      '📦 Empaquetando emoción en sticker… esto mejor que quede bueno 😭',
+    ]
+    
+    await sendGif(sock, from, 'sticker', pick(loadingMsgs))
+    
+    const stream = await downloadContentFromMessage(stickerSource, 'image')
+    const chunks = []
+    for await (const chunk of stream) chunks.push(chunk)
+    const buffer = Buffer.concat(chunks)
+    const sticker = await imageToSticker(buffer)
+    
+    const successMsgs = [
+      'Sticker listo, hijueputa 😏 Úsalo con responsabilidad… o no',
+      'Aquí tienes tu sticker 🔥 Espero que no lo uses para hacer daño emocional',
+      'Sticker creado con éxito… el sistema se siente ligeramente orgulloso 😌',
+      'Listo 👀 Ahora ve y causa caos como el degenerado que eres',
+      'Sticker generado 😭 No abuses o el karma te va a cobrar caro',
+    ]
+    
+    await sock.sendMessage(from, { sticker }, sendOptions())
+    await sendGif(sock, from, 'sticker', pick(successMsgs))
+    
+  } catch (e) {
+    console.log('Error sticker:', e.message)
+    await sendText(sock, from, 
+      `No pude crear el sticker 😭\n` +
+      `Parece que la imagen se resistió, parce. Intenta con otra que no esté tan jodida.`, 
+    [], 'sticker_error')
+  }
+  return
+}
+            if (text === '/s') {
+              await sendText(sock, from, 'Envía una foto con /s como caption o responde una foto con /s', [], 'sticker')
               return
             }
 
@@ -1617,144 +1696,182 @@ async function startBot() {
             if (!KNOWN_COMMANDS.has(comando)) {
               console.log(`Comando no reconocido: .${parsed.rawCommand}`)
               if (!isGroup) {
-                await sendText(sock, from, `No conozco el comando .${parsed.rawCommand}. Usa .menu para ver la lista.\n${softInsult(sender, senderName)}`, [], 'desconocido')
+                await sendText(sock, from, `No conozco el comando .${parsed.rawCommand}. Usa /menu para ver la lista.\n${softInsult(sender, senderName)}`, [], 'desconocido')
               }
               return
             }
 
             // ── PING ──────────────────────────────────────
-            if (comando === 'ping') {
-              const pings = [
-                'Bot activo y con más energía que tú un lunes ☕😏',
-                'Presente, operativo y ligeramente sobrecalificado 😌',
-                'PONG. El sistema responde antes que tú pienses 🔥',
-                'Aquí estoy. Como siempre. Sin dormir. Sin queja 😭',
-                'Bot vivo. Pregunta más difícil la próxima 🫣',
-              ]
-              await sendGif(sock, from, 'ping', pick(pings))
-              return
-            }
+           if (comando === 'ping') {
+  const pings = [
+    'PONG. Aquí estoy, despierto mientras la mayoría de ustedes arruinan sus vidas en silencio 😏',
+    'Bot activo. Sobreviviendo a este grupo con más paciencia que un terapeuta en quiebra 😌',
+    'Presente. Observando cómo el karma cobra factura en tiempo real 🔥',
+    'PONG. Respondí más rápido de lo que dura la mayoría de sus relaciones 🫣',
+    'Aquí sigo, acumulando traumas ajenos como si fueran logros 😭',
+    'Bot vivo. Moral en caída libre, pero funcional... por ahora ☠️',
+    'Ping recibido. El sistema continúa existiendo a pesar de las evidencias en contra 😈',
+    'Estoy aquí. Sin dormir. Juzgando sus mensajes con elegancia oscura 🖤',
+    'PONG. Más rápido que el arrepentimiento después de enviar ese mensaje a las 3 AM 🫦',
+    'Bot operativo. Pregúntame algo más interesante antes de que me arrepienta de seguir aquí 😏'
+  ]
+  
+  await sendGif(sock, from, 'ping', pick(pings))
+  return
+}
 
             // ── MENU ──────────────────────────────────────
-            if (comando === 'menu') {
-              const nick = userNickname(sender, senderName)
-              const level = botPersonality(sender)
-              const levelLabel = { stranger:'nuevito/a',known:'conocido/a',regular:'regular del chat',friend:'amigo/a del bot',bestie:'favorito/a del sistema' }[level]
-              const header = [
-                `🎌 *${CONFIG.botName} SYSTEM MENU* 🎌`,
-                `┌───────────────────────────┐`,
-                `│  🤖 BOT ACTIVE STATUS     │`,
-                `│  ─────────────────────    │`,
-                `│  conexión: estable 😌     │`,
-                `│  moral: cuestionable 😏   │`,
-                `│  humor: peligroso 🔥      │`,
-                `│  usuario: ${nick} (${levelLabel})`,
-                `└───────────────────────────┘\n`,
-              ].join('\n')
+          if (comando === 'menu') {
+  const nick = userNickname(sender, senderName)
+  const level = botPersonality(sender)
+  const levelLabel = { stranger:'nuevito/a',known:'conocido/a',regular:'regular del chat',friend:'amigo/a del bot',bestie:'favorito/a del sistema' }[level]
+  
+  const header = [
+    `🎌 *${CONFIG.botName} SYSTEM MENU* 🎌`,
+    `┌───────────────────────────┐`,
+    `│  🤖 BOT ACTIVE STATUS     │`,
+    `│  ─────────────────────    │`,
+    `│  conexión: estable 🔥     │`,
+    `│  moral: Real 😏`,
+    `│  humor: nivel entrable ☠️`,
+    `│  usuario: ${nick} (${levelLabel})`,
+    `└───────────────────────────┘\n`,
+  ].join('\n')
 
-              const menuText = `${header}` +
-                `*💬 CHAT CON EL BOT*\n` +
-                `Empieza tu mensaje con / para hablar conmigo directamente\n\n` +
-                `*📌 INFO*\n` +
-                `.menu .ping .info .testgif .rapido .animado .chatid .diaggrupo .debugadmin\n\n` +
-                `*👤 PERFIL & KARMA*\n` +
-                `.perfil .apodo [nickname] .karma [@user] .topkarma\n\n` +
-               `*🎬 ANIME INTERACTIONS*\n` +
-              `.besar @u .abrazar @u .acariciar @u .morder @u\n` +
-              `.picar @u .chocar @u .aplaudir @u .regalar @u\n` +
-              `.cafecito @u .ignorar @u .duelo @u .hack @u\n` +
-              `.coger @u .crush @u .confesar @u .kill @u\n\n` +
-              `*😂 REACCIONES*\n` +
-              `.llorar .bailar .feliz .sonreir .reir .asentir\n` +
-              `.pulgar .mirar .facepalm .aburrir .confundir\n` +
-              `.emocionar .nervios .orgullo .asustar .sorprender\n` +
-              `.dormir .enojar .lamer .bonk .yeet .abrazar2\n` +
-              `.comer .cringe .aullar .waifu .neko\n\n` +
-              `*🎨 STICKERS*\n` +
-              `.s (responde foto) .texto [lo que quieras]\n\n` +
-                `*🎭 FUN SYSTEM*\n` +
-                `.ship @u .kill @u .crush @u .confesar @u\n` +
-                `.piropo .reto .verdad .trivia .ppt piedra|papel|tijera\n` +
-                `.elegir op1 | op2 .top texto .pareja .ruleta\n` +
-                `.pregunta .yonunca .suerte .dado .moneda .8ball\n\n` +
-                `*📖 MODOS ESPECIALES (admins)*\n` +
-                `.narrador on/off .juez on/off\n\n` +
-                `*🌍 INFO & ENTRETENIMIENTO*\n` +
-              `.chiste .curiosidad .fact .consejo\n` +
-              `.horoscopo [signo] .frase .clima\n` +
-              `.insulto [@u] .elogio [@u]\n\n` +
-                `*🎮 JUEGOS GRUPALES*\n` +
-              `.adivina .ahorcado .numero .acertijo\n` +
-              `.misterio .categoria .concurso\n` +
-              `_(usa .letra [respuesta] para responder)_\n\n` +
-                `*🫦 PICANTES & COQUETOS*\n` +
-              `.cama @u .celos @u .mirame @u .tentacion @u\n` +
-              `.pecado @u .amante @u .zurcir @u .bañar @u\n` +
-              `.despertar @u .fantasía .calificame .descripcion\n` +
-              `.novio .novia .esposo .esposa .ex .dormir2\n\n` +
-                `*🔞 MODO ADULTO (admins)*\n` +
-                `.modo18 on/off .caliente .coquetear18 @u\n` +
-                `.hotship @u .verdad18 .reto18\n\n` +
-                `*🛠 ADMIN*\n` +
-                `.kick @u .banear @u .promote @u .demote @u\n` +
-                `.warn @u .unwarn @u .warnings @u\n` +
-                `.cerrargrupo .abrirgrupo .link .todos .del\n\n` +
-                `⚠️ *Sistema:* "El caos está bajo control… más o menos."`
+  const menuText = `${header}` +
+    `*💬 CHAT CON EL BOT*\n` +
+    `Empieza tu mensaje con ! para hablar conmigo directamente\n\n` +
 
-              await sendGif(sock, from, 'menu', menuText)
-              return
-            }
+    `*📌 INFO*\n` +
+    `/menu /ping /info /testgif /rapido /animado /chatid /diaggrupo /debugadmin\n\n` +
 
+    `*👤 PERFIL & KARMA*\n` +
+    `/perfil /apodo [nickname] /karma [@user] /topkarma\n\n` +
+
+    `*🎬 ANIME INTERACTIONS*\n` +
+    `/besar @u /abrazar @u /acariciar @u /morder @u\n` +
+    `/picar @u /chocar @u /aplaudir @u /regalar @u\n` +
+    `/cafecito @u /ignorar @u /duelo @u /hack @u\n` +
+    `/coger @u /crush @u /confesar @u /kill @u\n\n` +
+
+    `*😂 REACCIONES*\n` +
+    `/llorar /bailar /feliz /sonreir /reir /asentir\n` +
+    `/pulgar /mirar /facepalm /aburrir /confundir\n` +
+    `/emocionar /nervios /orgullo /asustar /sorprender\n` +
+    `/dormir /enojar /lamer /bonk /yeet /abrazar2\n` +
+    `/comer /cringe /aullar /waifu /neko\n\n` +
+
+    `*🎨 STICKERS*\n` +
+    `/s (responde foto) /texto [lo que quieras]\n\n` +
+
+    `*🎭 FUN SYSTEM*\n` +
+    `/ship @u /kill @u /crush @u /confesar @u\n` +
+    `/piropo /reto /verdad /trivia /ppt piedra|papel|tijera\n` +
+    `/elegir op1 | op2 /top texto /pareja /ruleta\n` +
+    `/pregunta /yonunca /suerte /dado /moneda /8ball\n\n` +
+
+    `*📖 MODOS ESPECIALES (admins)*\n` +
+    `/narrador on/off /juez on/off\n\n` +
+
+    `*🌍 INFO & ENTRETENIMIENTO*\n` +
+    `/chiste /curiosidad /fact /consejo\n` +
+    `/horoscopo [signo] /frase /clima\n` +
+    `/insulto [@u] /elogio [@u]\n\n` +
+
+    `*🎮 JUEGOS GRUPALES*\n` +
+    `/adivina /ahorcado /numero /acertijo\n` +
+    `/misterio /categoria /concurso\n` +
+    `_(usa /letra [respuesta] para responder)_\n\n` +
+
+    `*🫦 PICANTES & COQUETOS*\n` +
+    `/cama @u /celos @u /mirame @u /tentacion @u\n` +
+    `/pecado @u /amante @u /zurcir @u /bañar @u\n` +
+    `/despertar @u /fantasía /calificame /descripcion\n` +
+    `/novio /novia /esposo /esposa /ex /dormir2\n\n` +
+
+    `*🔞 MODO ADULTO (admins)*\n` +
+    `/modo18 on/off /caliente /coquetear18 @u\n` +
+    `/hotship @u /verdad18 /reto18\n\n` +
+
+    `*🛠 ADMIN*\n` +
+    `/kick @u /banear @u /promote @u /demote @u\n` +
+    `/warn @u /unwarn @u /warnings @u\n` +
+    `/cerrargrupo /abrirgrupo /link /todos /del\n\n` +
+
+    `⚠️ *Sistema:* "El caos está bajo control… pero me vale verga."`
+
+  await sendGif(sock, from, 'menu', menuText)
+  return
+}
             // ── PERFIL ────────────────────────────────────
-            if (comando === 'perfil') {
-              const tgt = target || sender
-              const tgtName = tgt === sender ? senderName : displayNumber(tgt)
-              const p = getUserProfile(tgt)
-              const level = botPersonality(tgt)
-              const levelLabel = { stranger:'Desconocido',known:'Conocido',regular:'Regular',friend:'Amigo del bot',bestie:'Favorito del sistema' }[level]
-              const karma = getKarma(from, tgt)
-              const emojiKarma = karma >= 50 ? '🌟' : karma >= 20 ? '😏' : karma >= 0 ? '😌' : '💀'
-              await sendGif(sock, from, 'perfil',
-                `*Perfil de @${displayNumber(tgt)}*\n\n` +
-                `Apodo: ${p.nickname || 'sin apodo'}\n` +
-                `Interacciones con el bot: ${p.interactions || 0}\n` +
-                `Nivel de relación: ${levelLabel}\n` +
-                `Karma en grupo: ${karma} ${emojiKarma}\n` +
-                `Última actividad registrada: ${p.lastSeen ? new Date(p.lastSeen).toLocaleString() : 'desconocida'}`,
-                [tgt]
-              )
-              return
-            }
+           if (comando === 'perfil') {
+  const tgt = target || sender
+  const p = getUserProfile(tgt)
+  const level = botPersonality(tgt)
+  const levelLabel = { stranger:'Desconocido',known:'Conocido',regular:'Regular',friend:'Amigo del bot',bestie:'Favorito del sistema' }[level]
+  const karma = getKarma(from, tgt)
+  const emojiKarma = karma >= 50 ? '🌟' : karma >= 20 ? '😏' : karma >= 0 ? '😌' : '💀'
+  
+  await sendGif(sock, from, 'perfil',
+    `*Perfil Oscuro de @${displayNumber(tgt)}*\n\n` +
+    `Apodo: ${p.nickname || 'sin apodo, un maldito nobody'}\n` +
+    `Interacciones con el bot: ${p.interactions || 0} (patético)\n` +
+    `Nivel de relación: ${levelLabel}\n` +
+    `Karma en grupo: ${karma} ${emojiKarma}\n` +
+    `Última actividad registrada: ${p.lastSeen ? new Date(p.lastSeen).toLocaleString() : 'nunca, como sus logros en la vida'}\n\n` +
+    
+    (karma <= -30 ? 'Esta persona está completamente jodida. El universo le tiene odio y el bot también 💀☠️' :
+    karma <= -10 ? 'Karma negativo. Ya está acumulando malas decisiones como condones usados 😭' :
+    karma >= 80 ? 'El sistema lo protege... por ahora. Disfruta mientras puedas, afortunado hijo de puta 🏆' :
+    karma >= 40 ? 'Buen karma. Probablemente folla bien o tiene algún pacto con el diablo 🌟' :
+    'Un ser mediocre más vagando por este grupo de degenerados. Ni memorable ni digno de recordar 😌'),
+    
+    [tgt]
+  )
+  return
+}
 
             // ── APODO ─────────────────────────────────────
-            if (comando === 'apodo') {
-              if (!argText) {
-                const current = getUserProfile(sender).nickname
-                await sendText(sock, from, `Tu apodo actual: ${current || 'sin apodo'}\nUsa .apodo [nombre] para cambiarlo.`, [], 'apodo')
-                return
-              }
-              const p = getUserProfile(sender)
-              p.nickname = argText.slice(0, 20)
-              saveUserMemory()
-              await sendGif(sock, from, 'apodo', `Listo! Ahora te llamo *${p.nickname}* 😌 El bot actualiza sus registros.`, [sender])
-              return
-            }
+           if (comando === 'apodo') {
+  if (!argText) {
+    const current = getUserProfile(sender).nickname
+    await sendText(sock, from, 
+      `Tu apodo actual: ${current || 'sin apodo, un nobody más'}\n` +
+      `Usa .apodo [tu nuevo nombre de mierda] para cambiarlo. Máximo 20 caracteres.`, 
+    [], 'apodo')
+    return
+  }
+  
+  const p = getUserProfile(sender)
+  p.nickname = argText.slice(0, 20)
+  saveUserMemory()
+  
+  await sendGif(sock, from, 'apodo', 
+    `✅ Listo, *${p.nickname}*. Ya quedaste registrado con ese apodo de mierda.\n` +
+    `El bot ahora te llamará así... aunque sigas siendo el mismo degenerado de siempre 😏`, 
+  [sender])
+  return
+}
 
             // ── KARMA ─────────────────────────────────────
-            if (comando === 'karma') {
-              const tgt = target || sender
-              const k = getKarma(from, tgt)
-              const emoji = k >= 100 ? '🏆' : k >= 50 ? '🌟' : k >= 20 ? '😏' : k >= 0 ? '😌' : k >= -20 ? '💀' : '☠️'
-              await sendGif(sock, from, 'karma',
-                `*Karma de @${displayNumber(tgt)}*\n\n` +
-                `Puntos: *${k}* ${emoji}\n\n` +
-                (k >= 50 ? 'El karma dice que esta persona tiene buena vibra 🌟' :
-                k >= 0 ? 'Karma neutral. Ni muy bien ni muy mal 😌' :
-                'Karma negativo. El universo está tomando nota 💀'),
-                [tgt]
-              )
-              return
-            }
+           if (comando === 'karma') {
+  const tgt = target || sender
+  const k = getKarma(from, tgt)
+  const emoji = k >= 100 ? '🏆' : k >= 50 ? '🌟' : k >= 20 ? '😏' : k >= 0 ? '😌' : k >= -20 ? '💀' : '☠️'
+  
+  await sendGif(sock, from, 'karma',
+    `*Karma de @${displayNumber(tgt)}*\n\n` +
+    `Puntos: *${k}* ${emoji}\n\n` +
+    (k >= 100 ? 'Esta persona es básicamente un santo... o un hijo de puta con suerte. El universo lo ama por alguna razón 🏆' :
+    k >= 50 ? 'Buen karma. Esta persona probablemente folla bien y tiene suerte en la vida 🌟' :
+    k >= 20 ? 'Karma decente. Ni tan santo ni tan hijo de puta... por ahora 😏' :
+    k >= 0 ? 'Karma neutral. Un ser mediocre más en este grupo de degenerados 😌' :
+    k >= -20 ? 'Karma negativo. El universo te está cobrando las pendejadas, parcero 💀' :
+    'Karma en la mierda profunda. Esta persona ya está condenada, hasta el diablo siente pena ☠️'),
+    [tgt]
+  )
+  return
+}
 
             // ── TOP KARMA ─────────────────────────────────
             if (comando === 'topkarma') {
@@ -1776,40 +1893,39 @@ async function startBot() {
             }
 
             // ── NARRADOR ON/OFF ────────────────────────────
-            if (comando === 'narrador') {
-              if (!isGroup || !(await ensureGroupMeta())) return
-              if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
-              const val = (args[0]||'').toLowerCase()
-              if (!['on','off'].includes(val)) {
-                await sendText(sock, from, `Narrador anime está: ${CONFIG.narratorEnabled.get(from) ? 'ON' : 'OFF'}\nUsa .narrador on/off`, [], 'narrador')
-                return
-              }
-              CONFIG.narratorEnabled.set(from, val === 'on')
-              await sendGif(sock, from, 'narrador',
-                val === 'on'
-                  ? '📖 *Modo Narrador Anime ACTIVADO!* A partir de ahora el bot narrará los eventos del chat con drama épico 🔥'
-                  : '📖 *Modo Narrador Anime DESACTIVADO.* El chat vuelve a la normalidad relativa 😌'
-              )
-              return
-            }
-
+           if (comando === 'narrador') {
+  if (!isGroup || !(await ensureGroupMeta())) return
+  if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
+  const val = (args[0]||'').toLowerCase()
+  if (!['on','off'].includes(val)) {
+    await sendText(sock, from, `Narrador anime está: ${CONFIG.narratorEnabled.get(from) ? 'ON 🔥' : 'OFF 😌'}\nUsa .narrador on/off`, [], 'narrador')
+    return
+  }
+  CONFIG.narratorEnabled.set(from, val === 'on')
+  await sendGif(sock, from, 'narrador',
+    val === 'on'
+      ? '📖 *¡MODO NARRADOR ANIME ACTIVADO, HIJOS DE PUTA!* 📖\n\nEl gran narrador del caos ha despertado. A partir de ahora cada pendejada que hagan en este grupo será narrada con drama épico, humillación incluida y sin piedad. Que comience el espectáculo 😈'
+      : '📖 *MODO NARRADOR Anime DESACTIVADO.*\n\nEl narrador se retiró a beber y a olvidar las idioteces que vio aquí. El chat vuelve a ser el circo de siempre sin comentarios épicos... por ahora 😏'
+  )
+  return
+}
             // ── JUEZ ON/OFF ───────────────────────────────
             if (comando === 'juez') {
-              if (!isGroup || !(await ensureGroupMeta())) return
-              if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
-              const val = (args[0]||'').toLowerCase()
-              if (!['on','off'].includes(val)) {
-                await sendText(sock, from, `Juez del grupo está: ${CONFIG.judgeEnabled.get(from) ? 'ON' : 'OFF'}\nUsa .juez on/off`, [], 'juez')
-                return
-              }
-              CONFIG.judgeEnabled.set(from, val === 'on')
-              await sendGif(sock, from, 'juez',
-                val === 'on'
-                  ? '⚖️ *Modo Juez ACTIVADO!* El tribunal observa. Cada mensaje será evaluado con justicia arbitraria 😏'
-                  : '⚖️ *Modo Juez DESACTIVADO.* El tribunal descansa. Por ahora 😌'
-              )
-              return
-            }
+  if (!isGroup || !(await ensureGroupMeta())) return
+  if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
+  const val = (args[0]||'').toLowerCase()
+  if (!['on','off'].includes(val)) {
+    await sendText(sock, from, `Juez del grupo está: ${CONFIG.judgeEnabled.get(from) ? 'ON 🔥' : 'OFF 😌'}\nUsa .juez on/off`, [], 'juez')
+    return
+  }
+  CONFIG.judgeEnabled.set(from, val === 'on')
+  await sendGif(sock, from, 'juez',
+    val === 'on'
+      ? '⚖️ *¡MODO JUEZ ACTIVADO, HIJOS DE PUTA!* ⚖️\nEl tribunal del infierno ha abierto sesión. Cada mensaje será juzgado sin piedad, sin anestesia y con posible destrozo emocional. Cuidado con lo que escriben 😈'
+      : '⚖️ *MODO JUEZ DESACTIVADO.*\nEl juez se fue a emborracharse. Por ahora pueden seguir diciendo pendejadas sin consecuencias... Disfruten su libertad mientras dure 😏'
+  )
+  return
+}
 
             // ── TEXTO A STICKER ───────────────────────────────────────
 if (comando === 'texto') {
@@ -1832,17 +1948,32 @@ if (comando === 'coger') {
     await sendText(sock, from, 'Ejemplo: .coger @usuario 😏', [], 'coger')
     return
   }
+  
   const frases = [
-    `@${senderNumber} agarró a @${targetNumber} por sorpresa y el grupo no supo cómo reaccionar 😏`,
-    `@${senderNumber} cogió a @${targetNumber} desprevenido/a. El sistema registra el impacto 🔥`,
-    `@${senderNumber} atrapó a @${targetNumber} sin escapatoria posible 😌`,
-    `@${senderNumber} fue por @${targetNumber} con demasiada confianza 🫣`,
-    `@${targetNumber} fue capturado/a por @${senderNumber}. Resistencia: ninguna 😭`,
-    `@${senderNumber} agarró a @${targetNumber} y el chat lo vio todo 👀`,
-    `El sistema registra: @${senderNumber} tomó a @${targetNumber} sin avisar 😏`,
+    `@${senderNumber} cogió a @${targetNumber} tan rico que el grupo quedó en silencio absoluto 🥵`,
+    `@${senderNumber} le metió a @${targetNumber} sin anestesia y sin permiso 🔥`,
+    `El bot registra: @${senderNumber} está cogiendo a @${targetNumber} como si mañana se acabara el mundo 😏`,
+    `@${senderNumber} agarró a @${targetNumber} y lo/la está partiendo en cuatro 🫦`,
+    `@${senderNumber} cogió a @${targetNumber} tan duro que hasta el administrador sintió envidia 😌`,
+    `Sistema alerta: @${senderNumber} y @${targetNumber} ya están en modo hotel cinco estrellas 🔥`,
+    `@${senderNumber} le dio a @${targetNumber} una cogida que merece video y todo 👀`,
+    `@${targetNumber} fue cogido/a sin piedad por @${senderNumber}. El chat está traumado 😭`,
+    `@${senderNumber} cogió a @${targetNumber} con tanta fuerza que se le olvidó que esto es un grupo 🫣`,
+    `El sistema detecta: @${senderNumber} está dejando a @${targetNumber} sin poder caminar mañana 😏`,
+    `@${senderNumber} le está cogiendo a @${targetNumber} como si le debiera plata 🔥`,
+    `@${senderNumber} y @${targetNumber}: esa cogida ya pasó a la historia del grupo 💀`,
+    `@${senderNumber} cogió a @${targetNumber} y el bot tuvo que reiniciarse del calor 🥵`,
+    `@${senderNumber} le metió tan rico a @${targetNumber} que hasta los que no tienen pareja se mojaron 👀`,
+    `Dato oscuro: @${senderNumber} está cogiendo a @${targetNumber} con odio y amor al mismo tiempo 😌`,
+    `@${senderNumber} agarró a @${targetNumber} por el cuello y empezó la función 🔥`,
+    `@${targetNumber} ya no puede negar que le gusta cómo lo/la coge @${senderNumber} 🫦`,
+    `El chat completo acaba de ver como @${senderNumber} se llevó a @${targetNumber} al abismo 😭`,
+    `@${senderNumber} está cogiendo a @${targetNumber} tan bien que deberíamos cobrar boleta 👀`,
+    `@${senderNumber} le dio una cogida épica a @${targetNumber}. Respeto del sistema 🔥`
   ]
+
   const msg2 = pickFresh(frases, `coger:${sender}`, recentBotReplies, 5)
-await sendGif(sock, from, 'hug', msg2, [sender, target].filter(Boolean))
+  await sendGif(sock, from, 'hug', msg2, [sender, target].filter(Boolean))
   return
 }
 
@@ -1918,149 +2049,149 @@ await sendGif(sock, from, 'hug', msg2, [sender, target].filter(Boolean))
 
             // ── COMANDOS ANIME ─────────────────────────────
             const animeCommands = {
-              besar: [
-                `@${senderNumber} le dio un beso inesperado a @${targetNumber} 😏 El chat tomó nota.`,
-                `@${senderNumber} besó a @${targetNumber} como si el grupo no existiera 🫣`,
-                `@${senderNumber} robó un beso a @${targetNumber} sin permiso del sistema 🔥`,
-                `@${senderNumber} dejó a @${targetNumber} en modo "pensando en eso toda la noche" 😌`,
-                `El bot registra: @${senderNumber} y @${targetNumber} claramente ya pasaron la fase de amigos 👀`,
-                `@${senderNumber} fue por ese beso con demasiada seguridad 😏 @${targetNumber} sin palabras.`,
-                `Dato del sistema: @${senderNumber} besó a @${targetNumber} y nadie en el grupo puede disimular la envidia 🔥`,
-              ],
-              abrazar: [
-                `@${senderNumber} abrazó a @${targetNumber} y el sistema detectó apego emocional 🫣`,
-                `@${senderNumber} dio un abrazo a @${targetNumber} que claramente no era de pura amistad 😏`,
-                `El bot registra: @${senderNumber} sostiene a @${targetNumber} con energía sospechosamente tierna 🔥`,
-                `@${senderNumber} y @${targetNumber}: ese abrazo duró dos segundos de más 👀`,
-                `@${senderNumber} activó modo ternura peligrosa en @${targetNumber} 😌`,
-                `El sistema pregunta: ¿ese abrazo de @${senderNumber} a @${targetNumber} fue planificado o instintivo? 🫦`,
-                `@${senderNumber} abrazó a @${targetNumber} y el grupo completo sintió la vibra 🔥`,
-              ],
-              golpear: [
-                `@${senderNumber} atacó emocionalmente a @${targetNumber}. El daño fue significativo 😭`,
-                `@${senderNumber} dejó a @${targetNumber} en modo cuestionando su existencia 🔥`,
-                `El bot registra: @${senderNumber} golpeó a @${targetNumber} con intensidad innecesaria 😌`,
-                `@${senderNumber} destruyó a @${targetNumber} en combate psicológico. Aplausos del sistema 😏`,
-                `@${targetNumber} fue víctima del ataque épico de @${senderNumber}. Sin palabras 🫣`,
-                `El tribunal del grupo observa: @${senderNumber} vs @${targetNumber}. Resultado: derrota instantánea 👀`,
-                `@${senderNumber} golpeó a @${targetNumber} y el chat procesó el drama en silencio 😭`,
-              ],
-              patear: [
-                `@${senderNumber} mandó a @${targetNumber} al lobby emocional 🔥`,
-                `@${senderNumber} pateó a @${targetNumber} fuera del drama del grupo 😌`,
-                `El sistema confirma: @${senderNumber} ejecutó un movimiento que el bot calificó como innecesario pero eficiente 😏`,
-                `@${senderNumber} mandó a volar a @${targetNumber} con estilo propio 🫣`,
-                `@${targetNumber} fue eliminado del mapa emocional por @${senderNumber}. El chat lo vio 👀`,
-                `@${senderNumber} hizo su patada épica. @${targetNumber} no lo vio venir 💀`,
-                `Movimiento ejecutado: @${senderNumber} pateó a @${targetNumber} y el grupo aprobó tácitamente 🔥`,
-              ],
-              acariciar: [
-                `@${senderNumber} acarició a @${targetNumber} con energía sospechosamente tierna 😌`,
-                `El bot detecta: @${senderNumber} activó modo ternura peligrosa en @${targetNumber} 🫣`,
-                `@${senderNumber} dejó a @${targetNumber} en modo "qué fue eso, por qué me gustó" 🔥`,
-                `@${senderNumber} tocó a @${targetNumber} con calma calculada. El chat lo sintió 😏`,
-                `El sistema registra caricias de @${senderNumber} a @${targetNumber}: nivel peligroso alcanzado 🫦`,
-                `@${senderNumber} y @${targetNumber}: esas caricias claramente ya no son de amigos 👀`,
-                `@${senderNumber} acarició a @${targetNumber} y el bot tuvo un error de sistema 😭`,
-              ],
-              morder: [
-                `@${senderNumber} mordió a @${targetNumber} con confianza excesiva 😏`,
-                `El sistema registra: @${senderNumber} dejó marca simbólica en @${targetNumber} 🔥`,
-                `@${senderNumber} convirtió a @${targetNumber} en objetivo favorito. Mordida ejecutada 🫣`,
-                `@${senderNumber} mordió a @${targetNumber} y el bot no hizo preguntas 😌`,
-                `@${targetNumber} fue mordido/a por @${senderNumber}. El daño fue emocionalmente confuso 👀`,
-                `Mordida registrada: @${senderNumber} fue por @${targetNumber} con demasiada seguridad 🫦`,
-                `@${senderNumber} atacó a @${targetNumber} de la manera más rara y el grupo no supo cómo reaccionar 😭`,
-              ],
-              picar: [
-                `@${senderNumber} molestó a @${targetNumber} con energía sospechosa 🫦`,
-                `El bot registra: @${senderNumber} activó modo "te voy a molestar todo el día" en @${targetNumber} 😏`,
-                `@${senderNumber} provocó a @${targetNumber} sin miedo al caos resultante 🔥`,
-                `@${senderNumber} incomodó a @${targetNumber} de forma divertida. El chat aprueba 😌`,
-                `@${targetNumber} fue el objetivo de @${senderNumber}. El caos fue predecible 🫣`,
-                `@${senderNumber} jugó demasiado con @${targetNumber} y el bot lo observó todo 👀`,
-                `Datos del sistema: @${senderNumber} lleva 3 intentos de molestar a @${targetNumber} esta semana 😭`,
-              ],
-              chocar: [
-                `@${senderNumber} chocó los cinco con @${targetNumber} con energía que el chat sintió 😎`,
-                `@${senderNumber} sincronizó vibra con @${targetNumber}. El sistema lo aprueba 😌`,
-                `El bot registra: @${senderNumber} y @${targetNumber} en perfecta conexión momentánea 🔥`,
-                `@${senderNumber} chocó manos con @${targetNumber} y el evento fue más emotivo de lo necesario 🫣`,
-                `@${senderNumber} y @${targetNumber}: ese choque fue claramente el inicio de algo 😏`,
-                `Conexión casual confirmada entre @${senderNumber} y @${targetNumber}. El bot lo notó 👀`,
-                `@${senderNumber} chocó con @${targetNumber} y el sistema detectó sincronía peligrosa 🫦`,
-              ],
-              aplaudir: [
-                `@${senderNumber} aplaudió a @${targetNumber} con emoción desproporcionada 👀`,
-                `El bot registra: @${senderNumber} validó la existencia de @${targetNumber} con aplausos 😏`,
-                `@${senderNumber} celebró a @${targetNumber} como si fuera el protagonista del grupo 🔥`,
-                `@${senderNumber} aplaudió y el chat se puso raro en el buen sentido 😌`,
-                `@${senderNumber} hizo show de admiración hacia @${targetNumber}. El sistema aplaude también 🫣`,
-                `Dato curioso: @${senderNumber} aplaudió a @${targetNumber} con más energía de la necesaria 😭`,
-                `@${senderNumber} y @${targetNumber}: ese aplauso tenía más intención que forma 👀`,
+    besar: [
+        `@${senderNumber} le metió un beso con lengua a @${targetNumber} como si estuviera cobrando una deuda 🔥`,
+        `@${senderNumber} besó a @${targetNumber} tan rico que el chat quedó en modo incómodo-silencioso 😏`,
+        `El bot registra: @${senderNumber} le robó el alma a @${targetNumber} con un beso. Ya no hay vuelta atrás 🫦`,
+        `@${senderNumber} besó a @${targetNumber} con tanta intensidad que hasta el administrador sintió calor 🥵`,
+        `Dato del sistema: @${senderNumber} y @${targetNumber} acaban de pasar de "amigos" a "ya se comieron la boca" 👀`,
+        `@${senderNumber} le dio a @${targetNumber} un beso que merece reporte por contenido explícito 🔥`,
+        `@${senderNumber} besó a @${targetNumber} y ahora el grupo entero está pensando en cosas impuras 😭`,
+        `El sistema detecta: @${senderNumber} besó tan bien a @${targetNumber} que se le olvidó que esto es un grupo familiar 🫣`,
+    ],
+
+    abrazar: [
+        `@${senderNumber} abrazó a @${targetNumber} con tanta fuerza que ya parece que quiere preñarla/preñarlo 😏`,
+        `@${senderNumber} le dio a @${targetNumber} un abrazo de esos que terminan en hotel 🔥`,
+        `El bot registra: ese abrazo de @${senderNumber} a @${targetNumber} duró demasiado para ser inocente 🫦`,
+        `@${senderNumber} abrazó a @${targetNumber} y el chat sintió segunda intención desde el puto minuto uno 😌`,
+        `Sistema alerta: @${senderNumber} está oliendo el cuello de @${targetNumber} mientras lo abraza. Peligro 🔥`,
+        `@${senderNumber} y @${targetNumber}: ese abrazo claramente fue solo la excusa para tocarse 👀`,
+    ],
+
+    golpear: [
+        `@${senderNumber} le partió la madre emocionalmente a @${targetNumber}. Brutalidad nivel experto 💀`,
+        `@${senderNumber} destruyó a @${targetNumber} tan duro que hasta el bot sintió lástima... por 3 segundos 😏`,
+        `El sistema registra: @${senderNumber} le dio una golpiza verbal a @${targetNumber} que merece highlights 🔥`,
+        `@${senderNumber} dejó a @${targetNumber} en terapia por los próximos 6 meses. Sin anestesia 😭`,
+        `@${targetNumber} fue masacrado/a verbalmente por @${senderNumber}. El chat está grabando todo 👀`,
+        `@${senderNumber} le metió un golpe tan bajo a @${targetNumber} que hasta su mamá lo sintió 🫣`,
+    ],
+
+    patear: [
+        `@${senderNumber} pateó a @${targetNumber} tan fuerte que lo mandó al lobby de la vida real 💀`,
+        `@${senderNumber} le dio una patada en los huevos emocionales a @${targetNumber} 🔥`,
+        `Movimiento ejecutado: @${senderNumber} pateó a @${targetNumber} con odio y estilo 😏`,
+        `@${senderNumber} mandó a @${targetNumber} a tomar por culo con una patada épica. El bot aplaude 👏`,
+        `El sistema confirma: @${targetNumber} fue eliminado del mapa con estilo por @${senderNumber} 🫣`,
+    ],
+
+    acariciar: [
+        `@${senderNumber} acarició a @${targetNumber} como si estuviera a punto de cogérselo/cogérsela 😏`,
+        `El bot detecta: @${senderNumber} está acariciando a @${targetNumber} con intenciones muy poco católicas 🥵`,
+        `@${senderNumber} le acarició el pelo a @${targetNumber} pero todos sabemos que quería acariciarle otra cosa 🔥`,
+        `Caricias registradas de @${senderNumber} a @${targetNumber}: nivel "ya van a follar" alcanzado 🫦`,
+        `@${senderNumber} acarició a @${targetNumber} tan suave que el chat empezó a hacer apuestas sobre lo que sigue 👀`,
+    ],
+
+    morder: [
+        `@${senderNumber} mordió a @${targetNumber} como si quisiera dejarle marca pa' toda la vida 😏`,
+        `El sistema registra: @${senderNumber} le dio una mordida sexual a @${targetNumber} y ni se arrepiente 🔥`,
+        `@${senderNumber} mordió el cuello de @${targetNumber} y el chat entró en modo pervertido 🫣`,
+        `@${senderNumber} le dejó los dientes marcados a @${targetNumber}. Eso ya no es juego, eso es territorio 🫦`,
+        `Mordida nivel puto amo: @${senderNumber} sobre @${targetNumber} 😌`,
+    ],
+
+    picar: [
+        `@${senderNumber} está picando a @${targetNumber} con ganas de que termine en sexo o en pelea, no hay punto medio 😏`,
+        `El bot confirma: @${senderNumber} le está buscando el punto G emocional a @${targetNumber} 🔥`,
+        `@${senderNumber} picando a @${targetNumber} como si quisiera que le respondan con la misma energía sucia 👀`,
+        `@${senderNumber} molestó tanto a @${targetNumber} que ya es coqueteo disfrazado de bullying 🫦`,
+        `Sistema alerta: @${senderNumber} lleva rato picando a @${targetNumber} y la tensión sexual se siente desde Medellín 😭`,
+    ],
+
+    chocar: [
+        `@${senderNumber} chocó a @${targetNumber} pero con tanta fuerza que parecía que estaban chocando otra cosa 😏`,
+        `El bot registra: ese choque de @${senderNumber} y @${targetNumber} tuvo demasiada química peligrosa 🔥`,
+        `@${senderNumber} y @${targetNumber} chocando manos como si no se quisieran comer a besos dos segundos después 👀`,
+        `Choque registrado: @${senderNumber} y @${targetNumber} acaban de generar más tensión que un motel a las 2am 🫣`,
+    ],
+                           aplaudir: [
+                `@${senderNumber} aplaudió a @${targetNumber} como si estuviera celebrando que aún está vivo/a 👀`,
+                `El bot registra: @${senderNumber} aplaudiendo a @${targetNumber} con emoción sospechosa 😏`,
+                `@${senderNumber} aplaudió a @${targetNumber} como si fuera el último día en la Tierra 🔥`,
+                `@${senderNumber} hizo un show de aplausos a @${targetNumber}. El chat ya huele a segundas intenciones 😌`,
+                `@${senderNumber} aplaudió tan fuerte que el bot pensó que estaba celebrando un velorio ajeno 🫣`,
+                `Ese aplauso de @${senderNumber} hacia @${targetNumber} tenía más intención que un funeral con mariachis 😭`,
+                `@${senderNumber} aplaudiendo a @${targetNumber} como si estuviera diciendo "qué bueno que sigues respirando" 👀`,
+                `El sistema detecta: aplausos con segundas intenciones. Esto no es solo admiración, es otra cosa 🔥`,
               ],
               regalar: [
-                `@${senderNumber} le dio algo a @${targetNumber} con intención sospechosa 🎁`,
-                `El bot registra: @${senderNumber} activó modo generosidad peligrosa en @${targetNumber} 😏`,
-                `@${senderNumber} sorprendió a @${targetNumber} con algo que el sistema no puede describir 🔥`,
-                `@${senderNumber} regaló algo a @${targetNumber}. El chat entero tiene preguntas 🫣`,
-                `@${senderNumber} hizo un gesto inesperado hacia @${targetNumber}. Nadie sabe qué pensar 😌`,
-                `Actividad registrada: @${senderNumber} entregó algo a @${targetNumber} con demasiada calma 👀`,
-                `@${senderNumber} fue a dar un regalo y @${targetNumber} claramente no esperaba eso 😭`,
+                `@${senderNumber} le regaló algo a @${targetNumber}. El chat ya está haciendo apuestas de qué quiere a cambio 🎁`,
+                `El bot registra: @${senderNumber} activó modo "regalo con segundas" hacia @${targetNumber} 😏`,
+                `@${senderNumber} sorprendió a @${targetNumber} con un regalo. Probablemente para luego cobrárselo caro 🔥`,
+                `@${senderNumber} regaló algo a @${targetNumber}. El chat huele manipulación emocional desde lejos 🫣`,
+                `Regalo detectado: @${senderNumber} → @${targetNumber}. Esto termina en deuda emocional o en la cama 😌`,
+                `@${senderNumber} fue generoso/a con @${targetNumber}. Nadie regala nada gratis en este mundo de mierda 👀`,
+                `El bot tomó nota: @${senderNumber} regaló algo. Mañana seguro viene el "y tú qué me das" 😭`,
               ],
               cafecito: [
-                `@${senderNumber} invitó a @${targetNumber} a un cafecito con intenciones sospechosas 😏`,
-                `El sistema detecta: @${senderNumber} quiere "hablar cosas" con @${targetNumber} en privado 🔥`,
-                `@${senderNumber} dijo "cafecito" pero el bot detectó otra cosa 🫣`,
-                `@${senderNumber} propuso café con @${targetNumber}. Tensión pre-detectada 😌`,
-                `@${senderNumber} y @${targetNumber}: ese cafecito no termina siendo solo café 👀`,
-                `El bot pregunta: ¿ese cafecito de @${senderNumber} y @${targetNumber} dónde va? 🫦`,
-                `Plan detectado: @${senderNumber} invitó a @${targetNumber} a café + charla + cosas sin nombre 😭`,
+                `@${senderNumber} invitó a @${targetNumber} a un "cafecito". El bot traduce: sexo disfrazado de café 😏`,
+                `El sistema detecta: @${senderNumber} quiere "tomar café" con @${targetNumber}... claro, y yo soy virgen 🔥`,
+                `@${senderNumber} propuso cafecito a @${targetNumber}. Nadie se cree que solo van a hablar del clima 🫣`,
+                `Ese cafecito de @${senderNumber} y @${targetNumber} tiene más probabilidades de terminar en hotel que en Starbucks 😌`,
+                `@${senderNumber} invitó a @${targetNumber} a café. El chat ya está preparando el live del embarazo 👀`,
+                `Plan "cafecito" activado. Traducción real: vamos a ver hasta dónde llega esto 🫦`,
+                `@${senderNumber} dijo "cafecito" pero el bot leyó "te quiero ver a solas y hacer cosas malas" 😭`,
+                `El famoso cafecito entre @${senderNumber} y @${targetNumber}. Que Dios los perdone por lo que van a hacer 🔥`,
               ],
               confesar: [
-                `@${senderNumber} confesó cosas peligrosas a @${targetNumber} y el chat lo siente 🫣`,
-                `El sistema registra: @${senderNumber} activó modo sinceridad extrema con @${targetNumber} 🔥`,
-                `@${senderNumber} dijo algo que cambió la vibra del chat para siempre 😏`,
-                `@${senderNumber} se puso demasiado emocional con @${targetNumber}. El bot tomó nota 😌`,
-                `@${senderNumber} confesó y ahora @${targetNumber} tiene información sensible 👀`,
-                `El bot guarda la confesión de @${senderNumber} en sus crónicas. @${targetNumber} lo sabe todo ahora 🫦`,
-                `@${senderNumber} dijo demasiado a @${targetNumber}. No hay botón de deshacer para eso 😭`,
+                `@${senderNumber} confesó algo a @${targetNumber} y el chat sintió que acaba de presenciar un crimen 🫣`,
+                `El sistema registra: @${senderNumber} soltó una bomba emocional sobre @${targetNumber}. Que comience el trauma 🔥`,
+                `@${senderNumber} confesó y ahora @${targetNumber} carga con información que lo va a joder la vida 😏`,
+                `@${senderNumber} se puso sincero/a con @${targetNumber}. Error clásico que termina en bloqueo o en boda 😌`,
+                `Confesión detectada. @${senderNumber} le dijo algo a @${targetNumber} que debería haber muerto en su cabeza 👀`,
+                `@${senderNumber} confesó sus pecados a @${targetNumber}. El bot ya está preparando el ataúd emocional 😭`,
+                `El bot guardó la confesión de @${senderNumber}. Si esto sale mal, va a haber sangre en el chat 🫦`,
+                `@${senderNumber} le confesó algo pesado a @${targetNumber}. La amistad murió hoy, bienvenidos al drama 🔥`,
               ],
-              duelo: [
-                `@${senderNumber} retó a @${targetNumber} a duelo de miradas. Tensión máxima 🔥`,
-                `El sistema registra: @${senderNumber} inició combate emocional contra @${targetNumber} 😏`,
-                `@${senderNumber} vs @${targetNumber}: la rivalidad oficial del grupo 🫣`,
-                `@${senderNumber} desafió a @${targetNumber} sin dudar. El chat eligió bando 😌`,
-                `Duelo declarado: @${senderNumber} declaró guerra simbólica a @${targetNumber} 👀`,
-                `El bot moderará el duelo entre @${senderNumber} y @${targetNumber}. Que empiece el espectáculo 🫦`,
-                `@${senderNumber} y @${targetNumber} se miraron fijo y el grupo supo que habría drama 😭`,
+                           duelo: [
+                `@${senderNumber} retó a @${targetNumber} a duelo. El chat ya está preparando el funeral del perdedor 💀`,
+                `El sistema registra: @${senderNumber} inició un duelo a muerte emocional contra @${targetNumber} 😏`,
+                `@${senderNumber} vs @${targetNumber}: uno de los dos va a terminar con depresión clínica hoy 🫣`,
+                `@${senderNumber} desafió a @${targetNumber}. El chat ya apostó quién se suicida primero 😭`,
+                `Duelo declarado. Que gane el que tenga menos traumas infantiles sin resolver 👀`,
+                `El bot moderará el duelo. Si alguien llora, el chat lo va a grabar y subir a TikTok 🔥`,
+                `@${senderNumber} y @${targetNumber} se retaron. Esto termina en sexo, bloqueo o terapia grupal 💀`,
+                `@${senderNumber} le declaró guerra a @${targetNumber}. Que empiece la masacre emocional 😌`,
               ],
               hack: [
-                `@${senderNumber} hackeó la atención de @${targetNumber} exitosamente 😏`,
-                `El sistema detecta: @${senderNumber} invadió la mente de @${targetNumber} 🔥`,
-                `@${senderNumber} ejecutó acceso no autorizado al corazón de @${targetNumber} 🫣`,
-                `@${senderNumber} dejó a @${targetNumber} en modo bug emocional 😭`,
-                `Hack ejecutado: @${senderNumber} alteró las emociones de @${targetNumber} desde el interior 😌`,
-                `El bot registra: @${senderNumber} tomó control parcial de @${targetNumber}. Sin antivirus detectado 👀`,
-                `@${senderNumber} hackeó a @${targetNumber} y ahora @${targetNumber} no puede pensar en otra cosa 🫦`,
+                `@${senderNumber} hackeó a @${targetNumber} tan profundo que ahora sueña con él/ella todas las noches 😏`,
+                `El sistema detecta: @${senderNumber} entró al cerebro de @${targetNumber} y le borró la autoestima 🔥`,
+                `@${senderNumber} ejecutó hackeo emocional nivel dios. @${targetNumber} ya no tiene salvación 🫣`,
+                `@${senderNumber} hackeó el corazón de @${targetNumber}. Causa de muerte: sobredosis de mariposas 💀`,
+                `Hack completado: @${senderNumber} ahora vive rent-free en la cabeza de @${targetNumber} 😭`,
+                `El bot registra: @${senderNumber} violó emocionalmente a @${targetNumber} sin protección 👀`,
+                `@${senderNumber} hackeó a @${targetNumber} tan rico que ahora tiene síndrome de abstinencia cuando no responde 🫦`,
               ],
               ignorar: [
-                `@${senderNumber} ignoró a @${targetNumber} con estilo dramático 💔`,
-                `El sistema confirma: @${senderNumber} aplicó silencio estratégico a @${targetNumber} 😏`,
-                `@${senderNumber} dejó a @${targetNumber} en visto emocional. El impacto fue masivo 🔥`,
-                `@${senderNumber} fingió que @${targetNumber} no existe. El chat lo vio todo 😌`,
-                `Ignorancia premium ejecutada: @${senderNumber} pasó por @${targetNumber} sin verlo/a 🫣`,
-                `@${senderNumber} causó daño emocional en @${targetNumber} sin decir una sola palabra 👀`,
-                `El bot registra: @${senderNumber} ignoró a @${targetNumber} con demasiada elegancia para ser accidental 😭`,
+                `@${senderNumber} ignoró a @${targetNumber} tan duro que le provocó muerte emocional instantánea 💔`,
+                `El sistema confirma: @${senderNumber} aplicó "ignorado hasta la muerte" a @${targetNumber} 😏`,
+                `@${senderNumber} dejó a @${targetNumber} en visto. El alma de @${targetNumber} ya está pidiendo cita con psicólogo 🔥`,
+                `@${senderNumber} ignoró a @${targetNumber} con tanta elegancia que debería ser considerado asesinato 😌`,
+                `Ignorancia nivel experto: @${senderNumber} hizo que @${targetNumber} se cuestione su existencia 🫣`,
+                `@${senderNumber} pasó por @${targetNumber} como si fuera un muerto en la carretera. Sin piedad 😭`,
+                `El bot registra: @${senderNumber} ejecutó ignore tan brutal que @${targetNumber} necesita terapia de por vida 👀`,
               ],
               crush: [
-                `@${senderNumber} acaba de confirmar que @${targetNumber} es su debilidad oficial 😏`,
-                `El sistema detecta: @${senderNumber} tiene pensamientos sospechosos sobre @${targetNumber} 🔥`,
-                `@${senderNumber} ya no puede disimular lo que siente por @${targetNumber} 🫣`,
-                `@${senderNumber} cayó en la trampa emocional de @${targetNumber} sin resistencia 😌`,
-                `El bot registra crush activo: @${senderNumber} → @${targetNumber}. Riesgo de obviedad: alto 👀`,
-                `@${senderNumber} fue capturado/a emocionalmente por @${targetNumber}. El grupo lo sabía desde antes 🫦`,
-                `Dato confirmado: @${senderNumber} piensa en @${targetNumber} más de lo que admitirá jamás 😭`,
+                `@${senderNumber} tiene crush por @${targetNumber}. Pronóstico: sufrimiento crónico y mensajes a las 3am 😏`,
+                `El sistema detecta crush nivel "te voy a extrañar cuando me dejes" sobre @${targetNumber} 🔥`,
+                `@${senderNumber} cayó en crush por @${targetNumber}. El chat ya prepara el ataúd para cuando lo/la rechacen 💀`,
+                `@${senderNumber} está enamorado/a de @${targetNumber}. Recomendación: correr antes de que sea demasiado tarde 🫣`,
+                `Crush detectado: @${senderNumber} → @${targetNumber}. Esto termina en boda o en intento de suicidio 😭`,
+                `El bot registra: @${senderNumber} piensa en @${targetNumber} mientras se masturba y llora al mismo tiempo 😌`,
+                `@${senderNumber} tiene crush fuerte por @${targetNumber}. El chat da 3 semanas antes del primer bloqueo 🫦`,
+                `@${senderNumber} está obsesionado/a con @${targetNumber}. Que Dios tenga piedad de su alma rota 🔥`,
               ],
             }
 
@@ -2079,134 +2210,126 @@ await sendGif(sock, from, 'hug', msg2, [sender, target].filter(Boolean))
             // ── SOLO GIF ──────────────────────────────────
            const soloGifCommands = {
               llorar: [
-                `@${senderNumber} está llorando y el bot no tiene pañuelos virtuales 😭`,
-                `@${senderNumber} activó modo drama máximo. El chat observa en silencio 🔥`,
-                `El sistema registra: @${senderNumber} experimentando niveles de melancolía no solicitados 😌`,
+                `@${senderNumber} está llorando y el bot no tiene pañuelos... ni ganas de consolarte, la verdad 😭`,
+                `@${senderNumber} activó modo drama queen nivel experto. El chat ya está agotado de esta telenovela 😌`,
+                `El sistema registra: @${senderNumber} sufriendo en HD. ¿Otra vez por la misma persona de mierda? 💀`,
+                `@${senderNumber} llorando en el chat. Mañana seguro le responde "jajaja" a quien le hizo daño 😏`,
+                `El bot ve a @${senderNumber} llorando y piensa: "esta vaina se repite más que tu playlist triste" 🔥`,
+                `@${senderNumber} en modo llanto. El chat apuesta a que dura menos de 2 horas el drama 😭`,
               ],
               bailar: [
-                `@${senderNumber} está bailando y el bot reconoce la energía 🔥`,
-                `@${senderNumber} activó modo baile sin pedir permiso al chat 😏`,
-                `El sistema aprueba el baile de @${senderNumber}. Puntuación: 8.5/10 🎵`,
+                `@${senderNumber} está bailando como si le debieran plata 🔥`,
+                `@${senderNumber} activó modo perreo intenso. El bot ya está grabando para el blackmail 😏`,
+                `El sistema aprueba el baile de @${senderNumber}. Puntuación: 6.5/10 (le falta perreo más degenerado) 🎵`,
+                `@${senderNumber} bailando solo en el chat... patético pero entretenido 😌`,
+                `El bot detecta: @${senderNumber} bailando para olvidar lo miserable que es su vida 🔥`,
               ],
               feliz: [
-                `@${senderNumber} está feliz y el bot también por contagio digital 😌`,
-                `El sistema detecta: @${senderNumber} irradiando buena vibra hoy 🔥`,
-                `@${senderNumber} en modo felicidad. El chat lo agradece 😏`,
+                `@${senderNumber} está feliz y el bot sospecha que es por dopamina barata 😌`,
+                `El sistema detecta: @${senderNumber} feliz... raro, normalmente está en modo depresión crónica 🔥`,
+                `@${senderNumber} irradiando buena vibra. Duración estimada: 47 minutos máximo 😏`,
+                `@${senderNumber} feliz hoy. Mañana seguro vuelve a ser un alma en pena 💀`,
               ],
               sonreir: [
-                `@${senderNumber} sonríe y el bot lo registra como evento positivo 😌`,
-                `@${senderNumber} activó su sonrisa más peligrosa 😏`,
-                `El sistema detecta: @${senderNumber} tiene sonrisa de los que saben algo 🔥`,
+                `@${senderNumber} sonríe y el bot sabe que está planeando una traición 😏`,
+                `@${senderNumber} activó sonrisa peligrosa. Alguien va a salir jodido emocionalmente 🔥`,
+                `El sistema detecta: @${senderNumber} sonriendo... probablemente pensando en hacer maldades 😌`,
+                `@${senderNumber} sonriendo como si no hubiera roto 3 corazones esta semana 😭`,
               ],
-              waifu: ['Waifu random del sistema! 🎌', 'El bot entrega waifu con orgullo 🔥', 'Waifu detectada en la base de datos! 😏'],
-              neko: ['Neko random! El bot aprueba 🐱', 'Neko entregado con afecto digital 😌', 'El sistema encontró un neko para ti 🔥'],
+              waifu: [
+                `Waifu random del sistema. No te enamores, luego lloras como siempre 😏`,
+                `El bot te entrega waifu. Recuerda: es 2D porque las reales te rechazan 🔥`,
+                `Waifu detectada. Duración de tu crush: 3 días máximo antes de deprimirte 😭`,
+                `Aquí tu waifu. Mejor que tu ex... pero igual de inalcanzable 😌`,
+              ],
+              neko: [
+                `Neko random entregado. No te encariñes, luego sufres 🐱`,
+                `El bot te da neko. Probablemente termines solo hablando con gatos virtuales 😏`,
+                `Neko para @${senderNumber}. Más leal que la mayoría de tus amigos 🔥`,
+              ],
               reir: [
-                `@${senderNumber} se está riendo y el bot no sabe si es buena o mala señal 😏`,
-                `@${senderNumber} activó modo carcajada. El chat se contagia 🔥`,
-                `El sistema registra: @${senderNumber} con niveles de risa sospechosamente altos 😌`,
+                `@${senderNumber} se está riendo y el bot no sabe si es de nervios o porque se volvió loco 😏`,
+                `@${senderNumber} carcajeando. Seguro se está riendo de su propia vida de mierda 🔥`,
+                `El sistema registra risa sospechosa. Probablemente esté sufriendo por dentro 😭`,
               ],
               asentir: [
-                `@${senderNumber} asintió con la energía de quien sabe demasiado 😏`,
-                `El sistema registra: @${senderNumber} aprobó algo en silencio 🔥`,
-                `@${senderNumber} asintió y el chat entendió el mensaje 😌`,
+                `@${senderNumber} asintió como quien ya se rindió ante la vida 😏`,
+                `El sistema registra: @${senderNumber} aprobando en silencio mientras piensa "qué hijueputas" 🔥`,
+                `@${senderNumber} asintió. Traducción: "estoy hasta la verga pero ok" 😌`,
               ],
               pulgar: [
-                `@${senderNumber} dio el pulgar arriba. El sistema lo aprueba 😏`,
-                `@${senderNumber} validó algo con estilo 🔥`,
-                `El bot registra: @${senderNumber} en modo aprobación 😌`,
+                `@${senderNumber} dio pulgar arriba. El bot traduce: "me vale verga pero bueno" 😏`,
+                `@${senderNumber} validó algo. Probablemente para que no lo sigan jodiendo 🔥`,
               ],
               mirar: [
-                `@${senderNumber} está mirando fijo y el chat lo siente 👀`,
-                `El sistema detecta: @${senderNumber} observando con demasiada intensidad 😏`,
-                `@${senderNumber} activó modo stare. Nadie sabe qué piensa 🔥`,
+                `@${senderNumber} está mirando fijo. El chat ya se siente desnudo 👀`,
+                `El sistema detecta: @${senderNumber} con mirada de "te voy a destruir" 😏`,
+                `@${senderNumber} activó modo stare. Alguien va a terminar traumado 🔥`,
               ],
               facepalm: [
-                `@${senderNumber} no puede creer lo que acaba de pasar 😭`,
-                `El sistema registra: @${senderNumber} en modo decepción profunda 🔥`,
-                `@${senderNumber} hizo facepalm y el bot lo entiende perfectamente 😌`,
+                `@${senderNumber} hizo facepalm tan fuerte que el bot sintió vergüenza ajena 😭`,
+                `El sistema registra: @${senderNumber} decepcionado del nivel intelectual del chat 🔥`,
+                `@${senderNumber} en modo "por qué carajos sigo en este grupo" 😌`,
               ],
               aburrir: [
-                `@${senderNumber} está aburrido/a. El chat lo está fallando 😭`,
-                `El sistema detecta: @${senderNumber} con niveles de aburrimiento críticos 😏`,
-                `@${senderNumber} bosteza. El bot recomienda .reto o .verdad 🔥`,
+                `@${senderNumber} está aburrido. Normal, este chat es un desierto de diversión 😭`,
+                `El sistema detecta aburrimiento terminal en @${senderNumber}. Recomendación: sal y toca pasto 🔥`,
+                `@${senderNumber} bostezando. El bot recomienda buscarse una vida fuera del WhatsApp 😏`,
               ],
               confundir: [
-                `@${senderNumber} está confundido/a y el bot tampoco entiende 😭`,
-                `El sistema registra: @${senderNumber} en modo "qué está pasando" 😏`,
-                `@${senderNumber} activó cara de confusión máxima 🔥`,
+                `@${senderNumber} está confundido. Bienvenido al club, aquí nadie entiende nada 😭`,
+                `El sistema registra: @${senderNumber} en modo "¿qué mierda acabo de leer?" 😏`,
               ],
               emocionar: [
-                `@${senderNumber} está emocionado/a y el bot lo celebra 🔥`,
-                `El sistema detecta: @${senderNumber} irradiando hype peligroso 😏`,
-                `@${senderNumber} en modo emoción total. El chat lo siente 😌`,
+                `@${senderNumber} está emocionado. El bot ya se prepara para la decepción inevitable 🔥`,
+                `El sistema detecta hype peligroso. Duración promedio antes de deprimirse: 18 minutos 😏`,
               ],
               nervios: [
-                `@${senderNumber} está nervioso/a y el bot detecta la vibra 🫣`,
-                `El sistema registra: @${senderNumber} con niveles de ansiedad elevados 😏`,
-                `@${senderNumber} activó modo nervios. El chat pregunta por qué 🔥`,
+                `@${senderNumber} está nervioso. El bot huele la ansiedad desde aquí 🫣`,
+                `El sistema registra: @${senderNumber} a punto de cometer una pendejada por nervios 😏`,
               ],
               orgullo: [
-                `@${senderNumber} está orgulloso/a y tiene razón 😏`,
-                `El sistema aprueba el orgullo de @${senderNumber} 🔥`,
-                `@${senderNumber} en modo orgulloso/a. Bien merecido 😌`,
+                `@${senderNumber} está orgulloso. Tranquilo, que la vida te va a bajar ese ego pronto 😏`,
+                `El sistema aprueba tu orgullo... por ahora 🔥`,
               ],
               asustar: [
-                `@${senderNumber} asustó a alguien del chat sin esfuerzo 😏`,
-                `El sistema registra: @${senderNumber} generando terror leve 🔥`,
-                `@${senderNumber} activó modo susto. El chat reaccionó 😭`,
+                `@${senderNumber} asustó al chat sin esfuerzo. Tiene futuro como terrorista emocional 😏`,
+                `El sistema registra: @${senderNumber} generando trauma colectivo 🔥`,
               ],
               sorprender: [
-                `@${senderNumber} está sorprendido/a. El sistema también 😏`,
-                `El sistema registra: @${senderNumber} en modo shock total 🔥`,
-                `@${senderNumber} activó cara de sorpresa máxima 😌`,
+                `@${senderNumber} está sorprendido. Normal, la vida aquí es una mierda impredecible 😏`,
               ],
               dormir: [
-                `@${senderNumber} se quedó dormido/a en el chat 😭`,
-                `El sistema detecta: @${senderNumber} con niveles de sueño críticos 😌`,
-                `@${senderNumber} duerme. El chat continúa sin él/ella 🔥`,
+                `@${senderNumber} se quedó dormido en el chat. Mejor decisión que ha tomado en semanas 😭`,
+                `El sistema detecta: @${senderNumber} escapando de esta mierda durmiendo 😌`,
               ],
               enojar: [
-                `@${senderNumber} está enojado/a y el bot recomienda respirar 😏`,
-                `El sistema registra: @${senderNumber} en modo furia controlada 🔥`,
-                `@${senderNumber} activó modo enojo. El chat se pone serio 😌`,
+                `@${senderNumber} está enojado. El bot recomienda no hablarle si quieres seguir vivo 😏`,
+                `El sistema registra furia contenida. Alguien va a salir herido hoy 🔥`,
               ],
               lamer: [
-                `@${senderNumber} lamió algo y el bot no hace preguntas 😏`,
-                `El sistema registra: @${senderNumber} con comportamiento cuestionable 🔥`,
-                `@${senderNumber} activó modo lamer. El chat tomó nota 😌`,
+                `@${senderNumber} lamió algo y el bot prefiere no hacer preguntas incómodas 😏`,
               ],
               bonk: [
-                `@${senderNumber} bonkeó al chat sin motivo aparente 😏`,
-                `El sistema registra: @${senderNumber} golpeando cosas aleatoriamente 🔥`,
-                `@${senderNumber} activó el bonk. Nadie lo pidió pero todos lo aceptan 😌`,
+                `@${senderNumber} bonkeó al chat porque sí. Justificado, la mayoría se lo merece 😏`,
               ],
               yeet: [
-                `@${senderNumber} yeetó algo al vacío con demasiada confianza 😏`,
-                `El sistema registra: @${senderNumber} lanzando cosas sin pedir permiso 🔥`,
-                `@${senderNumber} activó modo yeet. El chat observa 😌`,
+                `@${senderNumber} yeetó sus responsabilidades al vacío. El bot aplaude la evasión 🔥`,
               ],
               abrazar2: [
-                `@${senderNumber} glompeó a alguien con energía desbordante 🔥`,
-                `El sistema registra: @${senderNumber} abrazando con fuerza innecesaria 😏`,
-                `@${senderNumber} activó abrazo de impacto. Sin víctimas reportadas 😌`,
+                `@${senderNumber} abrazó con fuerza innecesaria. Probablemente necesita terapia 😏`,
               ],
               comer: [
-                `@${senderNumber} está comiendo en el chat sin compartir 😭`,
-                `El sistema registra: @${senderNumber} en modo nom nom 🔥`,
-                `@${senderNumber} comiendo. El bot pide su parte 😏`,
+                `@${senderNumber} comiendo en el chat sin compartir. Egoísta de mierda 😭`,
+                `El bot registra: @${senderNumber} en modo glotón mientras los demás sufren hambre 🔥`,
               ],
               cringe: [
-                `@${senderNumber} hizo algo y el chat no supo cómo reaccionar 😭`,
-                `El sistema registra: @${senderNumber} generando cringe involuntario 🔥`,
-                `@${senderNumber} activó modo cringe. El chat se encogió 😌`,
+                `@${senderNumber} generó cringe tan fuerte que el chat necesita terapia grupal 😭`,
               ],
               aullar: [
-                `@${senderNumber} aulló al chat y el bot lo respeta 🐺`,
-                `El sistema registra: @${senderNumber} en modo lobo solitario 🔥`,
-                `@${senderNumber} activó el awoo. El chat respondió en silencio 😏`,
+                `@${senderNumber} aulló como lobo solitario. El bot lo respeta... pero igual es triste 🐺`,
               ],
             }
-
             if (soloGifCommands[comando]) {
               const options = soloGifCommands[comando]
               const msg3 = pickFresh(options, `solo:${comando}:${sender}`, recentBotReplies, 3)
@@ -2221,32 +2344,35 @@ await sendGif(sock, from, 'hug', msg2, [sender, target].filter(Boolean))
                 return
               }
               const loadings = [
-                `Buscando: ${argText}… negociando con YouTube 🔥`,
-                `Buscando: ${argText}… trabajando bajo presión 😮‍💨`,
-                `Buscando: ${argText}… el sistema busca con actitud 🫦`,
-                `Buscando: ${argText}… casi listo, no desesperes 😌`,
-                `Buscando: ${argText}… el bot usa sus contactos oscuros 😏`,
+                `Buscando: ${argText}… negociando con YouTube como un narco con la DEA 🔥`,
+                `Buscando: ${argText}… el bot está sudando la gota gorda por ti 😮‍💨`,
+                `Buscando: ${argText}… usando contactos oscuros de la deep web musical 🫦`,
+                `Buscando: ${argText}… dame un segundo, no seas tan ansioso, marica 😌`,
+                `Buscando: ${argText}… si no aparece es porque hasta YouTube te odia 😏`,
+                `Buscando: ${argText}… rezando para que no te baneen la IP por tanto perreo 😭`
               ]
               await sendGif(sock, from, 'play', pick(loadings))
+              
               let playDir = null
               try {
                 const result = await downloadYoutubeAudio(argText)
                 playDir = result.dir
                 await sock.sendMessage(from, { audio: result.audio, mimetype: 'audio/mpeg', ptt: false }, sendOptions())
+                
                 const successes = [
-                  `Listo 😌: ${result.title}`,
-                  `Canción entregada 🔥: ${result.title}`,
-                  `Aquí tu música 😏: ${result.title}`,
-                  `Descargado con éxito 🫦: ${result.title}`,
+                  `✅ Listo, hijueputa: *${result.title}*\nYa puedes perrear tranquilo 😏`,
+                  `🎵 Canción entregada con éxito: *${result.title}*\nNo digas que nunca te doy nada bueno 🔥`,
+                  `🎧 Aquí tienes tu música, @${senderNumber}: *${result.title}*\nQue te deje las bolas moradas de tanto perreo 🫦`,
+                  `✅ Descargado: *${result.title}*\nEspero que esto compense lo mediocre que es tu gusto musical 😌`
                 ]
                 await sendText(sock, from, pick(successes), [], 'play')
               } catch (e) {
                 console.log('Error play:', e?.message)
                 const errors = [
-                  `Falló la descarga 🔥 intenta algo más normal`,
-                  `YouTube está esquivando tu solicitud 😌`,
-                  `Error técnico 🫦 el sistema dijo: "no hoy"`,
-                  `${softInsult(sender, senderName)}\n\nTambién falló el play: ${e.message}`,
+                  `❌ Falló la descarga. YouTube te dijo "no" hoy, como tu crush 😭`,
+                  `❌ Error técnico. Hasta el sistema se negó a darte esa mierda.`,
+                  `❌ No se pudo descargar *${argText}*.\nProbablemente sea una señal de que deberías escuchar mejor música, baboso.`,
+                  `${softInsult(sender, senderName)}\n\nY para rematar: tampoco pude bajarte el play. La vida te sigue dando por el culo.`
                 ]
                 await sendText(sock, from, pick(errors), [], 'play_error')
               } finally {
@@ -2259,19 +2385,20 @@ await sendGif(sock, from, 'hug', msg2, [sender, target].filter(Boolean))
             if (comando === 'ship') {
               if (!target) { await sendText(sock, from, 'Ejemplo: .ship @usuario', [], 'ship'); return }
               const pct = Math.floor(Math.random() * 101)
-              const label = pct > 80 ? 'ALERTA: conexión peligrosa detectada 😏🔥' :
-                pct > 60 ? 'Química sospechosamente fuerte 🫦' :
-                pct > 40 ? 'Hay tensión, no lo nieguen 😌' :
-                pct > 20 ? 'Interacción en desarrollo… 🫣' :
-                'Compatibilidad dudosa pero entretenida 😭'
+              const label = pct > 80 ? 'ALERTA: esto ya es peligroso, van a terminar cogiendo o matándose 😏🔥' :
+                pct > 60 ? 'Química fuerte... demasiado fuerte para ser sano 🫦' :
+                pct > 40 ? 'Hay tensión, no se hagan los pendejos 😌' :
+                pct > 20 ? 'Algo hay... pero probablemente termine mal 🫣' :
+                'Compatibilidad de mierda pero al menos da risa 😭'
               const ships = [
-                `${label}: @${senderNumber} y @${targetNumber} tienen *${pct}%* de compatibilidad emocional.`,
-                `El sistema no sabe si separarlos o juntarlos: @${senderNumber} x @${targetNumber} = *${pct}%* 😏`,
-                `@${senderNumber} y @${targetNumber} generan campo de tensión difícil de ignorar 🔥`,
-                `Compatibilidad calculada: *${pct}%*. Riesgo de "pensarse demasiado" elevado 😏`,
-                `El bot encontró demasiada química entre @${senderNumber} y @${targetNumber}: *${pct}%* 🫦`,
-                `@${senderNumber} y @${targetNumber} fueron emparejados por el caos del sistema: *${pct}%* 🔥`,
-                `El algoritmo dice que esto no es casualidad… *${pct}%* confirmado 🫣`,
+                `${label}\n@${senderNumber} y @${targetNumber} tienen *${pct}%* de compatibilidad. Que Dios los agarre confesados.`,
+                `El sistema analizó a @${senderNumber} y @${targetNumber}: *${pct}%* de compatibilidad.\nRiesgo de embarazo emocional: alto 😏`,
+                `@${senderNumber} x @${targetNumber} = *${pct}%*\nEl bot ya está preparando el ataúd por si se enamoran y se destruyen mutuamente 🔥`,
+                `Compatibilidad calculada: *${pct}%*.\nRecomendación: o se cogen o se bloquean, no hay punto medio con esta vaina 🫦`,
+                `El algoritmo dice que @${senderNumber} y @${targetNumber} tienen *${pct}%*... esto no va a terminar bien, lo presiento 😭`,
+                `@${senderNumber} y @${targetNumber} fueron shippeados por el caos: *${pct}%* de compatibilidad.\nQue comience el trauma compartido 🔥`,
+                `Detectada *${pct}%* de química entre @${senderNumber} y @${targetNumber}.\nEl chat ya está haciendo apuestas de cuánto duran antes de pelearse 🫣`,
+                `El bot registró: @${senderNumber} y @${targetNumber} tienen *${pct}%*.\nSi terminan juntos, no digan que no les advertí, maricas 😏`
               ]
               const shipMsg = pickFresh(ships, `ship:${sender}:${target}`, recentBotReplies, 4)
               await sendGif(sock, from, 'ship', shipMsg, [sender, target])
@@ -2298,89 +2425,151 @@ await sendGif(sock, from, 'hug', msg2, [sender, target].filter(Boolean))
             if (comando === 'kill') {
               if (!target) { await sendText(sock, from, 'Ejemplo: .kill @usuario', [], 'kill'); return }
               const kills = [
-                `@${senderNumber} eliminó a @${targetNumber} con una mirada que dejó el chat en silencio 😌`,
-                `@${senderNumber} derribó a @${targetNumber} con pura tensión acumulada 🔥`,
-                `@${senderNumber} hizo un combo final sobre @${targetNumber} que el chat no superó 😏`,
-                `@${senderNumber} desactivó a @${targetNumber} con una sola interacción peligrosa 🫣`,
-                `@${senderNumber} mandó a @${targetNumber} al lobby emocional sin retorno 😮‍💨`,
-                `@${senderNumber} eliminó a @${targetNumber} con demasiado estilo para ser casual 😏`,
-                `@${senderNumber} terminó con @${targetNumber} sin armas, solo vibra 🔥`,
-                `El bot registra: @${senderNumber} ejecutó eliminación de @${targetNumber}. Efectividad: 100% 😌`,
+                `@${senderNumber} eliminó a @${targetNumber} con una mirada tan fría que el chat sintió el invierno nuclear 😌`,
+                `@${senderNumber} destruyó a @${targetNumber} con pura tensión sexual no resuelta 🔥`,
+                `@${senderNumber} mandó a @${targetNumber} al lobby emocional del que nadie regresa 😏`,
+                `@${senderNumber} ejecutó a @${targetNumber} sin piedad y con demasiado estilo, cabrón 😭`,
+                `@${senderNumber} le dio kill a @${targetNumber} con palabras que duelen más que una cachetada 🫣`,
+                `@${senderNumber} terminó con @${targetNumber} tan rápido que ni el alma alcanzó a despedirse 💀`,
+                `@${senderNumber} eliminó a @${targetNumber} usando solo vibra tóxica y un toque de sadismo 😮‍💨`,
+                `El bot registra: @${senderNumber} asesinó emocionalmente a @${targetNumber}. Causa de muerte: quemada/roasted 🔥`,
+                `@${senderNumber} le dio el kill definitivo a @${targetNumber}. El chat ya está pidiendo terapia en grupo 😏`,
+                `@${senderNumber} borró a @${targetNumber} del mapa con una sola frase. Descansa en paz, marica 🪦`
               ]
-              await sendGif(sock, from, 'kill', pickFresh(kills, `kill:${sender}`, recentBotReplies, 5), [sender, target])
+              await sendGif(sock, from, 'kill', 
+                pickFresh(kills, `kill:${sender}`, recentBotReplies, 5), 
+                [sender, target])
               addKarma(from, sender, 2)
               addKarma(from, target, -1)
               return
             }
-
             // ── PIROPO ────────────────────────────────────
             if (comando === 'piropo') {
               const piropos = [
-                'Tu mirada tiene demasiadas malas intenciones para verse tan tierna 😏',
-                'Eres de esas personas que provocan problemas… y aun así nadie quiere alejarse 🔥',
-                'No sé qué me gusta más, tu sonrisa o las ideas indebidas que me das 🫦',
-                'Tienes energía de "no debería acercarme"… pero ya es tarde 😌',
-                'Si el coqueteo fuera deporte, contigo ya estaría lesionado/a 🫣',
-                'Tu voz tiene algo sospechosamente adictivo 🔥',
-                'No eres mi tipo… eres peor, porque ahora no dejo de pensarte 😏',
-                'Tienes cara de besar y luego actuar inocente 👀',
-                'Eres exactamente el tipo de problema que aceptaría feliz 😌',
-                'Tu aura y mis malas decisiones harían muy buena pareja 🫦',
-                'No coquetees tan bonito/a o voy a empezar a tomarlo en serio 😏',
-                'Tienes una sonrisa que debería venir con advertencia 🔥',
-                'Eres de esas personas que miran dos segundos y ya dejan pensando 🫣',
-                'La tensión contigo llega antes que la conversación 😌',
-                'Eres como el WiFi bueno… apenas apareces todos se quieren conectar 😏',
+                'Tu mirada me dice que eres inocente… pero tu boca pide que la haga pecar 😏',
+                'Eres de esas personas que uno quiere besar despacito y después coger duro 🔥',
+                'No sé qué me pone más caliente, tu sonrisa o las ganas que tengo de quitarte la ropa 🫦',
+                'Tienes cara de "soy bueno/a" pero seguro follas como el diablo 😈',
+                'Si te miro mucho tiempo voy a terminar cometiendo una locura contigo 🌶️',
+                'Esa forma en que te mueves debería ser ilegal, me está poniendo muy mal 😏',
+                'Tienes una boca que invita a hacer cosas que no se cuentan en público 🫦',
+                'Eres el tipo de problema que me gustaría tener entre mis piernas 🔥',
+                'No coquetees así… o voy a empezar a imaginarte gemir mi nombre 😌',
+                'Tu cuerpo tiene cara de necesitar que lo agarren fuerte y lo empotren 😈',
+                'Eres tan rico/a que dan ganas de lamerte entero/a sin prisa 🖤',
+                'Tienes esa vibra de "te beso y después te monto" que me está matando 😏',
+                'Si ser sexy fuera un delito, ya te habrían condenado a cadena perpetua conmigo 🔥',
+                'Me gusta cómo te ves… me gusta más cómo me imagino que te ves sin ropa 🫦',
+                'Eres de esas personas que provocan que se me ocurran ideas muy sucias 🌶️',
+                'Tu sonrisa es peligrosa… porque me dan ganas de hacerte sonreír mientras te cojo 😈',
+                'Tienes un culo/cuerpo que merece que lo agarre, lo nalguee y lo bese 🔥',
+                'No eres mi tipo… eres peor, porque ahora solo pienso en cogerte 😏',
+                'Esa cara de inocente te queda bien… pero seguro eres una puta en la cama 🫦',
+                'Si te tuviera cerca ahora mismo, no estaríamos hablando precisamente 😌',
+
+                // Más intensos y directos
+                'Me dan ganas de agarrarte del pelo mientras te hago gemir 😈',
+                'Tienes una energía que me está mojando/secando las ganas 🔥',
+                'Eres tan follable que es injusto para el resto del grupo 😏',
+                'Quiero besarte el cuello y bajarte despacito hasta que tiembles 🖤',
+                'Tus labios fueron hechos para mamar y para gemir mi nombre 🌶️',
+                'Si estuviera contigo, no saldrías de la cama en toda la noche 😈',
+                'Tienes cara de que te gusta que te den duro y te digan cosas sucias 🔥',
+                'Eres el sueño húmedo que tengo despierto últimamente 😏',
+                'Me provocas cosas que no se resuelven solo con palabras, bebé 🫦',
+                'Tu cuerpo pide que lo veneren con la boca y con las manos 😌'
               ]
-              await sendGif(sock, from, 'piropo', pickFresh(piropos, `piropo:${from}`, recentBotReplies, 6))
+              await sendGif(sock, from, 'piropo', 
+                `🔥 *PIROPO CALIENTE:*\n\n${pickFresh(piropos, `piropo:${from}`, recentBotReplies, 6)}`
+              )
               return
             }
 
             // ── RETO ──────────────────────────────────────
             if (comando === 'reto') {
               const retos = [
-                'Manda un audio diciendo la indirecta más peligrosa que se te ocurra.',
-                'Elige a alguien del grupo y dile algo que claramente subiría la tensión.',
-                'Describe tu cita ideal en la que claramente terminarían pasando cosas.',
-                'Manda un emoji que describa exactamente tu mente ahora mismo 😏',
-                'Escribe un mensaje demasiado atrevido… pero sin decir nombres.',
-                'Dile a alguien del grupo una virtud peligrosamente atractiva.',
-                'Manda un sticker que represente tu energía romántica actual.',
-                'Escribe cómo coquetearías si estuvieran solos a oscuras.',
-                'Di qué parte de alguien te distrae más sin decir quién.',
-                'Haz una confesión romántica sospechosamente intensa.',
-                'Elige a alguien y dile una frase que lo pondría nervioso/a.',
-                'Describe la mirada perfecta para crear tensión.',
-                'Dile a alguien del grupo por qué sería mala idea quedarse solos/as contigo.',
-                'Escribe una indirecta tan fuerte que el chat quede incómodo.',
-                'Haz un mini poema coqueto improvisado para alguien del grupo.',
-                'Escribe algo que dirías pegado al oído de alguien.',
-                'Menciona qué tipo de persona te hace perder la calma rápido.',
+                'Manda un audio gimiendo suavemente el nombre de alguien del grupo.',
+                'Describe con detalle qué le harías a la persona que más te calienta del chat 😈',
+                'Elige a alguien y dile exactamente qué parte de su cuerpo te gustaría morder.',
+                'Escribe un mensaje súper sucio y envíaselo a alguien del grupo por privado.',
+                'Describe tu fantasía sexual más reciente sin filtro.',
+                'Manda un audio diciendo qué te gustaría que te hagan en la cama.',
+                'Elige a alguien y dile una frase tan caliente que lo/a ponga nervioso/a.',
+                'Escribe cómo le coquetearías a alguien si estuvieran solos en una habitación.',
+                'Describe con lujo de detalle cómo besarías a la persona que más te gusta aquí.',
+                'Manda un emoji + una descripción de qué te está poniendo caliente ahora mismo.',
+                'Dile a alguien del grupo qué prenda de ropa te gustaría quitarle.',
+                'Escribe una indirecta tan fuerte y sexual que el chat se ponga incómodo 🔥',
+                'Confiesa qué parte del cuerpo de alguien del grupo te distrae demasiado.',
+                'Describe cómo te gustaría que te agarren fuerte mientras te besan el cuello.',
+                'Elige a alguien y dile por qué te dan ganas de quedarte a solas con él/ella.',
+                'Manda un audio diciendo algo que solo dirías en la cama.',
+                'Describe tu posición sexual favorita y por qué te gusta.',
+                'Escribe qué le susurrarías al oído a alguien mientras lo/a coges.',
+                'Dile a alguien del grupo una virtud suya que te pone muy cachondo/a.',
+                'Haz una descripción detallada de cómo te imaginas besando a alguien del chat.',
+
+                // Retos más subidos y atrevidos
+                'Manda un audio diciendo "me estoy tocando pensando en ti" (sin decir nombre).',
+                'Describe cómo le comerías el culo/cuerpo a la persona que más deseas aquí 😈',
+                'Elige a alguien y dile qué te gustaría hacerle con la boca.',
+                'Escribe el mensaje más sucio que te atrevas a mandar en este chat.',
+                'Confiesa si ya te has pajado/pensado en alguien de este grupo.',
+                'Describe cómo te gustaría que te empotren contra la pared.',
+                'Manda un audio gimiendo bajito mientras dices algo caliente.',
+                'Dile a alguien qué ropa interior te imaginas que lleva.',
+                'Escribe cómo te gustaría empezar un polvo con alguien del grupo.',
+                'Describe la mirada que pondrías mientras te están cogiendo rico 🔥'
               ]
-              await sendGif(sock, from, 'reto', `Reto: ${pickFresh(retos, `reto:${from}`, recentBotReplies, 6)}`)
+              await sendGif(sock, from, 'reto', 
+                `🔥 *RETO CALIENTE:*\n\n${pickFresh(retos, `reto:${from}`, recentBotReplies, 6)}`
+              )
               return
             }
 
             // ── VERDAD ────────────────────────────────────
             if (comando === 'verdad') {
               const truths = [
-                'Qué tan rápido perderías la inocencia con la persona correcta?',
-                'Con quién del grupo claramente hay tensión escondida?',
-                'Qué tipo de besos te dejan pensando toda la noche?',
-                'Cuál es tu mayor debilidad cuando alguien te provoca?',
-                'A quién del grupo le aceptarías una cita peligrosa?',
-                'Qué parte del cuerpo te distrae más de alguien?',
-                'Alguna vez te han dejado demasiado nervioso/a con una mirada?',
-                'Qué indirecta te prende más rápido?',
-                'Con quién del grupo dormir juntos/as sería una mala idea?',
-                'Qué es lo primero que notas cuando alguien te atrae demasiado?',
-                'Alguna vez terminaste demasiado cerca de alguien "sin querer"?',
-                'Cuál fue el mensaje más atrevido que has querido mandar?',
-                'Alguna vez alguien te hizo perder la calma solo hablando?',
-                'Qué tipo de voz te parece demasiado atractiva?',
-                'Con quién del grupo claramente pisarías la línea de amigos?',
+                '¿Con quién del grupo te daría más ganas de cometer una locura sexual?',
+                '¿Qué parte del cuerpo de alguien del chat te calienta más?',
+                '¿Alguna vez te has pajado/pensado en alguien de este grupo?',
+                '¿Con quién del grupo te acostarías sin pensarlo dos veces?',
+                '¿Qué tan rápido te mojarías/pondrías duro con la persona correcta?',
+                '¿Cuál es tu fantasía secreta con alguien de este chat?',
+                '¿A quién del grupo le comerías el cuello… o más abajo? 😈',
+                '¿Qué indirecta sexual te prende más rápido?',
+                '¿Alguna vez has tenido sueños húmedos con alguien del grupo?',
+                '¿Con quién del grupo te gustaría quedarte a solas en una habitación?',
+                '¿Qué tipo de beso te pone cachondo/a al instante?',
+                '¿Alguna vez te han puesto muy caliente solo con mirarte?',
+                '¿Qué parte de tu cuerpo te gustaría que alguien del grupo te toque?',
+                '¿Con quién del grupo pisarías la línea de "solo amigos" sin dudar?',
+                '¿Qué tan sucio te gusta que te hablen en la cama?',
+                '¿Alguna vez has fingido inocencia pero estabas pensando cosas muy sucias?',
+                '¿A quién del grupo le aceptarías un polvo sin compromiso?',
+                '¿Qué te pone más: que te agarren fuerte o que te hablen sucio?',
+                '¿Con quién del grupo te gustaría probar algo nuevo en la cama?',
+                '¿Qué mirada de alguien aquí te ha hecho perder la cabeza?',
+
+                // Más intensos y explícitos
+                '¿Alguna vez te has tocado pensando en alguien de este grupo?',
+                '¿Qué posición sexual te gustaría probar con alguien del chat?',
+                '¿Con quién del grupo te daría más morbo follar?',
+                '¿Qué prenda de ropa de alguien aquí te gustaría quitarle lentamente?',
+                '¿Te gusta más que te cojan suave o que te empotren duro?',
+                '¿Alguna vez has tenido que disimular una erección/humedad por alguien del grupo?',
+                '¿Qué parte del cuerpo de alguien del chat te gustaría lamer?',
+                '¿Con quién del grupo te gustaría hacer un audio o video caliente?',
+                '¿Qué tan puta/puto te consideras en la cama?',
+                '¿A quién del grupo le mandarías una foto tuya casi desnudo/a?',
+                '¿Qué fantasía prohibida tienes con alguien de este grupo?',
+                '¿Te gusta que te jalen el pelo mientras te cogen?',
+                '¿Con quién del grupo te gustaría tener sexo oral?',
+                '¿Qué tan rápido te correrías si alguien del chat te provocara en serio?'
               ]
-              await sendGif(sock, from, 'verdad', `Verdad: ${pickFresh(truths, `verdad:${from}`, recentBotReplies, 5)}`)
+              await sendGif(sock, from, 'verdad', 
+                `🔥 *VERDAD CALIENTE:*\n\n${pickFresh(truths, `verdad:${from}`, recentBotReplies, 5)}`
+              )
               return
             }
 
@@ -2419,32 +2608,118 @@ await sendGif(sock, from, 'hug', msg2, [sender, target].filter(Boolean))
 
             // ── PPT ───────────────────────────────────────
             if (comando === 'ppt') {
-              const options = ['piedra','papel','tijera']
-              const user = (args[0]||'').toLowerCase()
-              if (!options.includes(user)) { await sendText(sock, from, 'Ejemplo: .ppt piedra', [], 'ppt'); return }
-              const bot = pick(options)
-              const win = (user==='piedra'&&bot==='tijera')||(user==='papel'&&bot==='piedra')||(user==='tijera'&&bot==='papel')
-              let result
-              if (user === bot) result = pick(['Empate. Igual de impredecibles los dos 😭','Empate. El sistema detectó mediocridad mutua.','Empate… tensión innecesaria.'])
-              else if (win) result = pick(['Ganaste. Sospechosamente sabes jugar esto 😏','Ganaste. El bot quedó humillado públicamente.','Ganaste. Hoy puedes presumirle a alguien.','El bot se inclina ante @'+senderNumber+' 🔥'])
-              else result = pick(['Perdiste. Qué decepción 😭','Perdiste. El bot acaba de educarte.','Perdiste. Hasta una calculadora habría jugado mejor.','Perdiste. El sistema recomienda practicar con personas más pacientes.'])
-              await sendGif(sock, from, 'ppt', `Tu: ${user}\nBot: ${bot}\n\n${result}`, [sender])
+              const options = ['piedra', 'papel', 'tijera']
+              const userChoice = (args[0] || '').toLowerCase()
+              
+              if (!options.includes(userChoice)) { 
+                await sendText(sock, from, 'Ejemplo: .ppt piedra\nO .ppt piedra @usuario\n\nOpciones: piedra, papel o tijera', [], 'ppt'); 
+                return 
+              }
+
+              // Detectar si hay un objetivo en el grupo
+              let target = null
+              let targetNumber = null
+              if (args[1] && args[1].startsWith('@')) {
+                target = args[1]
+                targetNumber = target.replace('@', '')
+              }
+
+              const botChoice = pick(options)
+              const userWins = (userChoice === 'piedra' && botChoice === 'tijera') ||
+                              (userChoice === 'papel' && botChoice === 'piedra') ||
+                              (userChoice === 'tijera' && botChoice === 'papel')
+
+              let result = ''
+
+              if (target) {
+                // === MODO VS GRUPO ===
+                const winner = pick([senderNumber, targetNumber]) // Bot decide aleatoriamente con maldad
+                
+                result = `🪨 *PIEDRA, PAPEL O TIJERA - DUELO EN EL CHAT* 🪨\n\n`
+                result += `@${senderNumber}: ${userChoice}\n`
+                result += `${target}: ${pick(options)}\n\n`
+
+                if (winner === senderNumber) {
+                  result += pick([
+                    `Ganaste tú. Increíble... hasta los ciegos pueden ver tu suerte hoy 😏`,
+                    `Le ganaste a @${targetNumber}. Felicidades, acabas de humillar a alguien en público 🔥`,
+                    `Victoria para @${senderNumber}. @${targetNumber} está en el suelo llorando en este momento 😂`,
+                    `Ganaste. @${targetNumber} ahora mismo está cuestionando todas sus decisiones de vida`,
+                    `Le ganaste... pero no te emociones, mañana te toca perder contra la vida real`
+                  ])
+                } else {
+                  result += pick([
+                    `Perdiste. @${targetNumber} te acaba de destruir como tu papá destruyó tu autoestima 😭`,
+                    `Victoria aplastante para @${targetNumber}. Tú sigues siendo un perdedor nato`,
+                    `Te acaban de humillar públicamente. ¿Cómo se siente ser tan mierda?`,
+                    `@${targetNumber} te ganó. Como era de esperarse, hasta los mediocres te ganan`,
+                    `Derrota humillante. Tu existencia ya era triste, ahora es trágica 😂`
+                  ])
+                }
+
+              } else {
+                // === MODO VS BOT ===
+                if (userChoice === botChoice) {
+                  result = pick([
+                    'Empate. Qué sorpresa, dos perdedores chocando cabezas 😭',
+                    'Empate. Ni ganaste ni perdiste, solo confirmaste que eres mediocre',
+                    'Empate... hasta el universo se niega a darte una victoria',
+                    'Empate. Patético. Ni contra un bot puedes destacar'
+                  ])
+                }
+                else if (userWins) {
+                  result = pick([
+                    `Ganaste contra el bot. Disfrútalo, es lo más cerca que estarás de un logro en tu vida 😏`,
+                    `Victoria. El bot se siente usado y tirado como un condón`,
+                    `Le ganaste al bot. Mañana te recomiendo jugar contra niños de 5 años para mantener la racha`,
+                    `Ganaste. Qué lindo, hasta los perdedores tienen su momento de gloria 🔥`
+                  ])
+                } else {
+                  result = pick([
+                    'Perdiste. Como tu papá cuando te concibió, pura decepción 😭',
+                    'Perdiste. El bot te acaba de dar una clase de humildad gratis',
+                    'Derrota. Tu vida ya era una mierda, gracias por confirmar',
+                    'Perdiste contra un bot. Deberías replantearte seriamente tu existencia',
+                    'Humillación total. Hasta las plantas tienen más dignidad que tú'
+                  ])
+                }
+              }
+
+              await sendGif(sock, from, 'ppt', 
+                `🪨 *Piedra, Papel o Tijera*\n\n` +
+                `${result}`, 
+                target ? [sender, target.replace('@','')] : [sender]
+              )
               return
             }
-
             // ── ELEGIR ────────────────────────────────────
             if (comando === 'elegir') {
               const choices = argText.split('|').map(s => s.trim()).filter(Boolean)
-              if (choices.length < 2) { await sendText(sock, from, 'Ejemplo: .elegir opcion1 | opcion2', [], 'elegir'); return }
+              if (choices.length < 2) { 
+                await sendText(sock, from, 'Ejemplo: .elegir ir a gym | seguir siendo un deprimido | morir en el intento', [], 'elegir'); 
+                return 
+              }
+              
               const chosen = pick(choices)
+              
               const extras = [
-                `El sistema eligió: *${chosen}* 😏`,
-                `Después de análisis profundo: *${chosen}* 🔥`,
-                `La tensión del chat decidió: *${chosen}* 😌`,
-                `El bot eligió *${chosen}*… el caos está en control 🫣`,
-                `Claramente la mejor opción es: *${chosen}* 😏`,
+                `Después de pensar mucho... *${chosen}* 😏\n\nEl bot ha hablado, ahora a sufrir.`,
+                `El sistema analizó todas las opciones y eligió: *${chosen}* 🔥\n\nBuena suerte, la vas a necesitar.`,
+                `De todas las opciones de mierda que pusiste, claramente ganó: *${chosen}* 🫣`,
+                `El destino es cruel... y eligió *${chosen}* 😌`,
+                `Análisis completo: *${chosen}* es la menos mala de tus ideas patéticas.`,
+                `El bot decidió: *${chosen}*.\nQue Dios te agarre confesado.`,
+                `Después de un profundo análisis existencial: *${chosen}* 😂`,
+                `Elegí *${chosen}* porque claramente mereces esto.`,
+                `La ruleta de la desgracia se detuvo en: *${chosen}* 😈`,
+                `El chat entero lo sabía... pero igual salió *${chosen}*`,
+                `Elegí *${chosen}* para que aprendas a tomar mejores decisiones en la vida.`,
+                `Resultado final: *${chosen}*.\nFelicidades, encontraste una nueva forma de joderte.`,
               ]
-              await sendGif(sock, from, 'elegir', pick(extras))
+              
+              await sendGif(sock, from, 'elegir', 
+                `🎲 *EL BOT ELIGIÓ:*\n\n${pick(extras)}`
+              )
               return
             }
 
@@ -2460,86 +2735,190 @@ await sendGif(sock, from, 'hug', msg2, [sender, target].filter(Boolean))
 
             // ── PAREJA ────────────────────────────────────
             if (comando === 'pareja') {
-              if (!isGroup || !(await ensureGroupMeta())) { await sendText(sock, from, 'Ese comando solo funciona en grupos.', [], 'pareja'); return }
+              if (!isGroup || !(await ensureGroupMeta())) { 
+                await sendText(sock, from, 'Ese comando solo funciona en grupos.', [], 'pareja'); 
+                return 
+              }
+              
               const members = meta.participants.map(p => p.id||p.phoneNumber||p.lid).filter(Boolean)
-              if (members.length < 2) { await sendText(sock, from, 'Necesito al menos dos personas en el grupo.', [], 'pareja'); return }
+              if (members.length < 2) { 
+                await sendText(sock, from, 'Necesito al menos dos personas en el grupo.', [], 'pareja'); 
+                return 
+              }
+
               const first = pick(members)
               let second = pick(members)
               while (sameJid(first, second) && members.length > 1) second = pick(members)
+
               const frases = [
-                `La tensión entre @${displayNumber(first)} y @${displayNumber(second)} ya no se puede ocultar 😏`,
-                `El sistema detectó demasiada química entre @${displayNumber(first)} y @${displayNumber(second)} 🫦`,
-                `Pareja peligrosa detectada: @${displayNumber(first)} y @${displayNumber(second)} 🔥`,
-                `@${displayNumber(first)} y @${displayNumber(second)} claramente ya se imaginaban juntos/as 😌`,
-                `Hot match confirmado entre @${displayNumber(first)} y @${displayNumber(second)} 😏`,
-                `@${displayNumber(first)} y @${displayNumber(second)} parecen una mala idea… de las buenas 🫦`,
-                `El radar romántico eligió a @${displayNumber(first)} y @${displayNumber(second)} 🔥`,
-                `La manera en que @${displayNumber(first)} mira a @${displayNumber(second)} ya puso nervioso al bot 😌`,
+                `El bot detectó que @${displayNumber(first)} y @${displayNumber(second)} deberían estar cogiendo ahora mismo 🔥`,
+                `Química peligrosa detectada entre @${displayNumber(first)} y @${displayNumber(second)}... ya se imaginan desnudos 😏`,
+                `Pareja del año: @${displayNumber(first)} y @${displayNumber(second)}. El chat ya huele a sexo 🫦`,
+                `El sistema confirma: @${displayNumber(first)} quiere partirle el culo a @${displayNumber(second)}`,
+                `@${displayNumber(first)} y @${displayNumber(second)} tienen tanta tensión que deberían irse a un motel ya 😈`,
+                `Hot match del grupo: @${displayNumber(first)} y @${displayNumber(second)}. Que alguien les consiga condones`,
+                `El radar sexual del bot dice que @${displayNumber(first)} y @${displayNumber(second)} van a terminar follando 🔥`,
+                `@${displayNumber(first)} mira a @${displayNumber(second)} como si quisiera comerle entero/a 😏`,
+                `Pareja prohibida detectada: @${displayNumber(first)} + @${displayNumber(second)} = embarazo seguro 😂`,
+                `El bot apostó que @${displayNumber(first)} y @${displayNumber(second)} ya se han imaginado en la cama`,
+                `@${displayNumber(first)} y @${displayNumber(second)} son esa combinación de "se ven bien juntos pero van a destruir sus vidas"`,
+                `Tensión sexual tan alta entre @${displayNumber(first)} y @${displayNumber(second)} que hasta el bot se puso cachondo`,
+                `Confirmado: @${displayNumber(first)} quiere que @${displayNumber(second)} le haga cosas muy sucias 🖤`,
+                `La pareja que nadie pidió pero todos quieren ver: @${displayNumber(first)} y @${displayNumber(second)} 😈`,
+                `@${displayNumber(first)} y @${displayNumber(second)} deberían dejar de disimular y empezar a gemir ya`,
               ]
-              await sendGif(sock, from, 'pareja', pick(frases), [first, second])
+
+              await sendGif(sock, from, 'pareja', 
+                `💞 *PAREJA DETECTADA*\n\n${pick(frases)}`, 
+                [first, second]
+              )
               return
             }
 
             // ── RULETA ────────────────────────────────────
             if (comando === 'ruleta') {
-              if (!isGroup || !(await ensureGroupMeta())) { await sendText(sock, from, 'La ruleta funciona en grupos.', [], 'ruleta'); return }
+              if (!isGroup || !(await ensureGroupMeta())) { 
+                await sendText(sock, from, 'La ruleta funciona solo en grupos.', [], 'ruleta'); 
+                return 
+              }
+              
               const members = meta.participants.map(p => p.id||p.phoneNumber||p.lid).filter(Boolean)
+              if (members.length < 2) { 
+                await sendText(sock, from, 'Necesito al menos dos personas en el grupo para girar la ruleta.', [], 'ruleta'); 
+                return 
+              }
+
               const chosen = pick(members)
+              
               const ruletas = [
-                `La ruleta eligió a @${displayNumber(chosen)}. Le toca responder o cumplir reto 🎲`,
-                `@${displayNumber(chosen)} fue seleccionado/a por el azar del sistema 😏`,
-                `El sistema apuntó a @${displayNumber(chosen)}. Suerte, la va a necesitar 🔥`,
-                `La ruleta del caos cayó en @${displayNumber(chosen)} 😌`,
+                `🎰 La ruleta giró y le tocó la peor suerte a: @${displayNumber(chosen)}\n\nQue Dios te agarre confesado/a 😈`,
+                `¡Boom! La ruleta eligió a @${displayNumber(chosen)}. Hoy vas a sufrir en público 🔥`,
+                `El destino es una hija de puta... y señaló a @${displayNumber(chosen)} 😏`,
+                `@${displayNumber(chosen)} acaba de ser sacrificado/a por la ruleta del caos 😂`,
+                `La ruleta giró... y como siempre, eligió joder a @${displayNumber(chosen)}`,
+                `Felicidades @${displayNumber(chosen)}, eres el/la nuevo/a juguete del chat 🎲`,
+                `El sistema detectó a la víctima perfecta: @${displayNumber(chosen)}\n\nQue empiece el show`,
+                `@${displayNumber(chosen)} fue seleccionado/a para pagar los pecados de todo el grupo 😭`,
+                `Ruleta rusa emocional activada. Le tocó a @${displayNumber(chosen)}... suerte, la vas a necesitar`,
+                `Después de girar con odio: @${displayNumber(chosen)} es la nueva estrella del sufrimiento 🔥`,
+                `La ruleta no perdona... y hoy decidió humillar a @${displayNumber(chosen)}`,
+                `@${displayNumber(chosen)}, sal de tu zona de confort... o mejor dicho, te sacaron a la fuerza 😈`
               ]
-              await sendGif(sock, from, 'ruleta', pick(ruletas), [chosen])
+
+              await sendGif(sock, from, 'ruleta', 
+                `🎲 *RULETA DEL CAOS*\n\n${pick(ruletas)}`, 
+                [chosen]
+              )
               return
             }
 
             // ── PREGUNTA ──────────────────────────────────
             if (comando === 'pregunta') {
               const questions = [
-                'Con quién del grupo claramente terminarías besándote después de una noche larga?',
-                'A quién del chat dejarías arrinconarte sin poner resistencia?',
-                'Quién del grupo tiene más pinta de provocar y luego hacerse el/la inocente?',
-                'Con quién del grupo tendrías una tensión imposible de disimular?',
-                'A quién le aceptarías una invitación peligrosa sin pensarlo mucho?',
-                'Quién parece besar demasiado bien solo por cómo habla?',
-                'Con quién del grupo dormir juntos/as sería una terrible idea?',
-                'Quién tiene más energía de "te voy a tentar toda la noche"?',
-                'A quién del grupo le dejarías decirte cosas al oído?',
-                'Con quién del chat claramente hay ganas escondidas?',
-                'Quién del grupo tiene más pinta de perder el control en un momento de tensión?',
-                'A quién del grupo le seguirías el juego aunque supieras que termina mal?',
+                '¿Con quién del grupo te daría más ganas de besarte y después seguir con algo más intenso?',
+                '¿A quién del chat dejarías que te arrincone contra la pared sin oponer resistencia? 😈',
+                '¿Quién del grupo tiene cara de provocar toda la noche y luego hacerse el/la inocente?',
+                '¿Con quién del grupo hay tanta tensión sexual que ya se nota en el chat?',
+                '¿A quién del grupo le aceptarías una invitación a solas sin pensarlo dos veces?',
+                '¿Quién del chat parece que besa demasiado rico solo por cómo habla y te mira?',
+                '¿Con quién del grupo dormir en la misma cama sería una muy mala (y buena) idea?',
+                '¿Quién tiene más energía de "te voy a tentar hasta que no aguantes"? 🔥',
+                '¿A quién del grupo le dejarías susurrarte cosas sucias al oído?',
+                '¿Con quién del chat claramente tienes ganas escondidas de hacer algo más que hablar?',
+                '¿Quién del grupo parece que perdería el control más rápido en un momento caliente?',
+                '¿A quién del grupo le seguirías el juego aunque sepas que terminarían desnudos?',
+                '¿Quién del chat te calienta más solo con aparecer en el grupo?',
+                '¿Con quién del grupo te imaginas teniendo un polvo rápido y sin compromiso?',
+                '¿A quién del grupo le comerías el cuello sin pensarlo mucho? 😏',
+                '¿Quién tiene pinta de ser tierno/a en la calle pero muy puta/puto en la cama?',
+                '¿Con quién del grupo te gustaría probar algo nuevo y un poco prohibido?',
+                '¿Quién del chat te pone más cachondo/a cuando coquetea?',
+                '¿A quién del grupo le mandarías un audio gimiendo si te atrevieras?',
+                '¿Con quién del grupo claramente terminarían follando si se quedan solos/as?'
               ]
-              await sendGif(sock, from, 'pregunta', `Pregunta: ${pickFresh(questions, `preg:${from}`, recentBotReplies, 5)}`)
+              await sendGif(sock, from, 'pregunta', 
+                `🔥 *PREGUNTA CALIENTE:*\n\n${pickFresh(questions, `preg:${from}`, recentBotReplies, 5)}`
+              )
               return
             }
 
             // ── YO NUNCA ──────────────────────────────────
             if (comando === 'yonunca') {
               const prompts = [
-                'Yo nunca he terminado coqueteando más de lo planeado.',
-                'Yo nunca he sentido tensión con alguien solo por miradas.',
-                'Yo nunca he releído mensajes porque me dejaron pensando demasiado.',
-                'Yo nunca he querido besar a alguien después de una conversación peligrosa.',
-                'Yo nunca he mandado indirectas esperando que alguien las entendiera.',
-                'Yo nunca he imaginado escenarios indebidos con alguien del chat.',
-                'Yo nunca he dicho "duerme bien" queriendo decir otra cosa.',
-                'Yo nunca he provocado a alguien solo para ver cómo reaccionaba.',
-                'Yo nunca he querido quedarme a solas con alguien por razones sospechosas.',
-                'Yo nunca he sonreído como idiota/a leyendo mensajes atrevidos.',
-                'Yo nunca he seguido el juego sabiendo perfectamente a dónde iba.',
-                'Yo nunca he dejado a alguien pensando en mí a propósito.',
+                'Yo nunca he fantaseado sexualmente con alguien de este grupo.',
+                'Yo nunca me he tocado pensando en alguien del chat 😈',
+                'Yo nunca he tenido un sueño húmedo con alguien de aquí.',
+                'Yo nunca he coqueteado sabiendo que quería terminar en la cama.',
+                'Yo nunca he besado a alguien y después quise seguir mucho más abajo.',
+                'Yo nunca he mandado mensajes subidos de tono estando cachondo/a.',
+                'Yo nunca he imaginado cómo gemiría alguien del grupo.',
+                'Yo nunca he provocado a alguien solo para ponérselo duro/mojado.',
+                'Yo nunca he querido que me agarren fuerte contra la pared.',
+                'Yo nunca he fantaseado con follar con alguien de este chat.',
+                'Yo nunca he leído mensajes y me he puesto caliente en público.',
+                'Yo nunca he dicho "solo un beso" sabiendo que quería todo.',
+                'Yo nunca he mirado a alguien del grupo con ganas de quitarse la ropa.',
+                'Yo nunca me he masturbado después de una conversación con alguien aquí.',
+                'Yo nunca he tenido tensión sexual tan fuerte que se notaba.',
+                'Yo nunca he querido que me hablen sucio mientras me cogen.',
+                'Yo nunca he imaginado cómo se vería alguien del grupo desnudo.',
+                'Yo nunca he dejado que alguien me arrincone y me bese el cuello.',
+                'Yo nunca he coqueteado con la intención clara de terminar en la cama.',
+                'Yo nunca he sentido ganas de comerme a alguien entero/a del grupo 🔥'
               ]
-              await sendGif(sock, from, 'yonunca', pickFresh(prompts, `yon:${from}`, recentBotReplies, 5))
+              await sendGif(sock, from, 'yonunca', 
+                `🍷 *YO NUNCA... (Versión Caliente)*\n\n${pickFresh(prompts, `yon:${from}`, recentBotReplies, 5)}`
+              )
               return
             }
-
             // ── SUERTE ────────────────────────────────────
             if (comando === 'suerte') {
               const pct = Math.floor(Math.random() * 101)
-              const luck = pct >= 80 ? 'Hoy te va increíble 🌟' : pct >= 50 ? 'Día decente 😌' : pct >= 20 ? 'Cuidado con las decisiones 😭' : 'Quédate en cama 💀'
-              await sendGif(sock, from, 'suerte', `La suerte de @${senderNumber} hoy: *${pct}%*\n\n${luck}`, [sender])
+              let luck = ''
+
+              if (pct >= 90) {
+                luck = pick([
+                  'Hoy estás imparable... aprovéchalo antes de que la vida te humille de nuevo 🌟',
+                  'Suerte altísima. Mañana seguro te toca una decepción épica para compensar 😏',
+                  'El universo te está dando cariño... sospechosamente raro 🔥'
+                ])
+              } 
+              else if (pct >= 70) {
+                luck = pick([
+                  'Día bueno. Disfrútalo, no te acostumbres 🫣',
+                  'Suerte decente. Al menos hoy no vas a llorar... probablemente',
+                  'Vas bien, no la vayas a cagar como siempre'
+                ])
+              } 
+              else if (pct >= 40) {
+                luck = pick([
+                  'Día meh. Ni bueno ni malo, solo mediocre... como tu vida 😭',
+                  'Suerte normalita. Espera lo de siempre: decepciones suaves',
+                  'Podría estar peor... pero también podría estar mucho mejor'
+                ])
+              } 
+              else if (pct >= 20) {
+                luck = pick([
+                  'Cuidado hoy... el universo te tiene en la mira 😬',
+                  'Suerte baja. Recomiendo quedarte en la cama viendo el techo',
+                  'Hoy no es tu día. Mejor no tomar decisiones importantes'
+                ])
+              } 
+              else {
+                luck = pick([
+                  'Suerte de mierda 💀 La vida te está escupiendo en la cara hoy',
+                  'Hoy mejor ni salgas de casa, te puede caer un meteorito',
+                  'El porcentaje más bajo posible. Felicidades, eres un imán de desgracias',
+                  'Suerte tan baja que hasta el bot siente pena por ti 😭'
+                ])
+              }
+
+              await sendGif(sock, from, 'suerte', 
+                `🎰 *SUERTE DE HOY*\n\n` +
+                `@${senderNumber} tiene un *${pct}%* de suerte\n\n` +
+                `${luck}`, 
+                [sender]
+              )
               return
             }
 
@@ -2552,82 +2931,217 @@ await sendGif(sock, from, 'hug', msg2, [sender, target].filter(Boolean))
 
             // ── COMANDOS +18 ──────────────────────────────
             if (['caliente','coquetear18','hotship','verdad18','reto18'].includes(comando)) {
-              if (!isGroup) { await sendText(sock, from, 'Los comandos +18 solo son para grupos.', [], comando); return }
-              if (!getGroupSettings(from).adult) { await sendText(sock, from, 'Modo +18 apagado. Un admin puede activarlo con .modo18 on.', [], comando); return }
-              if (['coquetear18','hotship'].includes(comando) && !target) { await sendText(sock, from, `Ejemplo: .${comando} @usuario`, [], comando); return }
+              if (!isGroup) { 
+                await sendText(sock, from, 'Los comandos +18 solo funcionan en grupos.', [], comando); 
+                return 
+              }
+              if (!getGroupSettings(from).adult) { 
+                await sendText(sock, from, 'Modo +18 está apagado. Un admin puede activarlo con .modo18 on', [], comando); 
+                return 
+              }
+              if (['coquetear18','hotship'].includes(comando) && !target) { 
+                await sendText(sock, from, `Ejemplo: .${comando} @usuario`, [], comando); 
+                return 
+              }
 
               const adultPhrases = {
                 caliente: [
-                  'Modo tensión activado: di algo que deje a alguien pensando en ti 😏',
-                  'Coqueteo leve permitido: manda una indirecta peligrosa a alguien del grupo 🫦',
-                  'Modo 18: escribe algo que solo una persona específica entendería 🔥',
-                  'Tensión detectada: manda una frase que parezca broma pero no lo sea 😏',
-                  'Coqueteo activo: deja a alguien del grupo con duda mental toda la noche 🫣',
+                  'Modo +18 activado 🔥 El chat se va a poner bien caliente, suelta lo que tengas',
+                  'Tensión sexual al máximo 😈 Manda algo que deje a alguien mojado/a',
+                  'Coqueteo sin censura: provoca fuerte, no seas tímido/a',
+                  'El modo caliente está ON. Haz que alguien se imagine cosas sucias 🫦',
+                  'Tiempo de poner el chat húmedo... suelta tu indirecta más peligrosa',
+                  'Modo pervertido activado. A ver qué tan cabrón/a eres 🔥',
                 ],
+
                 coquetear18: [
-                  `@${senderNumber} miró a @${targetNumber} como si quisiera meterse en problemas esta noche 😏`,
-                  `@${senderNumber} empezó a provocar a @${targetNumber} y ahora ninguno sabe cómo bajar la tensión 🫦`,
-                  `@${senderNumber} se acercó demasiado a @${targetNumber}… y ya nadie cree que esto siga siendo inocente 😌`,
-                  `@${senderNumber} hizo que @${targetNumber} se pusiera nervioso/a… y claramente le gustó demasiado 🫣`,
-                  `@${senderNumber} y @${targetNumber} ya cruzaron esa línea donde "solo era juego" 🔥`,
+                  `@${senderNumber} está comiéndose con la mirada a @${targetNumber} 😈`,
+                  `@${senderNumber} le acaba de tirar una indirecta a @${targetNumber} que claramente termina en gemidos`,
+                  `@${senderNumber} quiere que @${targetNumber} sepa que le comería el cuello... y más abajo 🫦`,
+                  `@${senderNumber} está provocando a @${targetNumber} con intenciones muy sucias 🔥`,
+                  `@${senderNumber} y @${targetNumber} ya tienen cara de querer follar en cualquier momento`,
+                  `@${senderNumber} le está poniendo la verga/panocha dura a @${targetNumber} sin tocarlo/a`,
+                  `@${senderNumber} miró a @${targetNumber} como si quisiera empotrarlo/a contra la pared`,
+                  `@${senderNumber} y @${targetNumber} tienen tanta tensión que ya se nota en el aire 😏`,
                 ],
+
                 hotship: [
-                  `Hot ship: @${senderNumber} y @${targetNumber} tienen *${Math.floor(Math.random()*101)}%* de tensión acumulada 😏`,
-                  `El sistema detectó demasiada química entre @${senderNumber} y @${targetNumber}. Recomendación: no dejarlos solos 🫦`,
-                  `La tensión entre @${senderNumber} y @${targetNumber} ya puso nervioso hasta al bot 😏`,
+                  `Hot ship del grupo: @${senderNumber} y @${targetNumber} tienen *${Math.floor(Math.random()*101)}%* de probabilidad de terminar cogiendo esta semana 🔥`,
+                  `El bot detectó que @${senderNumber} y @${targetNumber} deberían follar cuanto antes 😈`,
+                  `Tensión sexual entre @${senderNumber} y @${targetNumber}: nivel PELIGROSO de humedad 🫦`,
+                  `@${senderNumber} + @${targetNumber} = gemidos asegurados y ropa en el suelo`,
+                  `Hot ship confirmado. Estos dos van a terminar desnudos más temprano que tarde`,
+                  `El sistema recomienda no dejar solos a @${senderNumber} y @${targetNumber}... o sí, déjalos 🔥`,
                 ],
+
                 verdad18: [
-                  'Verdad +18: qué tipo de tensión te gusta crear cuando estás a solas con alguien?',
-                  'Verdad +18: cuál es la indirecta más peligrosa que has mandado?',
-                  'Verdad +18: alguna vez terminaste demasiado cerca de alguien "sin querer"?',
-                  'Verdad +18: qué harías si alguien te arrinconara y te hablara bajito al oído?',
-                  'Verdad +18: cuál sería tu excusa perfecta para quedarte a solas con alguien?',
+                  'Verdad +18: ¿Con quién de este grupo te gustaría tener un polvo salvaje sin compromiso?',
+                  'Verdad +18: ¿Qué parte del cuerpo de alguien aquí te pone más cachondo/a?',
+                  'Verdad +18: ¿Alguna vez te masturbaste pensando en alguien de este grupo?',
+                  'Verdad +18: ¿Te gusta que te hablen muy sucio mientras te cogen?',
+                  'Verdad +18: ¿Con quién del grupo te imaginas teniendo sexo oral?',
+                  'Verdad +18: ¿Prefieres que te cojan suave o que te empotren duro contra la pared?',
+                  'Verdad +18: ¿Qué fantasía prohibida tienes con alguien de este chat?',
+                  'Verdad +18: ¿Te gusta que te jalen el pelo y te den nalgadas?',
+                  'Verdad +18: ¿A quién del grupo le comerías el culo sin pensarlo?',
+                  'Verdad +18: ¿Qué tan puta/puto eres realmente en la cama?',
                 ],
+
                 reto18: [
-                  'Reto +18: elige a alguien y dile qué harías si se quedaran solos esta noche.',
-                  'Reto +18: manda una indirecta tan peligrosa que haga sonrojar a alguien del chat.',
-                  'Reto +18: describe cómo provocarías a alguien sin tocarlo/la.',
-                  'Reto +18: dile a alguien del chat qué tiene que te parece peligrosamente atractivo.',
-                  'Reto +18: escribe una indirecta que claramente no sea accidental.',
-                ],
+                  'Reto +18: Elige a alguien y dile exactamente qué le harías si se quedaran solos/as.',
+                  'Reto +18: Manda un audio gimiendo bajito el nombre de alguien del grupo.',
+                  'Reto +18: Describe con detalle cómo le comerías el cuello y bajarías poco a poco.',
+                  'Reto +18: Dile a alguien qué prenda de ropa le quitarías primero y por qué.',
+                  'Reto +18: Escribe el mensaje más sucio y directo que te atrevas.',
+                  'Reto +18: Confiesa si ya te has masturbado pensando en alguien de este grupo.',
+                  'Reto +18: Describe cómo te gustaría que te agarren fuerte mientras te besan.',
+                  'Reto +18: Manda una foto o audio provocativo (dentro de lo que te atrevas).',
+                  'Reto +18: Dile a alguien del grupo una fantasía que tienes con él/ella.',
+                  'Reto +18: Describe tu posición sexual favorita y por qué te gusta tanto.'
+                ]
               }
-              await sendGif(sock, from, comando, pick(adultPhrases[comando]), target ? [sender, target] : [sender])
+
+              let message = pick(adultPhrases[comando])
+              
+              await sendGif(sock, from, comando, 
+                `🔥 *${comando.toUpperCase()} +18*\n\n${message}`, 
+                target ? [sender, target] : [sender]
+              )
               return
             }
-
             // ── DADO ──────────────────────────────────────
             if (comando === 'dado') {
               const val = Math.floor(Math.random() * 6) + 1
-              const comments = { 1:'Miseria pura 💀', 2:'Casi nada 😭', 3:'Mediocridad digna 😌', 4:'Decente 😏', 5:'Buena tirada 🔥', 6:'CRÍTICO! 🌟' }
-              await sendGif(sock, from, 'dado', `🎲 @${senderNumber} sacó un *${val}*\n${comments[val]}`, [sender])
+              
+              const comments = {
+                1: 'Miseria pura 💀\nLa vida te escupió en la cara otra vez',
+                2: 'Casi nada 😭\nHasta el destino se burla de ti',
+                3: 'Mediocridad digna 😌\nComo tu existencia: ni bueno ni malo, solo meh',
+                4: 'Decente 😏\nAl menos hoy no fuiste un fracaso total',
+                5: 'Buena tirada 🔥\nDisfrútalo, mañana seguro te toca mierda',
+                6: '¡CRÍTICO! 🌟\nEl universo te dio cariño... sospechosamente raro'
+              }
+
+              const extras = {
+                1: [
+                  'Deberías replantearte tu vida después de esto',
+                  'Hasta los muertos tienen más suerte que tú',
+                  'Esto es una señal divina para que te quedes en la cama'
+                ],
+                2: [
+                  'Tan cerca y tan lejos... la historia de tu vida',
+                  'Casi... como cuando casi triunfas en algo',
+                  'El dado te odia un poquito menos que ayer'
+                ],
+                3: [
+                  'Tan promedio que da pena',
+                  'Ni emoción ni decepción, solo vacío existencial',
+                  'La mediocridad te abraza como siempre'
+                ],
+                4: [
+                  'Por fin algo decente, no te acostumbres',
+                  'Aceptable... viniendo de ti es casi un milagro',
+                  'Hoy no fuiste completamente inútil'
+                ],
+                5: [
+                  'Buena, crack. Mañana vuelves a ser un perdedor',
+                  'Te salió decente, aprovéchalo antes de que la vida te humille',
+                  'Casi un crítico... pero te quedaste corto como siempre'
+                ],
+                6: [
+                  '¡CRÍTICO! Disfruta este momento, no se va a repetir',
+                  'El dado te ama... por hoy',
+                  '¡Por fin! Hasta los bots estamos impresionados'
+                ]
+              }
+
+              const finalComment = `${comments[val]}\n\n${pick(extras[val])}`
+
+              await sendGif(sock, from, 'dado', 
+                `🎲 *TIRO DE DADO*\n\n` +
+                `@${senderNumber} sacó un **${val}**\n\n` +
+                `${finalComment}`, 
+                [sender]
+              )
               return
             }
 
             // ── MONEDA ────────────────────────────────────
             if (comando === 'moneda') {
               const result = Math.random() < 0.5 ? 'cara' : 'sello'
-              const comments = { cara: pick(['Cara! El universo decidió 😌','Cara! El sistema habló 🔥']), sello: pick(['Sello! El bot no miente 😏','Sello! El azar lo decidió 🫣']) }
-              await sendGif(sock, from, 'moneda', `🪙 @${senderNumber} tiró la moneda: *${result}*\n${comments[result]}`, [sender])
+              
+              const comments = {
+                cara: pick([
+                  'Cara! El universo te dio una migaja de esperanza 😌',
+                  'Cara! Hasta el destino tiene días buenos... hoy fue uno de ellos',
+                  'Cara! Felicidades, lograste algo en tu miserable existencia 🔥',
+                  'Cara! El bot está sorprendido, normalmente te va de mierda',
+                  'Cara! Disfrútalo, mañana seguro te toca puro fracaso otra vez'
+                ]),
+                sello: pick([
+                  'Sello! Como era de esperarse... pura decepción 😭',
+                  'Sello! El universo te sigue escupiendo en la cara',
+                  'Sello! Ni la moneda te quiere dar una alegría',
+                  'Sello! Tu suerte sigue siendo tan patética como siempre 🫣',
+                  'Sello! Otro recordatorio de que la vida te tiene en la friendzone'
+                ])
+              }
+
+              await sendGif(sock, from, 'moneda', 
+                `🪙 *TIRO DE MONEDA*\n\n` +
+                `@${senderNumber} sacó: **${result.toUpperCase()}**\n\n` +
+                `${comments[result]}`, 
+                [sender]
+              )
               return
             }
 
             // ── 8BALL ─────────────────────────────────────
             if (comando === '8ball') {
-              if (!argText) { await sendText(sock, from, 'Ejemplo: .8ball voy a ser rico?', [], '8ball'); return }
+              if (!argText) { 
+                await sendText(sock, from, 'Ejemplo: .8ball voy a ser rico?\nO .8ball me va a dejar mi ex?', [], '8ball'); 
+                return 
+              }
+
               const answers = [
-                'Sí, definitivamente 🌟', 'No lo creo 😌', 'Las señales dicen que sí 😏',
-                'Mejor no contar con eso 😭', 'Sin duda 🔥', 'Muy dudoso 🫣',
-                'Pregunta de nuevo luego 👀', 'Es casi seguro 😌', 'Mis fuentes dicen que no 💀',
-                'El futuro está movido… nadie sabe 🫦',
+                'Sí, definitivamente 🌟\n...en tus sueños, campeón',
+                'No lo creo 😌\nY con tu suerte, definitivamente no',
+                'Las señales dicen que sí 😏\nPero las señales también te mintieron antes',
+                'Mejor no contar con eso 😭\nTu vida ya es suficientemente triste',
+                'Sin duda 🔥\nDije "sin duda" pero en realidad sí tengo dudas',
+                'Muy dudoso 🫣\nTanto como tu futuro',
+                'Pregunta de nuevo luego 👀\nO mejor, no preguntes y sigue sufriendo',
+                'Es casi seguro 😌\n"Casi" siendo la palabra clave de tu existencia',
+                'Mis fuentes dicen que no 💀\nY mis fuentes nunca se equivocan',
+                'El futuro está movido… nadie sabe 🫦\nEspecialmente tú con tus decisiones de mierda',
+                
+                // Más cabrones y con humor negro
+                'Sí, claro... y yo soy virgen 🤡',
+                'Las estrellas dicen que no 💀\nY las estrellas te están viendo con pena',
+                'Probablemente sí 😏\nPero la probabilidad de que la cagues es más alta',
+                'Absolutamente no. Ni en esta vida ni en la próxima',
+                'El universo te dice "jajajaja, buena suerte con eso"',
+                'Sí... cuando los cerdos vuelen y tú dejes de ser un desastre',
+                'Mis bolas mágicas dicen que estás jodido',
+                'Muy positivo... para otra persona, no para ti',
+                'No. Y duele más porque ya lo sabías',
+                'Pregúntale a tu mamá, ella sabe mejor que nadie lo inútil que eres'
               ]
-              await sendGif(sock, from, '8ball', `*${argText}*\n\n${pick(answers)}`)
+
+              const response = pick(answers)
+
+              await sendGif(sock, from, '8ball', 
+                `🔮 *8BALL HA HABLADO*\n\n` +
+                `❓ *${argText}*\n\n` +
+                `${response}`, 
+                [sender]
+              )
               return
             }
-
             // ── COMANDOS ADMIN ─────────────────────────────
             const adminCommands = new Set([
               'kick','banear','promote','demote','warn','unwarn','warnings',
-              'cerrargrupo','abrirgrupo','todos','link','del','modo18',
+            'cerrargrupo','abrirgrupo','todos','link','del','modo18','antilink',
             ])
 
             if (!isGroup || !(await ensureGroupMeta())) {
@@ -2636,27 +3150,66 @@ await sendGif(sock, from, 'hug', msg2, [sender, target].filter(Boolean))
               return
             }
 
+            if (comando === 'antilink') {
+  if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
+  const val = (args[0]||'').toLowerCase()
+  if (!['on','off'].includes(val)) {
+    const estado = getGroupSettings(from).antilink ? 'ON' : 'OFF'
+    await sendText(sock, from, `Anti-link está: ${estado}\nUsa /antilink on para activar\nUsa /antilink off para desactivar`, [], 'antilink')
+    return
+  }
+  getGroupSettings(from).antilink = value === 'on'
+  await sendGif(sock, from, 'antilink',
+    val === 'on'
+      ? 'Anti-link ACTIVADO. Los links serán eliminados automáticamente.'
+      : 'Anti-link DESACTIVADO. Los links ahora se permiten.'
+  )
+  return
+}
+
             // ── KICK/BANEAR ────────────────────────────────
             if (comando === 'kick' || comando === 'banear') {
               if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
-              if (!target) { await sendText(sock, from, `Ejemplo: .${comando} @usuario`, [], comando); return }
+              if (!target) { 
+                await sendText(sock, from, `Ejemplo: .${comando} @usuario`, [], comando); 
+                return 
+              }
               if (!(await requireBotAdmin(sock, from, isBotAdmin))) return
+
               const targetP = findParticipant(meta, target)
               const jidToRemove = participantActionJid(targetP, target)
+
               const phrases = [
-                `@${displayNumber(target)} fue expulsado/a del sistema por generar demasiado caos 😏`,
-                `@${displayNumber(target)} ha sido removido/a. El chat respira más tranquilo ahora 😌`,
-                `@${displayNumber(target)} fue enviado/a fuera del servidor por decisión del tribunal 🔥`,
-                `@${displayNumber(target)} fue kickeado/a. El sistema lo registra sin drama 🫣`,
-                `@${displayNumber(target)} ya no pertenece a este plano conversacional 😭`,
+                `Adiós @${displayNumber(target)} 💀\nEl chat ya se siente más ligero sin tu presencia`,
+                `@${displayNumber(target)} fue expulsado/a como se merece. El grupo agradece tu sacrificio 😈`,
+                `Se fue @${displayNumber(target)}. Que la puerta te dé en el culo de regreso 🔥`,
+                `@${displayNumber(target)} ha sido kickeado/a. El nivel de IQ del grupo acaba de subir`,
+                `Expulsado/a con éxito: @${displayNumber(target)}\nQue te vaya bien... o no, realmente no nos importa`,
+                `@${displayNumber(target)} ya no forma parte de esta familia disfuncional 😂`,
+                `El bot cumplió su deber: @${displayNumber(target)} fue enviado/a a la mierda`,
+                `@${displayNumber(target)} fue removido/a por toxicidad... irónicamente`,
+                `Kick ejecutado. @${displayNumber(target)} ahora es problema de otro grupo`,
+                `Adiós @${displayNumber(target)} 👋\nNo vuelvas... o sí, para que te volvamos a echar`,
+                `@${displayNumber(target)} fue baneado/a del chat. Que descanse en paz su reputación`,
+                `El sistema decidió que @${displayNumber(target)} ya era demasiado para nuestros estándares bajos`,
               ]
+
               try {
                 await updateParticipant(sock, from, jidToRemove, 'remove')
-                await sendGif(sock, from, comando, pick(phrases), [target])
-                addKarma(from, target, -10)
+                
+                await sendGif(sock, from, comando, 
+                  `🚪 *EXPULSIÓN CONFIRMADA*\n\n${pick(phrases)}`, 
+                  [target]
+                )
+                
+                addKarma(from, target, -15)
               } catch (e) {
                 console.log('Error kick:', e.message)
-                await sendText(sock, from, `No pude expulsar a @${displayNumber(target)}. ${e.message}`, [target], comando)
+                await sendText(sock, from, 
+                  `No pude expulsar a @${displayNumber(target)}.\n${e.message}`, 
+                  [target], 
+                  comando
+                )
               }
               return
             }
@@ -2664,21 +3217,52 @@ await sendGif(sock, from, 'hug', msg2, [sender, target].filter(Boolean))
             // ── PROMOTE/DEMOTE ────────────────────────────
             if (comando === 'promote' || comando === 'demote') {
               if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
-              if (!target) { await sendText(sock, from, `Ejemplo: .${comando} @usuario`, [], comando); return }
+              if (!target) { 
+                await sendText(sock, from, `Ejemplo: .${comando} @usuario`, [], comando); 
+                return 
+              }
               if (!(await requireBotAdmin(sock, from, isBotAdmin))) return
+
               const targetP = findParticipant(meta, target)
               const actionJid = participantActionJid(targetP, target)
+
               try {
                 await updateParticipant(sock, from, actionJid, comando === 'promote' ? 'promote' : 'demote')
+
+                let message = ''
+
+                if (comando === 'promote') {
+                  message = pick([
+                    `¡Felicidades @${displayNumber(target)}! Ahora eres admin 🎉\nNo la vayas a cagar... como siempre`,
+                    `@${displayNumber(target)} ascendió a admin. El poder corrompe... que empiece el desastre 😈`,
+                    `Promovido/a con éxito: @${displayNumber(target)}\nQue Dios se apiade del grupo`,
+                    `@${displayNumber(target)} ahora es admin. El chat acaba de volverse más peligroso 🔥`,
+                    `Admin nuevo detectado: @${displayNumber(target)}\nAbusa del poder responsablemente... o no, me da igual`,
+                    `Le di poder a @${displayNumber(target)}. Si el grupo se destruye, fue tu culpa`
+                  ])
+                } else {
+                  message = pick([
+                    `Demovido/a sin piedad: @${displayNumber(target)}\nBienvenido de nuevo al lado oscuro 😭`,
+                    `@${displayNumber(target)} ya no es admin. El karma es una perra`,
+                    `Se le bajó los humos a @${displayNumber(target)}. Ya no manda aquí 💀`,
+                    `@${displayNumber(target)} fue destituido/a. El poder era demasiado para ti`,
+                    `Demote ejecutado. @${displayNumber(target)} volvió a ser un mortal común... qué tristeza`,
+                    `Adiós poder: @${displayNumber(target)} ya no es admin.\nQue disfrutes tu regreso a la mediocridad`
+                  ])
+                }
+
                 await sendGif(sock, from, comando,
-                  comando === 'promote'
-                    ? `@${displayNumber(target)} ahora es admin. El sistema actualiza jerarquías 😏`
-                    : `@${displayNumber(target)} ya no es admin. El poder es temporal 😌`,
+                  `🔧 *${comando.toUpperCase()} EJECUTADO*\n\n${message}`,
                   [target]
                 )
-                addKarma(from, target, comando === 'promote' ? 5 : -3)
+
+                addKarma(from, target, comando === 'promote' ? 8 : -5)
               } catch (e) {
-                await sendText(sock, from, `No pude cambiar admin de @${displayNumber(target)}. ${e.message}`, [target], comando)
+                await sendText(sock, from, 
+                  `No pude ${comando === 'promote' ? 'promover' : 'degradar'} a @${displayNumber(target)}.\n${e.message}`, 
+                  [target], 
+                  comando
+                )
               }
               return
             }
@@ -2725,21 +3309,57 @@ await sendGif(sock, from, 'hug', msg2, [sender, target].filter(Boolean))
             if (comando === 'cerrargrupo' || comando === 'abrirgrupo') {
               if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
               if (!(await requireBotAdmin(sock, from, isBotAdmin))) return
+
               const close = comando === 'cerrargrupo'
+              
               await sock.groupSettingUpdate(from, close ? 'announcement' : 'not_announcement')
-              await sendGif(sock, from, comando,
-                close ? pick(['🔒 Grupo cerrado. El sistema puso orden 😌','🔒 Silencio activado. Solo admins hablan 😏']) :
-                        pick(['🔓 Grupo abierto. Que empiece el caos controlado 😌','🔓 Libertad restaurada. El bot observa 🔥'])
-              )
+
+              let message = ''
+
+              if (close) {
+                message = pick([
+                  '🔒 *GRUPO CERRADO*\n\nSolo los admins pueden hablar ahora. El resto: a callar 😌',
+                  '🔒 Grupo cerrado con éxito.\nQue empiece el silencio incómodo 💀',
+                  '🔒 Se cerró el grupo. Los plebeyos ya no pueden opinar, solo sufrir',
+                  '🔒 Modo "cállense todos" activado. Solo los que mandan pueden hablar 😏',
+                  '🔒 Grupo cerrado. El caos ha sido temporalmente controlado... por ahora'
+                ])
+              } else {
+                message = pick([
+                  '🔓 *GRUPO ABIERTO*\n\nQue vuelva el desastre, el desorden y los memes de mierda 🔥',
+                  '🔓 Grupo abierto. Libertad concedida... que Dios se apiade de nosotros',
+                  '🔓 Se abrió el grupo. Prepárense, los locos ya pueden hablar de nuevo 😈',
+                  '🔓 Modo caos restaurado. Bienvenidos de nuevo, hijos del desmadre',
+                  '🔓 Grupo abierto. El bot ya está listo para ver cómo se pelean otra vez 😂'
+                ])
+              }
+
+              await sendGif(sock, from, comando, message)
               return
             }
 
             // ── TODOS ─────────────────────────────────────
             if (comando === 'todos') {
               if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
+              
               const members = meta.participants.map(p => p.id||p.phoneNumber||p.lid).filter(Boolean)
               const mentions = members.map(m => `@${displayNumber(m)}`).join(' ')
-              await sendGif(sock, from, 'todos', `📢 Atención grupo!\n\n${argText||'El admin tiene algo importante.'}\n\n${mentions}`, members)
+
+              const textos = [
+                `📢 **ATENCIÓN, PLEBEYOS** 📢\n\n${argText || 'El admin tiene algo que decir.'}`,
+                `📢 **TODO EL MUNDO DESPIERTA** 📢\n\n${argText || 'Ha hablado el que manda.'}`,
+                `📢 **MENSAJE GENERAL** 📢\n\n${argText || 'El admin requiere su atención inmediata.'}`,
+                `📢 **CONVOCATORIA OBLIGATORIA** 📢\n\n${argText || 'Reúnanse, miserables.'}`,
+                `📢 **ALERTA ROJA EN EL GRUPO** 📢\n\n${argText || 'El jefe tiene algo importante que decir.'}`,
+                `📢 **TODOS AL CHAT, CARAJO** 📢\n\n${argText || 'El admin viene a joderles la existencia.'}`
+              ]
+
+              const mensajeFinal = pick(textos)
+
+              await sendGif(sock, from, 'todos', 
+                `${mensajeFinal}\n\n${mentions}`, 
+                members
+              )
               return
             }
 
@@ -2747,31 +3367,74 @@ await sendGif(sock, from, 'hug', msg2, [sender, target].filter(Boolean))
             if (comando === 'link') {
               if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
               if (!(await requireBotAdmin(sock, from, isBotAdmin))) return
+
               try {
                 const code = await sock.groupInviteCode(from)
-                await sendGif(sock, from, 'link', `Link del grupo:\nhttps://chat.whatsapp.com/${code}`)
+                const link = `https://chat.whatsapp.com/${code}`
+
+                const frases = [
+                  `🔗 *Aquí tienes el link del grupo, mortal:*\n\n${link}\n\nCompártelo con cuidado... o no, me da igual 😂`,
+                  `🔗 *Link generado con éxito*\n\n${link}\n\nÚsalo antes de que alguien lo abuse y nos llenen de gente rara`,
+                  `🔗 *El portal al caos ha sido abierto:*\n\n${link}`,
+                  `🔗 Link del grupo:\n${link}\n\nNo lo mandes a ex tóxicos... o sí, quiero drama 🔥`,
+                  `🔗 Aquí está el link, admin:\n${link}\n\nQue entre quien tenga que entrar... y sufra quien tenga que sufrir 😈`
+                ]
+
+                await sendGif(sock, from, 'link', pick(frases))
               } catch (e) {
-                await sendText(sock, from, `No pude obtener el link. ${e.message}`, [], 'link')
+                await sendText(sock, from, 
+                  `❌ No pude obtener el link del grupo.\n${e.message}`, 
+                  [], 
+                  'link'
+                )
               }
               return
             }
 
             // ── MODO18 ────────────────────────────────────
-            if (comando === 'modo18') {
-              if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
-              const value = (args[0]||'').toLowerCase()
-              if (!['on','off'].includes(value)) {
-                await sendText(sock, from, `Modo +18 actual: ${getGroupSettings(from).adult?'on':'off'}\nUsa .modo18 on o .modo18 off`, [], 'modo18')
-                return
-              }
-              getGroupSettings(from).adult = value === 'on'
-              await sendGif(sock, from, 'modo18',
-                value === 'on'
-                  ? '🔞 Modo +18 activado. Solo para mayores. El bot no se hace responsable del caos 😏'
-                  : '✅ Modo +18 desactivado. Volvemos a la inocencia relativa 😌'
-              )
-              return
-            }
+           if (comando === 'modo18') {
+    if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
+
+    const value = (args[0] || '').toLowerCase()
+
+    if (!['on', 'off'].includes(value)) {
+        await sendText(sock, from, `Modo +18 actual: ${getGroupSettings(from).adult ? 'on' : 'off'}\nUsa .modo18 on o .modo18 off`, [], 'modo18')
+        return
+    }
+
+    getGroupSettings(from).adult = value === 'on'
+
+    // === RESPUESTAS HUMOR NEGRO (Modo ON) ===
+    const onMessages = [
+        "🔞 *MODO +18 ACTIVADO*\n\nBienvenidos al lado oscuro. Aquí se habla de todo: violaciones, pedofilia, necrofilia, cáncer terminal y cómo tu mamá se murió gritando. El bot no se hace responsable si terminas ahorcado o cachondo. Disfruten, hijos de puta 😈",
+        
+        "🔞 *MODO +18 ACTIVADO*\n\nSe levantó la veda. Ahora sí pueden contar cómo violaron a su prima, cómo se cogieron al muerto en el velorio o cómo el cáncer se comió a su hermano. Que comience la degeneración total 🔥",
+        
+        "🔞 *MODO +18 ACTIVADO*\n\nActivado. Prepárense para chistes de holocausto, abortos fallidos, suicidios y mamadas a abuelitas en coma. Si se deprimen o se excitan, es problema de ustedes 😏",
+        
+        "🔞 *MODO +18 ACTIVADO*\n\nYa pueden hablar de leucemia infantil, genocidios y cómo se pajean pensando en su hermana muerta. Bienvenidos al infierno, no hay reglas aquí.",
+        
+        "🔞 *MODO +18 ACTIVADO*\n\nModo degenerado ON. Hagan sus peores chistes de violación, muerte y tragedia. El que se ofenda que se suicide, total... ya estamos en +18."
+    ]
+
+    // === RESPUESTAS HUMOR NEGRO (Modo OFF) ===
+    const offMessages = [
+        "✅ *MODO +18 DESACTIVADO*\n\nSe acabó la fiesta, maricas. Ahora volvemos a ser puritanos de mierda. Nada de violaciones, muertos ni cáncer. Qué aburrimiento tan hijueputa 😩",
+        
+        "✅ *MODO +18 DESACTIVADO*\n\nVolvimos a la inocencia falsa. Ahora solo chistes de mamás y jaja qué rico. Si quieren hablar de muertos, váyanse a llorar al rincón.",
+        
+        "✅ *MODO +18 DESACTIVADO*\n\nSe cerró el portal del infierno. Ahora nada de necrofilia, pedofilia ni tragedias. Estamos en modo monja otra vez, qué pesar.",
+        
+        "✅ *MODO +18 DESACTIVADO*\n\nDesactivado. Ya no se vale contar cómo te cogiste a tu tía en el ataúd. Vuelvan a ser unos santos hipócritas."
+    ]
+
+    const randomMessage = value === 'on' 
+        ? onMessages[Math.floor(Math.random() * onMessages.length)]
+        : offMessages[Math.floor(Math.random() * offMessages.length)]
+
+    await sendGif(sock, from, 'modo18', randomMessage)
+    return
+}
 
             // ── DEL ───────────────────────────────────────
             if (comando === 'del') {
@@ -2790,126 +3453,167 @@ await sendGif(sock, from, 'hug', msg2, [sender, target].filter(Boolean))
             }
 
             // ── COMANDOS PICANTES ─────────────────────────
-            const picantesTarget = {
-              cama: [
-                `@${senderNumber} invitó a @${targetNumber} a la cama y el chat perdió la compostura 😏`,
-                `@${senderNumber} y @${targetNumber} en la cama. El bot apaga la cámara y se retira 🔥`,
-                `El sistema detecta: @${senderNumber} tiene planes para @${targetNumber} esta noche 🫣`,
-                `@${senderNumber} le propuso cama a @${targetNumber} con demasiada calma 😌`,
-                `@${targetNumber} recibió una invitación de @${senderNumber}. El chat ya sabe a qué 🫦`,
-              ],
-              celos: [
-                `@${senderNumber} tiene celos de @${targetNumber} y no lo puede disimular 😏`,
-                `El sistema detecta: @${senderNumber} en modo celos activado por @${targetNumber} 🔥`,
-                `@${senderNumber} celoso/a de @${targetNumber}. El bot toma nota en silencio 🫣`,
-                `@${senderNumber} y sus celos de @${targetNumber} ya son el secreto peor guardado del chat 😌`,
-                `El tribunal observa: @${senderNumber} claramente quiere a @${targetNumber} solo para sí 🫦`,
-              ],
-              mirame: [
-                `@${senderNumber} le dice a @${targetNumber}: "mírame" con una intensidad que el chat sintió 😏`,
-                `@${senderNumber} exige atención de @${targetNumber}. El sistema la apoya 🔥`,
-                `@${targetNumber} fue obligado/a a mirar a @${senderNumber}. El contacto visual fue peligroso 🫣`,
-                `@${senderNumber} atrapó la mirada de @${targetNumber} y ya no hay vuelta atrás 😌`,
-                `El bot registra: @${senderNumber} quiere ser visto/a por @${targetNumber} específicamente 🫦`,
-              ],
-              tentacion: [
-                `@${senderNumber} es la tentación favorita de @${targetNumber} y ambos lo saben 😏`,
-                `El sistema detecta: @${senderNumber} tentando a @${targetNumber} con demasiado éxito 🔥`,
-                `@${senderNumber} activó modo tentación en @${targetNumber}. Resistencia: 0% 🫣`,
-                `@${targetNumber} debería alejarse de @${senderNumber}… pero claramente no quiere 😌`,
-                `El bot registra: @${senderNumber} es un peligro activo para la cordura de @${targetNumber} 🫦`,
-              ],
-              pecado: [
-                `@${senderNumber} y @${targetNumber} son un pecado que nadie en el chat quiere evitar 😏`,
-                `El sistema clasifica a @${senderNumber} como pecado favorito de @${targetNumber} 🔥`,
-                `@${senderNumber} le dice a @${targetNumber}: "soy tu pecado favorito" y el chat lo confirma 🫣`,
-                `@${targetNumber} sabe que @${senderNumber} es malo/a para su salud mental… y no le importa 😌`,
-                `El bot registra: @${senderNumber} y @${targetNumber} son la definición de pecado productivo 🫦`,
-              ],
-              amante: [
-                `@${senderNumber} declaró a @${targetNumber} su amante oficial del chat 😏`,
-                `El sistema registra: @${senderNumber} y @${targetNumber} en categoría "complicado" 🔥`,
-                `@${senderNumber} y @${targetNumber}: lo que pasa en el chat, el bot lo guarda todo 🫣`,
-                `@${targetNumber} fue elegido/a amante por @${senderNumber}. El grupo tomó nota 😌`,
-                `El bot detecta: @${senderNumber} tiene a @${targetNumber} en un lugar especial de su mente 🫦`,
-              ],
-              zurcir: [
-                `@${senderNumber} le dio su merecido a @${targetNumber} con clase 😏`,
-                `El sistema aprueba: @${senderNumber} puso en su lugar a @${targetNumber} 🔥`,
-                `@${senderNumber} zurció a @${targetNumber} y el chat aplaudió internamente 🫣`,
-                `@${targetNumber} fue corregido/a por @${senderNumber}. El bot lo registra como justicia 😌`,
-                `@${senderNumber} le cayó a @${targetNumber} con todo y sin pedir permiso 🫦`,
-              ],
-              bañar: [
-                `@${senderNumber} bañó a @${targetNumber} y el chat tiene preguntas 😏`,
-                `El sistema registra: @${senderNumber} muy pendiente del aseo de @${targetNumber} 🔥`,
-                `@${senderNumber} y @${targetNumber} compartiendo baño… el bot no dice nada 🫣`,
-                `@${targetNumber} fue bañado/a por @${senderNumber}. Nadie sabe si resistió 😌`,
-                `El bot detecta actividad sospechosa entre @${senderNumber} y @${targetNumber} en el baño 🫦`,
-              ],
-              despertar: [
-                `@${senderNumber} despertó a @${targetNumber} de la manera más peligrosa posible 😏`,
-                `El sistema registra: @${senderNumber} apareció en el cuarto de @${targetNumber} sin avisar 🔥`,
-                `@${targetNumber} fue despertado/a por @${senderNumber}. El día empezó con tensión 🫣`,
-                `@${senderNumber} dijo "despierta" a @${targetNumber} y el tono no era inocente 😌`,
-                `El bot detecta: @${senderNumber} tiene acceso al espacio personal de @${targetNumber} 🫦`,
-              ],
-            }
+           const picantesTarget = {
+    cama: [
+        `@${senderNumber} invitó a @${targetNumber} a la cama y el chat ya está imaginando todo 😏`,
+        `@${senderNumber} y @${targetNumber} en la cama... seguro no van a dormir mucho esta noche 🔥`,
+        `El sistema detecta: @${senderNumber} quiere meter a @${targetNumber} en su cama y no precisamente a dormir 🫣`,
+        `@${senderNumber} le propuso "ir a la cama" a @${targetNumber} con voz bien caliente 😌`,
+        `@${targetNumber} recibió invitación a la cama de @${senderNumber}. Nadie cree que sea para descansar 🫦`,
+        `@${senderNumber} quiere que @${targetNumber} pruebe su colchón... a ver si aguanta el movimiento 😏`,
+        `Cama activada entre @${senderNumber} y @${targetNumber}. El bot ya se está preparando para los gemidos 🔥`,
+        `@${senderNumber} invitó a @${targetNumber} a "acostarse un rato"... el chat sabe cómo termina eso 🫣`,
+        `@${targetNumber} va a terminar en la cama de @${senderNumber} sudando y sin aliento 😌`,
+        `El sistema registra: @${senderNumber} quiere desarmar la cama con @${targetNumber} esta noche 🫦`,
+    ],
+    celos: [
+        `@${senderNumber} tiene celos de @${targetNumber}... no quiere que nadie más se lo/la folle 😏`,
+        `Celos detectados: @${senderNumber} quiere a @${targetNumber} solo para montárselo/sela 🔥`,
+        `@${senderNumber} está celoso/a porque @${targetNumber} anda repartiendo atenciones por ahí 🫣`,
+        `El sistema detecta: @${senderNumber} quiere que @${targetNumber} solo lo/la coja a él/ella 😌`,
+        `@${senderNumber} marcando territorio con @${targetNumber}. Celos nivel "este culo es mío" 🫦`,
+        `@${senderNumber} se puso celoso/a solo de imaginar a @${targetNumber} dándole a otro/a 😏`,
+        `Celos intensos: @${senderNumber} no comparte a @${targetNumber} ni en broma 🔥`,
+        `@${targetNumber} tiene a @${senderNumber} bien celoso/a... y le encanta 🫣`,
+    ],
+    mirame: [
+        `@${senderNumber} le dijo "mírame" a @${targetNumber} mientras se tocaba 😏`,
+        `@${senderNumber} quiere que @${targetNumber} lo/la mire mientras se lo mete todo 🔥`,
+        `Contacto visual peligroso entre @${senderNumber} y @${targetNumber}. El chat sintió la tensión sexual 🫣`,
+        `@${senderNumber} atrapó la mirada de @${targetNumber} y ya quiere que mire para abajo 😌`,
+        `"Mírame" dijo @${senderNumber}... pero con intención de que @${targetNumber} vea todo el paquete 🫦`,
+        `@${senderNumber} le exigió a @${targetNumber} que lo/la mire a los ojos mientras lo hacen 😏`,
+        `El bot detecta: @${senderNumber} quiere que @${targetNumber} no quite la mirada mientras lo monta 🔥`,
+    ],
+    tentacion: [
+        `@${senderNumber} es la tentación que @${targetNumber} quiere probar aunque sepa que le va a doler después 😏`,
+        `Tentación nivel máximo: @${senderNumber} tentando a @${targetNumber} con lo que tiene entre las piernas 🔥`,
+        `@${targetNumber} no puede resistirse a la tentación que representa @${senderNumber} 🫣`,
+        `@${senderNumber} tentando a @${targetNumber}... y la resistencia ya está en -50% 😌`,
+        `El bot registra: @${senderNumber} es la tentación que @${targetNumber} quiere meterse completa 🫦`,
+        `@${senderNumber} es pura tentación para @${targetNumber}, sobre todo cuando se quita la ropa 😏`,
+        `Tentación activada: @${targetNumber} ya quiere caer en @${senderNumber} 🔥`,
+    ],
+    pecado: [
+        `@${senderNumber} y @${targetNumber} son pecado puro... y el chat quiere verlos pecar duro 😏`,
+        `Pecado favorito del chat: @${senderNumber} metiéndole rico a @${targetNumber} 🔥`,
+        `@${senderNumber} le dijo a @${targetNumber}: "soy tu pecado favorito"... y se lo va a demostrar en la cama 🫣`,
+        `Lo que @${senderNumber} y @${targetNumber} quieren hacer es pecado... pero está demasiado rico 😌`,
+        `Pecado detectado: @${senderNumber} quiere que @${targetNumber} caiga bien profundo esta noche 🫦`,
+        `@${senderNumber} y @${targetNumber} pecando en privado y el chat sospechando todo 😏`,
+        `El sistema clasifica a @${senderNumber} y @${targetNumber} como pecado andante 🔥`,
+    ],
+    amante: [
+        `@${senderNumber} declaró a @${targetNumber} su amante oficial... de esos que se ven a escondidas para coger 😏`,
+        `Amante detectado: @${senderNumber} y @${targetNumber} ya tienen "reuniones privadas" bien calientes 🔥`,
+        `@${targetNumber} es el/la amante favorito/a de @${senderNumber}. El chat ya lo sabía desde hace rato 🫣`,
+        `@${senderNumber} tiene a @${targetNumber} como amante... y quiere cobrarle hoy mismo 😌`,
+        `El bot registra: @${senderNumber} y @${targetNumber} son amantes con derechos completos y sin condón 🫦`,
+        `@${senderNumber} le dijo a @${targetNumber} "eres mi amante secreto" y el tono fue bien pervertido 😏`,
+    ],
+    zurcir: [
+        `@${senderNumber} le zurció rico a @${targetNumber} y el chat aplaudió 😏`,
+        `Zurcida épica de @${senderNumber} hacia @${targetNumber}. Sin vaselina y sin piedad 🔥`,
+        `@${senderNumber} le dio su merecido a @${targetNumber}... bien duro y bien profundo 🫣`,
+        `@${targetNumber} fue zurcido/a por @${senderNumber}. Mañana va a caminar raro 😌`,
+        `El bot aprueba: @${senderNumber} le cayó rico y sin anestesia a @${targetNumber} 🫦`,
+        `@${senderNumber} zurció a @${targetNumber} con clase y con todo el sabor 🔥`,
+        `@${senderNumber} le metió zurcida a @${targetNumber} y no tuvo compasión 😏`,
+    ],
+    bañar: [
+        `@${senderNumber} quiere bañar a @${targetNumber}... pero con lengua y sin jabón 😏`,
+        `Baño sospechoso entre @${senderNumber} y @${targetNumber}. El agua no es lo único que va a correr 🔥`,
+        `@${senderNumber} bañando a @${targetNumber}. El bot no se cree que solo sea con agua y esponja 🫣`,
+        `Baño activado: @${senderNumber} y @${targetNumber} van a "lavarse" mutuamente y bien mojados 😌`,
+        `El sistema detecta: @${senderNumber} quiere mojar bien rico a @${targetNumber} en la ducha 🫦`,
+        `@${senderNumber} le ofreció bañar a @${targetNumber}... el chat ya sabe que va a terminar sucio igual 😏`,
+    ],
+    despertar: [
+        `@${senderNumber} despertó a @${targetNumber} metiéndole la mano por debajo 😏`,
+        `Despertar peligroso: @${senderNumber} apareció en la cama de @${targetNumber} sin ropa y con ganas 🔥`,
+        `@${senderNumber} despertó a @${targetNumber} de la mejor manera posible... con la boca ocupada 🫣`,
+        `El día de @${targetNumber} empezó bien duro gracias a @${senderNumber} 😌`,
+        `@${senderNumber} le dio los buenos días a @${targetNumber} bien profundo y sin aviso 🫦`,
+        `@${senderNumber} despertó a @${targetNumber} montándolo/a suave 🔥`,
+        `Despertar nivel +18: @${senderNumber} entró al cuarto de @${targetNumber} con malas intenciones 😏`,
+    ]
+}
 
-            const picantesSolo = {
-              fantasía: [
-                `@${senderNumber} compartió su fantasía y el chat procesó la información lentamente 😏`,
-                `El sistema registra: @${senderNumber} tiene una imaginación peligrosamente activa 🔥`,
-                `@${senderNumber} activó modo fantasía. El bot toma notas sin juzgar 🫣`,
-                `Lo que @${senderNumber} imaginó esta noche debería quedar entre él/ella y el bot 😌`,
-                `@${senderNumber} y sus fantasías. El chat nunca olvidará este momento 🫦`,
-              ],
-              calificame: [
-                `@${senderNumber} pide ser calificado/a. El bot le da *${Math.floor(Math.random()*3)+8}/10* en potencial de caos 😏`,
-                `Calificación de @${senderNumber}: *${Math.floor(Math.random()*3)+8}/10* en peligrosidad romántica 🔥`,
-                `El sistema evalúa a @${senderNumber}: *${Math.floor(Math.random()*3)+8}/10* — nivel: sospechosamente atractivo/a 🫣`,
-                `@${senderNumber} solicitó evaluación. Resultado: *${Math.floor(Math.random()*3)+8}/10* con nota de "cuidado" 😌`,
-              ],
-              descripcion: [
-                `@${senderNumber} en una descripción: la persona que el chat no pidió pero necesitaba 😏`,
-                `Descripción oficial de @${senderNumber}: energía caótica, sonrisa peligrosa, vibra adictiva 🔥`,
-                `El bot describe a @${senderNumber}: "ese/a que miras y ya sabes que es mala idea… pero igual" 🫣`,
-                `@${senderNumber} según el sistema: demasiado para ser ignorado/a, poco seguro/a para acercarse 😌`,
-                `Perfil de @${senderNumber}: el tipo de persona que aparece en tus pensamientos sin avisar 🫦`,
-              ],
-              novio: [
-                `El novio ideal según el bot: alguien con energía de @${senderNumber} pero con más paciencia 😏`,
-                `El sistema genera novio virtual: atento, gracioso y con la misma vibra del grupo 🔥`,
-                `Novio generado: nivel de confiabilidad cuestionable pero encantador. Típico del chat 🫣`,
-              ],
-              novia: [
-                `La novia ideal según el bot: alguien que te mire como @${senderNumber} mira el drama del grupo 😏`,
-                `El sistema genera novia virtual: misteriosa, directa y peligrosamente inteligente 🔥`,
-                `Novia generada: nivel de inocencia: 0%. Nivel de encanto: 100% 🫣`,
-              ],
-              esposo: [
-                `Esposo ideal generado: el que dice "yo te apoyo" y de verdad lo cumple. Raro pero existe 😏`,
-                `El sistema describe esposo perfecto: paciente, gracioso, con buena vibra y sin drama 🔥`,
-                `Esposo generado por el bot: cocina, escucha y no pregunta por qué llegas tarde 🫣`,
-              ],
-              esposa: [
-                `Esposa ideal generada: la que te entiende sin explicar, te apoya sin pedir y te quiere sin condiciones 😏`,
-                `El sistema genera esposa perfecta: inteligente, divertida y con paciencia de santa 🔥`,
-                `Esposa generada: nivel de tolerancia alto, nivel de paciencia legendario 🫣`,
-              ],
-              ex: [
-                `@${senderNumber} recordó al ex/la ex. El bot recomienda no hacerlo 😭`,
-                `El sistema detecta: @${senderNumber} pensando en alguien que claramente no debería 🔥`,
-                `@${senderNumber} mencionó al ex/la ex. El chat ofrece condolencias 😏`,
-                `El bot registra: @${senderNumber} en modo nostalgia peligrosa. Se recomienda .piropo 😌`,
-              ],
-              dormir2: [
-                `@${senderNumber} se va a dormir. El bot espera que sus sueños sean apropiados 😏`,
-                `El sistema registra: @${senderNumber} desconectándose del caos por esta noche 🔥`,
-                `@${senderNumber} duerme. El grupo pierde un elemento clave de su energía 😌`,
-                `Buenas noches @${senderNumber}. El bot apaga las luces y observa en silencio 🫣`,
-              ],
-            }
+          const picantesSolo = {
+    fantasía: [
+        `@${senderNumber} compartió su fantasía y el chat se puso rojo en silencio 😏`,
+        `El sistema registra: @${senderNumber} tiene fantasías que ni en OnlyFans se atreverían a subir 🔥`,
+        `@${senderNumber} activó modo fantasía... y el bot ya está tomando nota para no olvidar detalles 🫣`,
+        `Lo que @${senderNumber} imaginó anoche debería quedar entre él/ella, el bot y la almohada 😌`,
+        `@${senderNumber} y sus fantasías bien sucias. El chat nunca va a olvidar esto 🫦`,
+        `@${senderNumber} contando su fantasía favorita... el bot detecta alto nivel de pervertido/a 🔥`,
+        `Fantasía detectada: @${senderNumber} quiere que lo/la hagan sudar hasta que no pueda caminar 😏`,
+        `El sistema guarda: @${senderNumber} fantasea con cosas que no se pueden decir en voz alta 🫣`,
+        `@${senderNumber} reveló su fantasía oscura... y al chat se le hizo agua la boca 😌`,
+    ],
+    calificame: [
+        `@${senderNumber} pide ser calificado/a. El bot le da *${Math.floor(Math.random()*2)+9}/10* en "probabilidad de dejarte adicto/a" 😏`,
+        `Calificación de @${senderNumber}: *${Math.floor(Math.random()*2)+9}/10* en cómo te puede volver loco/a en la cama 🔥`,
+        `El sistema evalúa a @${senderNumber}: *${Math.floor(Math.random()*2)+9}/10* — nivel: "te va a hacer gemir y llorar" 🫣`,
+        `@${senderNumber} solicitó evaluación. Resultado: *${Math.floor(Math.random()*2)+9}/10* en potencial de pecado 😌`,
+        `Calificación actual de @${senderNumber}: *${Math.floor(Math.random()*2)+9}/10* en "te monta y te deja temblando" 🫦`,
+        `@${senderNumber} pidió nota... el bot le da *${Math.floor(Math.random()*2)+9}/10* en arte de volver loco/a 🔥`,
+    ],
+    descripcion: [
+        `@${senderNumber} en una descripción: cara de santo/a pero peca como el diablo 😏`,
+        `Descripción oficial de @${senderNumber}: sonrisa inocente, mente bien sucia 🔥`,
+        `El bot describe a @${senderNumber}: "ese/a que te mira y ya quieres que te haga de todo" 🫣`,
+        `@${senderNumber} según el sistema: se ve calmado/a pero en la cama es un animal 😌`,
+        `Perfil de @${senderNumber}: tiene cara de "te quiero" pero fantasías de "te voy a partir" 🫦`,
+        `@${senderNumber} es de esos/as que te hablan bonito pero te imaginan desnudo/a 😏`,
+        `Descripción peligrosa: @${senderNumber} tiene pinta de bueno/a... pero muerde rico 🔥`,
+    ],
+    novio: [
+        `El novio ideal según el bot: que te coja rico como @${senderNumber} pero sin desaparecer después 😏`,
+        `Novio virtual generado: con la cara de @${senderNumber} pero que sí te cumpla en la cama 🔥`,
+        `El sistema creó novio perfecto: te besa, te abraza y te da duro cuando quieras 🫣`,
+        `Novio ideal: con la vibra de @${senderNumber} pero que no te deje con ganas a la mitad 😌`,
+        `Novio generado: te mira como @${senderNumber} y te monta como se debe 🫦`,
+    ],
+    novia: [
+        `La novia ideal según el bot: que te mire como @${senderNumber} cuando tiene ganas 🔥`,
+        `Novia virtual generada: cara de ángel pero que te chupe el alma en la cama 😏`,
+        `El sistema creó novia perfecta: te besa rico, te provoca y te deja temblando 🫣`,
+        `Novia ideal: con la actitud de @${senderNumber} pero que te deje las piernas débiles 😌`,
+        `Novia generada: inocente por fuera, bien puta por dentro. Nivel @${senderNumber} 🫦`,
+    ],
+    esposo: [
+        `Esposo ideal generado: te coge todas las noches y todavía te trae desayuno a la cama 😏`,
+        `El sistema describe esposo perfecto: te da duro, te respeta y no se cansa fácil 🔥`,
+        `Esposo generado: te monta rico, te quiere y no te pone los cachos 🫣`,
+        `Esposo ideal: con la resistencia de @${senderNumber} pero que sí se quede toda la noche 😌`,
+        `Esposo virtual: te besa el cuello, te agarra fuerte y te hace gemir su nombre 🫦`,
+    ],
+    esposa: [
+        `Esposa ideal generada: te provoca, te monta arriba y te deja seco/a 😏`,
+        `El sistema creó esposa perfecta: cara de princesa pero se mueve como porno 🔥`,
+        `Esposa generada: te besa, te mama y te dice "más duro" sin vergüenza 🫣`,
+        `Esposa ideal: con la calentura de @${senderNumber} pero que te cocine después 😌`,
+        `Esposa virtual: te vuelve loco/a en la cama y te abraza después como si nada 🫦`,
+    ],
+    ex: [
+        `@${senderNumber} recordó al ex/la ex... el bot recomienda no abrir esa pierna otra vez 😭`,
+        `El sistema detecta: @${senderNumber} pensando en el ex/la ex que lo/la cogía rico 🔥`,
+        `@${senderNumber} mencionó al ex/la ex. El chat ya sabe que todavía le duele (o le gusta) 😏`,
+        `El bot registra: @${senderNumber} en modo "extraño cómo me partía" 🫣`,
+        `@${senderNumber} pensando en el ex/la ex... cuidado que esa nostalgia termina en mensaje a las 2am 😌`,
+        `Ex detectado/a: @${senderNumber} recordando lo que ya no tiene pero todavía desea 🔥`,
+    ],
+    dormir2: [
+        `@${senderNumber} se va a dormir... el bot espera que no sueñe cogiendo con todo el grupo 😏`,
+        `El sistema registra: @${senderNumber} desconectándose... pero seguro sueña bien pervertido/a 🔥`,
+        `@${senderNumber} se va a la cama. El bot se pregunta con quién va a soñar esta noche 🫣`,
+        `Buenas noches @${senderNumber}. Que sueñes que te están dando duro y rico 😌`,
+        `@${senderNumber} durmiendo... el bot apaga las luces pero deja la imaginación encendida 🫦`,
+        `Se fue @${senderNumber} a dormir. El chat pierde a su pervertido/a favorito/a por hoy 😏`,
+        `@${senderNumber} a descansar... que no se te vaya a aparecer el ex en sueños montándote 🔥`,
+    ]
+}
 
             if (picantesTarget[comando]) {
               if (!target) { await sendText(sock, from, `Ejemplo: .${comando} @usuario`, [], comando); return }
@@ -2927,44 +3631,84 @@ await sendGif(sock, from, 'hug', msg2, [sender, target].filter(Boolean))
             }
 
             // ── JUEGOS GRUPALES ───────────────────────────
-            const PALABRAS_ADIVINA = [
-              'elefante','mariposa','chocolate','computadora','telefono',
-              'biblioteca','dinosaurio','astronauta','submarino','laboratorio',
-              'guitarra','volcan','cascada','piramide','galaxia',
-              'cocodrilo','jirafas','platano','aguacate','cangrejo',
-              'helicóptero','microscopio','termómetro','caleidoscopio','murciélago',
-            ]
+           const PALABRAS_ADIVINA = [
+    'elefante','mariposa','chocolate','computadora','telefono',
+    'biblioteca','dinosaurio','astronauta','submarino','laboratorio',
+    'guitarra','volcan','cascada','piramide','galaxia',
+    'cocodrilo','jirafa','platano','aguacate','cangrejo',
+    'helicóptero','microscopio','termómetro','caleidoscopio','murciélago',
+    'hipopotamo','ornitorrinco','ferrari','tequila','marihuana',
+    'condon','vibrador','prostata','tanga','semen','orgasmo',
+    'calzoncillo','tetas','culo','pene','clitoris','eyaculacion',
+    'whatsapp','tinder','onlyfans','netflix','pornhub','whatsapp'
+]
 
-            const ACERTIJOS = [
-              { p: 'Tengo ciudades pero no casas, montañas pero no árboles, agua pero no peces. Qué soy?', r: 'un mapa' },
-              { p: 'Cuanto más me secas, más mojado me quedo. Qué soy?', r: 'una toalla' },
-              { p: 'Soy ligero como una pluma pero ni el hombre más fuerte puede sostenerme por mucho tiempo. Qué soy?', r: 'el aliento' },
-              { p: 'Tengo manos pero no puedo aplaudir. Qué soy?', r: 'un reloj' },
-              { p: 'Cuanto más grande, menos puedes ver. Qué soy?', r: 'la oscuridad' },
-              { p: 'Nací en el bosque y viví en la ciudad pero nunca toqué el suelo. Qué soy?', r: 'un libro' },
-              { p: 'Siempre delante de ti pero nunca puedes verla. Qué es?', r: 'el futuro' },
-              { p: 'Qué tiene dientes pero no puede morder?', r: 'un peine' },
-              { p: 'Qué cosa puedes atrapar pero no lanzar?', r: 'un resfriado' },
-              { p: 'Qué tiene cuello pero no tiene cabeza?', r: 'una botella' },
-              { p: 'Qué sube pero nunca baja?', r: 'la edad' },
-              { p: 'Qué tiene ojos pero no puede ver?', r: 'una aguja' },
-            ]
+const ACERTIJOS = [
+    { p: 'Tengo ciudades pero no casas, montañas pero no árboles, agua pero no peces. Qué soy?', r: 'un mapa' },
+    { p: 'Cuanto más me secas, más mojado me quedo. Qué soy?', r: 'una toalla' },
+    { p: 'Soy ligero como una pluma pero ni el hombre más fuerte puede sostenerme por mucho tiempo. Qué soy?', r: 'el aliento' },
+    { p: 'Tengo manos pero no puedo aplaudir. Qué soy?', r: 'un reloj' },
+    { p: 'Cuanto más grande, menos puedes ver. Qué soy?', r: 'la oscuridad' },
+    { p: 'Nací en el bosque y viví en la ciudad pero nunca toqué el suelo. Qué soy?', r: 'un libro' },
+    { p: 'Siempre delante de ti pero nunca puedes verla. Qué es?', r: 'el futuro' },
+    { p: 'Qué tiene dientes pero no puede morder?', r: 'un peine' },
+    { p: 'Qué cosa puedes atrapar pero no lanzar?', r: 'un resfriado' },
+    { p: 'Qué tiene cuello pero no tiene cabeza?', r: 'una botella' },
+    { p: 'Qué sube pero nunca baja?', r: 'la edad' },
+    { p: 'Qué tiene ojos pero no puede ver?', r: 'una aguja' },
+    { p: 'Tengo alas pero no vuelo, tengo ojos pero no veo. Qué soy?', r: 'una papa' },
+    { p: 'Qué se rompe apenas dices su nombre?', r: 'el silencio' },
+    { p: 'Qué puede viajar por el mundo sin moverse?', r: 'un sello' },
+    { p: 'Tengo cabeza, tengo cola, pero no tengo cuerpo. Qué soy?', r: 'una moneda' },
+    { p: 'Qué es lo que mientras más le quitas, más grande se hace?', r: 'un hueco' },
+    { p: 'Qué tiene 4 patas y 1 brazo?', r: 'un perro con amputado' }, // humor negro ligero
+]
 
-            const CATEGORIAS = {
-              animales: ['perro','gato','elefante','jirafa','cocodrilo','murciélago','delfín','pingüino','canguro','camaleón'],
-              comidas: ['pizza','sushi','hamburguesa','arepa','tamal','ceviche','empanada','bandeja','chicharrón','aguacate'],
-              paises: ['colombia','japón','brasil','australia','egipto','noruega','tailandia','argentina','portugal','vietnam'],
-              peliculas: ['titanic','avatar','inception','matrix','interstellar','parasite','gladiator','joker','shrek','coco'],
-              famosos: ['shakira','ronaldo','einstein','napoleon','cleopatra','tesla','darwin','mozart','picasso','aristoteles'],
-            }
+const CATEGORIAS = {
+    animales: [
+        'perro','gato','elefante','jirafa','cocodrilo','murciélago','delfín',
+        'pingüino','canguro','camaleón','hipopotamo','tigre','león','serpiente',
+        'gorila','ornitorrinco','pulpo','tiburón','koala','panda','avestruz'
+    ],
+    comidas: [
+        'pizza','sushi','hamburguesa','arepa','tamal','ceviche','empanada',
+        'bandeja','chicharrón','aguacate','arequipe','lechona','mondongo',
+        'sancocho','ajiaco','patacón','yuca','chontaduro','borojó','mamoncillo'
+    ],
+    paises: [
+        'colombia','japón','brasil','australia','egipto','noruega','tailandia',
+        'argentina','portugal','vietnam','mexico','peru','ecuador','venezuela',
+        'chile','españa','italia','francia','corea','india'
+    ],
+    peliculas: [
+        'titanic','avatar','inception','matrix','interstellar','parasite',
+        'gladiator','joker','shrek','coco','avengers','deadpool','saw',
+        'it','hereditary','exorcista','coraline','up','toy story'
+    ],
+    famosos: [
+        'shakira','ronaldo','einstein','napoleon','cleopatra','tesla',
+        'darwin','mozart','picasso','aristoteles','bad bunny','j balvin',
+        'karol g','feid','maluma','james rodriguez','nayib bukele','milei'
+    ],
+    // Nueva categoría picante (opcional, pero útil)
+    picante: [
+        'sexo','condon','orgasmo','vibrador','tanga','culo','tetas',
+        'paja','mamada','culeo','perreo','onlyfans','porno','fetiches'
+    ]
+}
 
-            const MISTERIOS = [
-              { p: 'Un hombre vive en el piso 30. Cuando llueve sube en ascensor hasta su piso. Cuando no llueve, sube hasta el 15 y camina el resto. Por qué?', r: 'porque es muy bajito y solo alcanza el botón 15, pero con paraguas llega al 30' },
-              { p: 'Una mujer dispara a su esposo y lo sumerge en agua. 5 minutos después salen a cenar juntos. Cómo?', r: 'ella es fotógrafa y lo fotografió en la piscina' },
-              { p: 'Un hombre entra a un bar y le pide al cantinero un vaso de agua. El cantinero saca una pistola. El hombre dice gracias y se va. Por qué?', r: 'tenía hipo, el susto lo curó' },
-              { p: 'Hay un cuarto con 4 esquinas. En cada esquina hay un gato. Frente a cada gato hay 3 gatos. Cuántos gatos hay?', r: '4 gatos' },
-            ]
-
+const MISTERIOS = [
+    { p: 'Un hombre vive en el piso 30. Cuando llueve sube en ascensor hasta su piso. Cuando no llueve, sube hasta el 15 y camina el resto. Por qué?', r: 'porque es muy bajito y solo alcanza el botón 15, pero con paraguas llega al 30' },
+    { p: 'Una mujer dispara a su esposo y lo sumerge en agua. 5 minutos después salen a cenar juntos. Cómo?', r: 'ella es fotógrafa y lo fotografió en la piscina' },
+    { p: 'Un hombre entra a un bar y le pide al cantinero un vaso de agua. El cantinero saca una pistola. El hombre dice gracias y se va. Por qué?', r: 'tenía hipo, el susto lo curó' },
+    { p: 'Hay un cuarto con 4 esquinas. En cada esquina hay un gato. Frente a cada gato hay 3 gatos. Cuántos gatos hay?', r: '4 gatos' },
+    { p: 'Un padre y un hijo sufren un accidente. El padre muere. El hijo es llevado al hospital y el cirujano dice: "No puedo operar a este niño, es mi hijo". ¿Cómo es posible?', r: 'el cirujano es la madre' },
+    { p: 'Dos personas entran a un bar. Una muere y la otra vive. ¿Qué pasó?', r: 'uno era un mosquito' },
+    { p: 'Un hombre es encontrado muerto en una cabaña en la montaña. Alrededor hay 53 bicicletas. ¿Cómo murió?', r: 'estaba jugando a las cartas y "bicicleta" era el nombre de la mano (52 + comodín)' },
+    { p: 'Qué tiene 4 ruedas y vuela?', r: 'un basurero lleno de moscas' },
+    { p: 'Un hombre camina bajo la lluvia sin paraguas ni sombrero y no se moja. ¿Cómo?', r: 'es calvo' },
+    { p: 'Qué se puede romper sin tocarlo ni verlo?', r: 'una promesa' },
+]
             // ── ADIVINA ───────────────────────────────────
             if (comando === 'adivina') {
               const existing = gameState.get(from)
@@ -2976,24 +3720,24 @@ await sendGif(sock, from, 'hug', msg2, [sender, target].filter(Boolean))
                     gameState.delete(from)
                     addKarma(from, sender, 5)
                     await sendGif(sock, from, 'adivina',
-                      `🎉 *CORRECTO!* @${senderNumber} adivinó la palabra: *${existing.word}*\n+5 karma ganado 🌟`,
+                      `🎉 *¡CORRECTO, HIJO DE PUTA!* @${senderNumber} adivinó la palabra: *${existing.word}*\n+5 karma ganado 🌟\nPor fin serviste para algo 😏`,
                       [sender])
                   } else {
                     existing.attempts = (existing.attempts || 0) + 1
                     if (existing.attempts >= 5) {
                       gameState.delete(from)
                       await sendGif(sock, from, 'adivina',
-                        `💀 *GAME OVER!* Nadie adivinó. La palabra era: *${existing.word}*\nMejor suerte la próxima 😭`)
+                        `💀 *GAME OVER, MARICA!* Nadie adivinó. La palabra era: *${existing.word}*\nSe fueron 5 intentos a la mierda 😭\nSon bien lentos, carajo`)
                     } else {
                       await sendGif(sock, from, 'adivina',
-                        `❌ *Incorrecto!* @${senderNumber}\nIntentos restantes: *${5 - existing.attempts}*\nPista: ${existing.hint}`,
+                        `❌ *Incorrecto, baboso/a!* @${senderNumber}\nIntentos restantes: *${5 - existing.attempts}*\nPista: ${existing.hint}\nDeja de ser tan malo y piensa con la cabeza... o con la que uses para pichar 😌`,
                         [sender])
                     }
                   }
                   return
                 }
                 await sendGif(sock, from, 'adivina',
-                  `🎮 Ya hay un juego activo!\nPista: *${existing.hint}*\nIntentos: ${existing.attempts||0}/5\nResponde con *.adivina [palabra]*`)
+                  `🎮 *Ya hay un juego activo, careverga!*\nPista: *${existing.hint}*\nIntentos: ${existing.attempts||0}/5\nResponde con *.adivina [palabra]*\nNo seas lento que se te enfría el cerebro`)
                 return
               }
               // nuevo juego
@@ -3012,11 +3756,11 @@ await sendGif(sock, from, 'hug', msg2, [sender, target].filter(Boolean))
                 if (argText) {
                   const letter = argText.toLowerCase().trim()[0]
                   if (!letter || !/[a-záéíóúñ]/.test(letter)) {
-                    await sendText(sock, from, 'Escribe una letra válida. Ej: .ahorcado a', [], 'ahorcado')
+                    await sendText(sock, from, 'Escribe una letra válida, baboso. Ej: .ahorcado a', [], 'ahorcado')
                     return
                   }
                   if (existing.guessed.includes(letter)) {
-                    await sendText(sock, from, `La letra *${letter}* ya fue usada 😌`, [], 'ahorcado')
+                    await sendText(sock, from, `La letra *${letter}* ya fue usada, careverga 😌`, [], 'ahorcado')
                     return
                   }
                   existing.guessed.push(letter)
@@ -3032,21 +3776,21 @@ await sendGif(sock, from, 'hug', msg2, [sender, target].filter(Boolean))
                     gameState.delete(from)
                     addKarma(from, sender, 5)
                     await sendGif(sock, from, 'ahorcado',
-                      `🎉 *@${senderNumber} completó la palabra!*\n*${word}* ✅\n+5 karma! 🌟`, [sender])
+                      `🎉 *@${senderNumber} salvó al hijo de puta!*\n*${word}* ✅\n+5 karma!\nPor fin hiciste algo bien en tu vida 🌟`, [sender])
                   } else if (existing.errors >= 5) {
                     gameState.delete(from)
                     await sendGif(sock, from, 'ahorcado',
-                      `💀 *AHORCADO!* La palabra era: *${word}*\nMejor suerte la próxima 😭`)
+                      `💀 *¡AHORCADO, MARICA!* La palabra era: *${word}*\nLo mataron entre todos 😭\nSon una mierda jugando`)
                   } else {
                     await sendGif(sock, from, 'ahorcado',
-                      `${muñeco} *Ahorcado*\n\n${display}\n\nLetras usadas: ${existing.guessed.join(', ')}\nErrores: ${existing.errors}/5`)
+                      `${muñeco} *Ahorcado*\n\n${display}\n\nLetras usadas: ${existing.guessed.join(', ')}\nErrores: ${existing.errors}/5\nSigue así y lo vas a matar rápido 😏`)
                   }
                   return
                 }
                 const word = existing.word
                 const display = word.split('').map(c => existing.guessed.includes(c) ? c : '_').join(' ')
                 await sendGif(sock, from, 'ahorcado',
-                  `🎮 Ahorcado activo!\n\n${display}\n\nLetras usadas: ${existing.guessed.join(', ')}\nErrores: ${existing.errors||0}/5\nUsa *.ahorcado [letra]*`)
+                  `🎮 *Ahorcado activo, hijueputa!*\n\n${display}\n\nLetras usadas: ${existing.guessed.join(', ')}\nErrores: ${existing.errors||0}/5\nUsa *.ahorcado [letra]*\nNo vayan a matar al pobre man tan rápido`)
                 return
               }
               const word = pick(PALABRAS_ADIVINA)
@@ -3063,32 +3807,38 @@ await sendGif(sock, from, 'hug', msg2, [sender, target].filter(Boolean))
               if (existing?.type === 'numero') {
                 if (argText) {
                   const guess = parseInt(argText)
-                  if (isNaN(guess)) { await sendText(sock, from, 'Escribe un número válido 😌', [], 'numero'); return }
+                  if (isNaN(guess)) { 
+                    await sendText(sock, from, 'Escribe un número válido, baboso 😌', [], 'numero'); 
+                    return 
+                  }
                   if (guess === existing.number) {
                     gameState.delete(from)
                     addKarma(from, sender, 3)
                     await sendGif(sock, from, 'numero',
-                      `🎉 *@${senderNumber} adivinó el número: ${existing.number}!*\n+3 karma 🌟`, [sender])
+                      `🎉 *@${senderNumber} adivinó el número: ${existing.number}!*\n+3 karma 🌟\nPor fin serviste para algo en esta vida 😏`, [sender])
                   } else {
                     existing.attempts = (existing.attempts || 0) + 1
-                    const hint = guess < existing.number ? '📈 El número es *mayor*' : '📉 El número es *menor*'
+                    const hint = guess < existing.number ? '📈 El número es *mayor*, pendejo' : '📉 El número es *menor*, careverga'
                     if (existing.attempts >= 7) {
                       gameState.delete(from)
-                      await sendGif(sock, from, 'numero', `💀 Se acabaron los intentos. El número era *${existing.number}* 😭`)
+                      await sendGif(sock, from, 'numero', 
+                        `💀 *SE ACABARON LOS INTENTOS, MARICA!* El número era *${existing.number}*\n7 oportunidades perdidas a la mierda 😭\nSon una decepción`)
                     } else {
                       await sendGif(sock, from, 'numero',
-                        `❌ *Incorrecto @${senderNumber}!*\n${hint}\nIntentos: ${existing.attempts}/7`, [sender])
+                        `❌ *Incorrecto @${senderNumber}, hijueputa!* \n${hint}\nIntentos: ${existing.attempts}/7\nSigue intentando, no seas tan inútil`, [sender])
                     }
                   }
                   return
                 }
-                await sendText(sock, from, `Juego activo! Adivina el número del 1 al 100.\nUsa *.numero [tu número]*\nIntentos: ${existing.attempts||0}/7`, [], 'numero')
+                await sendText(sock, from, 
+                  `🎮 *Juego activo, careverga!*\nAdivina el número del 1 al 100.\nUsa *.numero [tu número]*\nIntentos: ${existing.attempts||0}/7\nNo vayan a demorar 3 años`, 
+                  [], 'numero')
                 return
               }
               const number = Math.floor(Math.random() * 100) + 1
               gameState.set(from, { type: 'numero', number, attempts: 0 })
               await sendGif(sock, from, 'numero',
-                `🎮 *ADIVINA EL NÚMERO*\n\nPienso en un número del *1 al 100*\nTienes 7 intentos\nUsa *.numero [tu número]*\nEl ganador recibe +3 karma 🌟`)
+                `🎮 *ADIVINA EL NÚMERO, HIJOS DE PUTA*\n\nEstoy pensando en un número del *1 al 100*\nTienes solo *7 intentos*\nUsa *.numero [tu número]*\nEl que adivine gana +3 karma 🌟\nA ver si no son tan brutos...`)
               return
             }
 
@@ -3098,7 +3848,7 @@ await sendGif(sock, from, 'hug', msg2, [sender, target].filter(Boolean))
               const [p, r] = item.split('||')
               gameState.set(from, { type: 'acertijo', answer: r })
               await sendGif(sock, from, 'acertijo',
-                `🧩 *ACERTIJO*\n\n${p}\n\nResponde con *.letra [tu respuesta]*\nEl primero que acierte gana +3 karma 🌟`)
+                `🧩 *ACERTIJO*\n\n${p}\n\nResponde con *.letra [tu respuesta]*\nEl primero que acierte gana +3 karma.\n\nSuerte... la van a necesitar, porque aquí el chat suele quedar en evidencia.`)
               return
             }
 
@@ -3106,20 +3856,23 @@ await sendGif(sock, from, 'hug', msg2, [sender, target].filter(Boolean))
             if (comando === 'letra') {
               const existing = gameState.get(from)
               if (!existing || !['acertijo','categoria','misterio'].includes(existing.type)) {
-                await sendText(sock, from, 'No hay juego activo. Usa .acertijo, .categoria o .misterio primero 😌', [], 'letra')
+                await sendText(sock, from, 'No hay juego activo. Usa .acertijo, .categoria o .misterio primero, baboso.', [], 'letra')
                 return
               }
-              if (!argText) { await sendText(sock, from, 'Escribe tu respuesta. Ej: .letra un mapa', [], 'letra'); return }
+              if (!argText) { 
+                await sendText(sock, from, 'Escribe tu respuesta. Ej: .letra un mapa', [], 'letra'); 
+                return 
+              }
               const guess = argText.toLowerCase().trim()
               const answer = existing.answer.toLowerCase().trim()
               if (guess.includes(answer) || answer.includes(guess)) {
                 gameState.delete(from)
                 addKarma(from, sender, 3)
                 await sendGif(sock, from, 'letra',
-                  `🎉 *CORRECTO @${senderNumber}!*\nLa respuesta era: *${existing.answer}*\n+3 karma ganado 🌟`, [sender])
+                  `🎉 *CORRECTO @${senderNumber}, por fin!* \nLa respuesta era: *${existing.answer}*\n+3 karma ganado 🌟\n\nHasta las 10 del día lograste algo bueno... milagro.`, [sender])
               } else {
                 await sendGif(sock, from, 'letra',
-                  `❌ *Incorrecto @${senderNumber}!*\nIntenta de nuevo con *.letra [respuesta]*`, [sender])
+                  `❌ *Incorrecto @${senderNumber}, otra vez fallando.*\nIntenta de nuevo con *.letra [respuesta]*\n\nLa decepción del chat sigue en aumento...`, [sender])
               }
               return
             }
@@ -3132,7 +3885,7 @@ await sendGif(sock, from, 'hug', msg2, [sender, target].filter(Boolean))
               const hint = `${word[0]}${'_'.repeat(word.length - 2)}${word[word.length-1]}`
               gameState.set(from, { type: 'categoria', answer: word, category: cat })
               await sendGif(sock, from, 'categoria',
-                `🎮 *ADIVINA DE LA CATEGORÍA*\n\nCategoría: *${cat.toUpperCase()}*\nPista: *${hint}* (${word.length} letras)\n\nResponde con *.letra [palabra]*\nEl ganador recibe +3 karma 🌟`)
+                `🎮 *ADIVINA DE LA CATEGORÍA*\n\nCategoría: *${cat.toUpperCase()}*\nPista: *${hint}* (${word.length} letras)\n\nResponde con *.letra [palabra]*\nEl ganador recibe +3 karma.\n\nA ver si esta vez no quedan como unos inútiles...`)
               return
             }
 
@@ -3141,7 +3894,7 @@ await sendGif(sock, from, 'hug', msg2, [sender, target].filter(Boolean))
               const item = pick(MISTERIOS)
               gameState.set(from, { type: 'misterio', answer: item.r })
               await sendGif(sock, from, 'misterio',
-                `🔍 *MISTERIO*\n\n${item.p}\n\nResponde con *.letra [tu respuesta]*\nEl primero en resolver gana +3 karma 🌟`)
+                `🔍 *MISTERIO*\n\n${item.p}\n\nResponde con *.letra [tu respuesta]*\nEl primero en resolver gana +3 karma.\n\nSuerte, maricas... estos misterios suelen dejar al chat en ridículo.`)
               return
             }
 
@@ -3151,81 +3904,82 @@ await sendGif(sock, from, 'hug', msg2, [sender, target].filter(Boolean))
               const tipos = ['trivia','acertijo','numero','adivina','categoria']
               const tipo = pick(tipos)
               const extras = [
-                `🏆 *CONCURSO INICIADO!*\nEl sistema eligió: *${tipo.toUpperCase()}*\nUsa *.${tipo}* para empezar\nEl ganador recibe +10 karma y gloria eterna 🌟`,
-                `🏆 *MODO CONCURSO ACTIVADO!*\nJuego: *${tipo.toUpperCase()}*\nUsa *.${tipo}* ahora mismo\n+10 karma para el campeón 🔥`,
-                `🏆 *EL BOT LANZA UN CONCURSO!*\nTipo: *${tipo.toUpperCase()}*\nEl primero en ganar lleva +10 karma 🫦`,
+                `🏆 *CONCURSO INICIADO, HIJOS DE PUTA!*\nEl sistema eligió: *${tipo.toUpperCase()}*\nUsa *.${tipo}* para empezar\n+10 karma y algo de dignidad para el ganador 🌟`,
+                `🏆 *MODO CONCURSO ACTIVADO!* \nJuego seleccionado: *${tipo.toUpperCase()}*\nUsa *.${tipo}* ahora mismo\nA ver si por fin alguien gana algo en esta vida...`,
+                `🏆 *EL BOT LANZA UN CONCURSO, CAREVERGAS!*\nTipo: *${tipo.toUpperCase()}*\nEl primero en ganar se lleva +10 karma y el derecho a burlarse del resto 🫦`,
               ]
               await sendGif(sock, from, 'concurso', pick(extras))
               return
             }
-
             // ── CLIMA, MEMES Y CURIOSIDADES ───────────────
             if (comando === 'chiste') {
               const chistes = [
-                'Por qué los pájaros vuelan hacia el sur? Porque caminar tardaría demasiado 😏',
-                'Qué le dice un techo a otro techo? Techo de menos 🔥',
-                'Por qué el libro de matemáticas estaba triste? Tenía demasiados problemas 😭',
-                'Qué hace una abeja en el gimnasio? Zum-ba! 😌',
-                'Por qué el espantapájaros ganó un premio? Era sobresaliente en su campo 😏',
-                'Qué le dice el cero al ocho? Bonito cinturón 🔥',
-                'Por qué el esqueleto no fue a la fiesta? No tenía cuerpo para ir 😭',
-                'Cómo llama un mago a su perro? Labracadabrador 😏',
-                'Qué le dijo el mar a la playa? Nada 🌊',
-                'Por qué no se puede confiar en los átomos? Porque forman todo 🔥',
-                'Qué hace un pez cuando se aburre? Nada 😌',
-                'Por qué el sol no fue a la universidad? Porque ya tenía millones de grados 😏',
-                'Qué le dice una iguana a su hermana gemela? Somos iguanas 🦎',
-                'Por qué Peter Pan siempre vuela? Porque nunca jamás 😭',
-                'Qué le dice un semáforo a otro? No me mires que me estoy cambiando 🔥',
+                'Por qué los pájaros vuelan hacia el sur? Porque caminar es de pobres y ellos no son pendejos 😏',
+                'Qué le dice un techo a otro techo? Techo de menos, pero no tanto como tu ex te extraña a ti 🔥',
+                'Por qué el libro de matemáticas estaba triste? Porque tenía demasiados problemas... como tú en la vida 😭',
+                'Qué hace una abeja en el gimnasio? Zum-ba... intentando tener un culo que nunca va a tener 😌',
+                'Por qué el espantapájaros ganó un premio? Porque era el más inteligente del campo... baja competencia 😏',
+                'Qué le dice el cero al ocho? Bonito cinturón, gordo de mierda 🔥',
+                'Por qué el esqueleto no fue a la fiesta? Porque no tenía cuerpo... ni amigos 😭',
+                'Cómo llama un mago a su perro? Labracadabrador... porque desaparece cuando necesita comida 😏',
+                'Qué le dijo el mar a la playa? Nada... igual que tu crush te responde a ti 🌊',
+                'Por qué no se puede confiar en los átomos? Porque forman todo... incluyendo tus malas decisiones 🔥',
+                'Qué hace un pez cuando se aburre? Nada... como tú los domingos 😌',
+                'Por qué el sol no fue a la universidad? Porque ya tenía millones de grados... y aun así brilla más que tú 😏',
+                'Qué le dice una iguana a su hermana gemela? Somos iguanas... y las dos feas 🦎',
+                'Por qué Peter Pan siempre vuela? Porque nunca creció... como tu madurez emocional 😭',
+                'Qué le dice un semáforo a otro? No me mires que me estoy cambiando... pervertido 🔥',
+                'Por qué los fantasmas son malos para mentir? Porque se les ve todo... como tus mentiras en el chat 😏',
+                'Qué le dice un cementerio a un vivo? Relájate, al final todos terminamos aquí 😭',
+                'Por qué el divorcio es tan caro? Porque hasta la libertad tiene un precio hijueputa 🔥'
               ]
-              await sendGif(sock, from, 'chiste', `😂 *CHISTE DEL BOT:*\n\n${pickFresh(chistes, `chiste:${from}`, recentBotReplies, 8)}`)
+              await sendGif(sock, from, 'chiste', 
+                `😂 *CHISTE DEL BOT:*\n\n${pickFresh(chistes, `chiste:${from}`, recentBotReplies, 8)}`)
               return
             }
 
             if (comando === 'curiosidad' || comando === 'fact') {
               const curiosidades = [
-                '🧠 Los pulpos tienen tres corazones y sangre azul.',
-                '🌍 El país más silencioso del mundo es Finlandia.',
-                '🍯 La miel no caduca. Se encontró miel de 3000 años en tumbas egipcias y aún era comestible.',
-                '🐘 Los elefantes son los únicos animales que no pueden saltar.',
-                '🌙 En la luna hay huellas de los astronautas del Apollo que durarán millones de años.',
-                '🦈 Los tiburones son más antiguos que los árboles. Existen hace 450 millones de años.',
-                '🧊 El agua caliente puede congelarse más rápido que el agua fría. Se llama efecto Mpemba.',
-                '🐙 Los peces tienen personalidades individuales igual que los humanos.',
-                '🌺 Las abejas pueden reconocer rostros humanos.',
-                '🔢 Si cuentas todo el ADN de tu cuerpo, llegaría del sol a Plutón y de vuelta 17 veces.',
-                '🦋 Las mariposas prueban la comida con sus patas.',
-                '🎵 Las vacas producen más leche cuando escuchan música lenta.',
-                '🌊 El océano tiene más artefactos históricos que todos los museos del mundo juntos.',
-                '🧬 Los humanos comparten el 50% de su ADN con los plátanos.',
-                '🐬 Los delfines tienen nombres para llamarse entre sí.',
-                '⚡ Un rayo tiene más energía que una batería de auto.',
-                '🌿 Los árboles pueden comunicarse entre sí a través de sus raíces.',
-                '🦁 Los leones duermen hasta 20 horas al día.',
+                '🧠 Los pulpos tienen tres corazones... y aun así mueren de tristeza si los abandonas, más leales que algunos humanos.',
+                '🌍 El país más silencioso del mundo es Finlandia... ideal para cuando quieres ignorar a tu familia.',
+                '🍯 La miel no caduca nunca. Se encontró miel de 3000 años... más duradera que la mayoría de tus relaciones.',
+                '🐘 Los elefantes son los únicos animales que no pueden saltar... igual que tus sueños cuando te da flojera.',
+                '🌙 Las huellas en la luna durarán millones de años... mientras que tu huella en la vida probablemente dure un mes.',
+                '🦈 Los tiburones existen desde hace 450 millones de años... y siguen siendo mejores depredadores que la mayoría de la gente.',
+                '🧊 El agua caliente se congela más rápido... la vida también te jode cuando menos lo esperas.',
+                '🐙 Los peces tienen personalidades... algunos son más interesantes que varios en este grupo.',
+                '🌺 Las abejas reconocen caras humanas... lástima que tu crush no.',
+                '🔢 Tu ADN estirado llega del sol a Plutón 17 veces... y aún así sigues siendo mediocre.',
+                '🦋 Las mariposas prueban la comida con las patas... más higiénicas que algunos que comen en la calle.',
+                '🎵 Las vacas dan más leche con música lenta... igual que tú rindes más cuando nadie te jode.',
+                '🌊 El océano tiene más secretos que todos los chats de exnovios juntos.',
+                '🧬 Compartes el 50% de tu ADN con un plátano... eso explica muchas cosas.',
+                '🐬 Los delfines se dan nombres... y probablemente se burlan de los humanos.',
+                '☠️ El veneno de una rana puede matar 20.000 ratones... la gente en este chat mata el buen humor más rápido.'
               ]
-              await sendGif(sock, from, 'curiosidad', `🤯 *CURIOSIDAD:*\n\n${pickFresh(curiosidades, `fact:${from}`, recentBotReplies, 8)}`)
+              await sendGif(sock, from, 'curiosidad', 
+                `🤯 *CURIOSIDAD:* \n\n${pickFresh(curiosidades, `fact:${from}`, recentBotReplies, 8)}`)
               return
             }
 
             if (comando === 'consejo') {
               const consejos = [
-                '💡 Si no puedes cambiar la situación, cambia tu actitud hacia ella.',
-                '💡 Antes de dormir, piensa en 3 cosas buenas que pasaron hoy.',
-                '💡 No respondas mensajes cuando estés enojado/a. Espera 10 minutos.',
-                '💡 Toma agua. Ahora mismo. En serio.',
-                '💡 La persona que menos esperas a veces es la que más te sorprende.',
-                '💡 No expliques tus planes. Muestra tus resultados.',
-                '💡 Si algo te preocupa, escríbelo. El papel aguanta todo.',
-                '💡 Descansa. El cansancio toma decisiones pésimas.',
-                '💡 Aprende algo nuevo hoy, aunque sea pequeño.',
-                '💡 No compares tu capítulo 1 con el capítulo 20 de otro.',
-                '💡 El silencio a veces es la respuesta más poderosa.',
-                '💡 Rodéate de personas que te sumen, no que te resten.',
-                '💡 Haz ejercicio aunque sean 10 minutos. Tu cerebro lo agradece.',
-                '💡 No busques aprobación externa para lo que ya sabes que está bien.',
-                '💡 A veces alejarse no es rendirse, es protegerse.',
+                '💡 Si no puedes cambiar la situación, al menos cambia tu cara de amargado.',
+                '💡 Antes de dormir, piensa en 3 cosas buenas... o en por qué sigues hablando con tu ex.',
+                '💡 No respondas mensajes enojado. Mejor ignóralos y sigue con tu vida de mierda.',
+                '💡 Toma agua... tu cara de reseco necesita ayuda urgente.',
+                '💡 No expliques tus planes. La decepción es más grande cuando fallas públicamente.',
+                '💡 Si algo te preocupa, escríbelo y luego quémalo... como deberías hacer con algunos contactos.',
+                '💡 Descansa. Mañana vas a seguir siendo mediocre, pero descansado.',
+                '💡 Rodéate de gente que te sume... y bloquea a los que solo te restan y te chupan energía.',
+                '💡 A veces alejarse no es rendirse, es aceptar que esa persona es una pérdida de tiempo.',
+                '💡 La honestidad es la mejor política... hasta que mentir te conviene más.',
+                '💡 No busques perfección. Con que no te dé ganas de suicidarte ya es suficiente.',
+                '💡 La mejor venganza es vivir bien... y que vean que estás más rico y más feliz.',
+                '💡 Si te caes 7 veces, levántate 8... o quédate en el piso y descansa, también es una opción válida.'
               ]
-              await sendGif(sock, from, 'consejo', `✨ *CONSEJO DEL BOT:*\n\n${pickFresh(consejos, `consejo:${from}`, recentBotReplies, 7)}`)
+              await sendGif(sock, from, 'consejo', 
+                `✨ *CONSEJO DEL BOT:*\n\n${pickFresh(consejos, `consejo:${from}`, recentBotReplies, 7)}`)
               return
             }
 
@@ -3253,41 +4007,73 @@ await sendGif(sock, from, 'hug', msg2, [sender, target].filter(Boolean))
 
             if (comando === 'frase') {
               const frases = [
-                '"La vida es lo que pasa mientras estás ocupado haciendo otros planes." — Lennon',
-                '"El éxito es ir de fracaso en fracaso sin perder el entusiasmo." — Churchill',
-                '"No cuentes los días, haz que los días cuenten." — Ali',
-                '"La creatividad es la inteligencia divirtiéndose." — Einstein',
-                '"Sé el cambio que quieres ver en el mundo." — Gandhi',
-                '"El único modo de hacer un gran trabajo es amar lo que haces." — Jobs',
-                '"En medio de la dificultad reside la oportunidad." — Einstein',
-                '"La mejor venganza es el éxito masivo." — Sinatra',
-                '"No hay camino al éxito, el éxito es el camino." — Schweitzer',
-                '"Si puedes soñarlo, puedes hacerlo." — Disney',
-                '"El futuro pertenece a quienes creen en la belleza de sus sueños." — Roosevelt',
-                '"Caer siete veces, levantarse ocho." — Proverbio japonés',
-                '"La felicidad no es algo ya hecho. Viene de tus propias acciones." — Dalai Lama',
-                '"Haz hoy lo que otros no harán y mañana tendrás lo que otros no tienen."',
-                '"El dolor es temporal, el orgullo es para siempre."',
+                '"La vida es lo que pasa mientras estás ocupado haciendo otros planes." — Lennon\n\n...y la mayoría de esos planes son pajas mentales.',
+                '"El éxito es ir de fracaso en fracaso sin perder el entusiasmo." — Churchill\n\nO sea, sonríe mientras te están dando por el culo.',
+                '"No cuentes los días, haz que los días cuenten." — Ali\n\nAunque la mayoría de tus días solo cuentan para la cuenta de Netflix.',
+                '"La creatividad es la inteligencia divirtiéndose." — Einstein\n\nY la tuya debe estar de luto desde hace rato.',
+                '"Sé el cambio que quieres ver en el mundo." — Gandhi\n\nO al menos deja de ser parte del problema, hijueputa.',
+                '"El único modo de hacer un gran trabajo es amar lo que haces." — Jobs\n\nPor eso la mayoría trabaja muerto por dentro.',
+                '"En medio de la dificultad reside la oportunidad." — Einstein\n\nSí, claro... y en medio de la mierda también sale un champiñón.',
+                '"La mejor venganza es el éxito masivo." — Sinatra\n\nO simplemente vivir mejor mientras ellos se pudren en su miseria.',
+                '"No hay camino al éxito, el éxito es el camino." — Schweitzer\n\nQué bonito suena... hasta que te das cuenta que el camino es puro culo.',
+                '"Si puedes soñarlo, puedes hacerlo." — Disney\n\nA menos que sueñes con ser rico y guapo, ahí ya es más complicado.',
+                '"El futuro pertenece a quienes creen en la belleza de sus sueños." — Roosevelt\n\nY el presente pertenece a los que se levantan aunque no tengan ganas.',
+                '"Caer siete veces, levantarse ocho." — Proverbio japonés\n\nO quedarte tirado en el piso y aceptar tu destino, también es válido.',
+                '"La felicidad no es algo ya hecho. Viene de tus propias acciones." — Dalai Lama\n\nPor eso muchos son infelices... sus acciones son una mierda.',
+                '"Haz hoy lo que otros no harán y mañana tendrás lo que otros no tienen." \n\nO sigue durmiendo hasta las 2pm, total, mañana es otro día.',
+                '"El dolor es temporal, el orgullo es para siempre." \n\nHasta que te llega la realidad y te baja el ego de un putazo.'
               ]
-              await sendGif(sock, from, 'frase', `💬 *FRASE DEL DÍA:*\n\n${pickFresh(frases, `frase:${from}`, recentBotReplies, 7)}`)
+              await sendGif(sock, from, 'frase', 
+                `💬 *FRASE DEL DÍA (CON REALIDAD INCLUIDA):*\n\n${pickFresh(frases, `frase:${from}`, recentBotReplies, 7)}`)
               return
             }
-
             if (comando === 'insulto') {
               const target2 = target
               const tNum = target2 ? displayNumber(target2) : senderNumber
-              const insultos = [
-                `@${tNum} tiene la energía de un lunes sin café ☕😭`,
-                `@${tNum} es la razón por la que los bots necesitan paciencia infinita 😏`,
-                `El sistema detecta en @${tNum}: potencial sin explotar desde hace años 🔥`,
-                `@${tNum} tiene cara de "yo también podría pero no quiero" 😌`,
-                `El bot analizó a @${tNum} y encontró: fascinantemente mediocre 🫣`,
-                `@${tNum} es la definición de "presente pero ausente" 👀`,
-                `El sistema clasifica a @${tNum} como: problema sin solución conocida 😏`,
-                `@${tNum} tiene el carisma de un formulario de impuestos 😭`,
-                `El bot detecta en @${tNum}: demasiado para ser ignorado, poco para ser tomado en serio 🔥`,
-                `@${tNum} debería venir con manual de instrucciones 😌`,
-              ]
+             const insultos = [
+    `@${tNum} tiene la verga más pequeña y triste que un cigarrillo mojado 😭`,
+    `@${tNum} es tan feo que su mamá lloró cuando lo parió y pidió que lo volvieran a meter`,
+    `@${tNum} nació con olor a mierda y 30 años después sigue oliendo igual, rata asquerosa`,
+    `@${tNum} le gusta que le metan verga por el culo sin vaselina mientras llora de placer 🔥`,
+    `@${tNum} es tan inútil que hasta las putas de $3 dólares lo rechazan`,
+    `@${tNum} tiene cara de que su papá se vino en la cara de su mamá y así lo hicieron`,
+    `@${tNum} es tan virgen que su mano ya le pidió divorcio por abuso`,
+    `@${tNum} huele a culo sudado + semen rancio + derrota existencial`,
+    `@${tNum} tiene el cerebro tan vacío como su vida sexual`,
+    `@${tNum} es la razón por la que algunas mujeres prefieren chuparle la verga a un caballo`,
+    `@${tNum} es tan patético que cuando se pajea hasta las arañas se dan asco`,
+    `@${tNum} tiene más pelos en el culo que neuronas funcionando`,
+    `@${tNum} es tan mediocre que su existencia es un insulto a la evolución`,
+    `@${tNum} tiene una verga tan micro que parece un grano con complejos`,
+    `@${tNum} es el tipo de hijo de puta que hace que los abortos se vean como una bendición`,
+    `@${tNum} cuando se corre parece que un caracol está sufriendo una muerte lenta`,
+    `@${tNum} es tan feo que las putas le cobran triple solo por no tener que mirarlo`,
+    `@${tNum} tiene la personalidad de una diarrea explosiva`,
+    `@${tNum} es tan inútil en la cama que su ex ahora es lesbiana por trauma`,
+    `@${tNum} debería venir con etiqueta: "Advertencia: contacto causa depresión y náuseas"`,
+    
+    `@${tNum} es tan perdedor que hasta su sombra lo abandona a veces`,
+    `@${tNum} le mama la verga a su depresión todas las noches`,
+    `@${tNum} tiene cara de que le gusta comer culo y pedir que le escupan`,
+    `@${tNum} es el motivo por el que Dios a veces se arrepiente de crear gente`,
+    `@${tNum} es tan asqueroso que ni las moscas se le acercan`,
+    `@${tNum} tiene el carisma de un condón usado tirado en la calle`,
+    `@${tNum} es tan hijo de puta que su mamá se arrepiente cada vez que lo ve`,
+    `@${tNum} cuando nace la gente normal, a él lo cagaron`,
+    `@${tNum} es tan feo que su foto espanta hasta a los fantasmas`,
+    `@${tNum} tiene la verga tan torcida como su destino de mierda`,
+    
+    `@${tNum} es tan patético que hasta los mendigos le tienen lástima`,
+    `@${tNum} le gusta que lo humillen porque es lo más cerca que está de sentir algo`,
+    `@${tNum} es la definición viviente de "error de fábrica"`,
+    `@${tNum} tiene más probabilidades de morir virgen que de triunfar en la vida`,
+    `@${tNum} es tan inútil que ni sirves para abono orgánico`,
+    `@${tNum} su vida es tan vacía que ni el vacío se quiere acercar`,
+    `@${tNum} es tan cerdo que hasta los cerdos se ofenden`,
+    `@${tNum} tiene cara de "me gusta que me orinen en la boca"`,
+    `@${tNum} es la razón por la que algunas familias se arrepienten de tener hijos`,
+    `@${tNum} es tan asqueroso que cuando habla dan ganas de lavarse los oídos con lejía`
+]
               await sendGif(sock, from, 'insulto',
                 `😈 *INSULTO SUAVE:*\n\n${pickFresh(insultos, `insulto:${from}`, recentBotReplies, 5)}`,
                 target2 ? [target2] : [sender])
@@ -3298,35 +4084,60 @@ await sendGif(sock, from, 'hug', msg2, [sender, target].filter(Boolean))
               const target2 = target
               const tNum = target2 ? displayNumber(target2) : senderNumber
               const elogios = [
-                `@${tNum} tiene una energía que el sistema no puede ignorar 🌟`,
-                `El bot detecta en @${tNum}: nivel de carisma peligrosamente alto 🔥`,
-                `@${tNum} es exactamente el tipo de persona que sube la vibra del grupo 😏`,
-                `El sistema clasifica a @${tNum} como: activo indispensable del chat 😌`,
-                `@${tNum} tiene algo especial que el bot no puede definir pero sí registrar 🫦`,
-                `El tribunal del bot declara: @${tNum} es uno/a de los mejores del grupo 🌟`,
-                `@${tNum} tiene la combinación perfecta de caos y encanto 🔥`,
-                `El sistema confirma: el chat es mejor con @${tNum} en él 😏`,
-                `@${tNum} es de esas personas que hacen que valga la pena estar en el grupo 😌`,
-                `El bot registra: @${tNum} tiene vibra de protagonista 🌟`,
+                `@${tNum} está tan bueno/a que el bot casi se calienta analizándolo 🔥`,
+                `@${tNum} tiene una cara que da ganas de morder y un cuerpo para pecar toda la noche 😏`,
+                `El sistema detecta en @${tNum}: nivel de atractivo peligrosamente alto 🫦`,
+                `@${tNum} es el tipo de persona que hace que uno quiera cometer pecados capitales 🌶️`,
+                `@${tNum} tiene esa vibra de "te como ahora y después te vuelvo a comer" 😌`,
+                `El bot confirma: @${tNum} está demasiado rico/a para este grupo simple 🔥`,
+                `@${tNum} es como el café de la mañana… rico, caliente y hace que uno quiera más 😏`,
+                `Si la belleza fuera delito, @${tNum} estaría preso/a de por vida 🖤`,
+                `@${tNum} tiene una sonrisa que moja y una actitud que calienta el chat 🔥`,
+                `@${tNum} es el motivo por el que la gente se queda soltera… esperando a alguien como él/ella`,
+                `@${tNum} está tan sabroso/a que dan ganas de lamer la pantalla 🫦`,
+                `El sistema registra: @${tNum} tiene culo/cuerpo de pecado y cara de travieso 😈`,
+                `@${tNum} es esa mezcla perfecta entre ángel y demonio en la cama 🌟`,
+                `@${tNum} tiene un flow que hace que las bragas se caigan solas 🔥`,
+                `Si @${tNum} fuera un pecado, sería el favorito de todo el mundo 😏`,
+                `@${tNum} es tan sexy que el bot está celoso de quien lo/la tenga 😌`,
+                `@${tNum} tiene esa energía de "te miro y ya estoy imaginando cosas malas" 🫦`,
+                `El chat mejora 1000% solo con la presencia de @${tNum}… y mi verga también 🔥`,
+                `@${tNum} es el tipo de persona que uno quiere comer despacito y luego fuerte`,
+                `@${tNum} tiene un glow que ni filtro necesita, puro atractivo natural 🌟`,
+
+                // Más intensos y sabrosos
+                `@${tNum} está tan caliente que podría derretir hielo con la mirada 😈`,
+                `@${tNum} es de esas personas que deberían venir con advertencia de "puede causar erecciones"`,
+                `@${tNum} tiene un cuerpo hecho para pecar y una boca hecha para gemir 🔥`,
+                `@${tNum} es tan delicioso/a que dan ganas de arrodillarse y agradecer a Dios`,
+                `@${tNum} tiene esa cara de "soy inocente pero en la cama soy una puta" 😏`,
+                `El bot detecta en @${tNum}: potencial para volver loco/a a cualquiera 🫦`,
+                `@${tNum} es el sueño húmedo de medio grupo y ni se da cuenta 🔥`,
+                `@${tNum} tiene un atractivo tan brutal que hasta los bots nos ponemos tontos`,
               ]
               await sendGif(sock, from, 'elogio',
-                `✨ *ELOGIO:*\n\n${pickFresh(elogios, `elogio:${from}`, recentBotReplies, 5)}`,
+                `✨ *ELOGIO SABROSO:*\n\n${pickFresh(elogios, `elogio:${from}`, recentBotReplies, 5)}`,
                 target2 ? [target2] : [sender])
               return
             }
 
             if (comando === 'clima') {
               const climas = [
-                `☀️ *Clima del chat hoy:* Soleado con probabilidad de drama al mediodía 😏`,
-                `⛈️ *Clima del chat hoy:* Tormenta de memes con granizo de indirectas 🔥`,
-                `🌤️ *Clima del chat hoy:* Parcialmente nublado con momentos de coqueteo intenso 🫦`,
-                `❄️ *Clima del chat hoy:* Frío para algunos, caliente para otros. Depende de con quién hables 😌`,
-                `🌪️ *Clima del chat hoy:* Tornado de caos con vientos de drama del norte 🫣`,
-                `🌈 *Clima del chat hoy:* Después del drama viene la calma. O más drama 😭`,
-                `🌙 *Clima del chat hoy:* Noche de confesiones peligrosas y tensión acumulada 🫦`,
-                `⚡ *Clima del chat hoy:* Alta tensión eléctrica entre ciertos miembros del grupo 😏`,
+                `☀️ *Clima del chat hoy:* Soleado con 80% de probabilidad de que alguien se pelee por pendejadas al mediodía 😏`,
+                `⛈️ *Clima del chat hoy:* Tormenta de memes con granizo de indirectas y riesgo de llanto ajeno 🔥`,
+                `🌤️ *Clima del chat hoy:* Parcialmente nublado con rachas fuertes de coqueteo desesperado 🫦`,
+                `❄️ *Clima del chat hoy:* Ambiente frío para los que deben plata, caliente para los que están cachondos 😌`,
+                `🌪️ *Clima del chat hoy:* Tornado de caos con vientos de drama y olor a traición en el aire 🫣`,
+                `🌈 *Clima del chat hoy:* Arcoíris después de la tormenta... o más tormenta, depende de quién se ponga pendejo 😭`,
+                `🌙 *Clima del chat hoy:* Noche oscura con alta probabilidad de confesiones que nadie pidió y arrepentimiento mañanero 🫦`,
+                `⚡ *Clima del chat hoy:* Alta tensión eléctrica entre dos o tres... mañana alguno va a estar bloqueado 😏`,
+                `🌩️ *Clima del chat hoy:* Nublado con riesgo de que alguien saque el pasado a relucir y cague el buen ambiente`,
+                `🥵 *Clima del chat hoy:* Calor infernal, especialmente entre los que están calientes y sin nadie que les apague el fuego 🔥`,
+                `☠️ *Clima del chat hoy:* Ambiente tóxico con probabilidad de muerte cerebral colectiva por tanto pendejo hablando`,
+                `💀 *Clima del chat hoy:* Frío sepulcral después de que alguien dijo algo que no debía`
               ]
-              await sendGif(sock, from, 'clima', `${pick(climas)}\n\n_Pronóstico del bot. No nos hacemos responsables_ 😌`)
+              await sendGif(sock, from, 'clima', 
+                `${pick(climas)}\n\n_Pronóstico del bot. Si se cumple el drama no nos hacemos responsables, hijueputas 😌_`)
               return
             }
 
