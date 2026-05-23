@@ -577,7 +577,7 @@ function commandParts(text = '') {
 }
 function chatCommand(text = '') {
   const clean = String(text).trim().replace(/^[\u200B-\u200D\uFEFF]+/, '')
-  if (!clean.startsWith('/')) return null
+  if (!clean.startsWith('!')) return null
   const content = clean.slice(1).trim()
   if (!content) return null
   return content
