@@ -65,7 +65,7 @@ const CONFIG = {
   fastMode: false,
   processOldMessages: true,
   processAppendCommands: true,
-  allowedGroupJids: ['120363428932271880@g.us', '120363408911410896@g.us','120363426224779563@g.us','120363426386164722@g.us'],
+  allowedGroupJids: ['120363428932271880@g.us', '120363408911410896@g.us','120363426224779563@g.us','120363426386164722@g.us','120363426039529201@g.us'],
   priorityGroupNames: ['Prueba', 'Hh','Herederos de espeit 🤑','⚜️ 『 𝐕𝐀𝐍𝐓𝐀 𝐄𝐋𝐈𝐓𝐄 』⚜️','Anexó'],
   onlyPriorityGroups: true,
   debugMessageEvents: false,
