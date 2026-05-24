@@ -1,3 +1,4 @@
+require('dotenv').config()
 // ============================================================
 //  BOTSITO v2 — index.js
 //  Mejoras: anti-repetición de GIFs, karma/aura persistente,
@@ -32,6 +33,8 @@ const fsSync = require('fs')
 const fs = require('fs/promises')
 const os = require('os')
 const path = require('path')
+const Groq = require('groq-sdk')
+const groq = new Groq({ apiKey: process.env.GROQ_API_KEY })
 
 // ── silenciar ruido de Baileys ──────────────────────────────
 const originalConsole = {
@@ -470,7 +473,41 @@ const NARRATOR_TEMPLATES = {
     `📖 *[NARRADOR]* @{sender} habló: "{text}". El bot ya está considerando suicidarse digitalmente por tener que leer esto.`,
     `📖 *[NARRADOR ANIME]* @{sender} contaminó el chat con: "{text}". El nivel de segunda mano cringe alcanzó niveles peligrosos.`,
     `📖 *[NARRADOR]* @{sender} dijo: "{text}". Otra marca en el historial de "por qué coño sigues vivo".`,
+    `📖 *[NARRADOR ANIME]* El aborto malparido @{sender} apareció soltando: "{text}". Hasta las putas de la esquina se niegan a chupársela a esta basura.`,
+    `📖 *[NARRADOR]* @{sender} vomitó su mierda: "{text}". Este maricón es tan asqueroso que solo los perros le lamen el culo por lástima.`,
+    `📖 *[NARRADOR ANIME]* El virgen de mierda @{sender} dijo: "{text}". Su mamá se arrepiente todos los días de no haberse metido un hierro cuando lo llevaba.`,
+    `📖 *[NARRADOR]* Con cara de cornudo que mama verga de caballo, @{sender} soltó: "{text}". Nadie lo quiere ni pa' cogérselo a la fuerza.`,
+    `📖 *[NARRADOR ANIME]* @{sender} abrió su asquerosa boca y largó: "{text}". Este hijo de puta es tan inútil que ni las putas callejeras le dan bola.`,
+    `📖 *[NARRADOR]* El desecho humano @{sender} contaminó el chat con: "{text}". Merece que lo amarren y dejen que los perros lo usen de puta.`,
+    `📖 *[NARRADOR ANIME]* Nuevo capítulo del perdedor que se deja coger por animales: @{sender} dijo "{text}". Su vida no vale ni la leche que se traga.`,
+    `📖 *[NARRADOR]* @{sender} escupió: "{text}". Este cabrón es tan patético que uno quiere verle llorar mientras le meten una botella rota.`,
+    `📖 *[NARRADOR ANIME]* El cornudo zoofílico @{sender} escribió: "{text}". Su mamá es puta y él es el resultado de una mamada mal hecha.`,
+    `📖 *[NARRADOR]* @{sender} dijo: "{text}". Si tuviera un poco de vergüenza ya se habría dejado violar por un burro pa' acabar de una vez.`,
+    `📖 *[NARRADOR ANIME]* @{sender} vomitó su basura: "{text}". Este maricón es tan feo y inútil que hasta las gallinas salen corriendo cuando lo ven.`,
+    `📖 *[NARRADOR]* Con la verga chiquita y olor a mierda, @{sender} soltó: "{text}". Merece que lo filmen cogiendo con un cerdo y lo suban pa' que todo el mundo se ría.`,
+    `📖 *[NARRADOR ANIME]* El fracaso con patas @{sender} dijo: "{text}". Su existencia es tan triste que uno quiere mearle en la cara mientras duerme.`,
+    `📖 *[NARRADOR]* @{sender} contaminó todo con: "{text}". Este hijo de la gran puta debería estar en un zoológico siendo la puta de los monos.`,
+    `📖 *[NARRADOR ANIME]* Capítulo de "humíllame que me gusta": @{sender} soltó "{text}". Nadie lo va a extrañar cuando lo encuentren muerto con la verga dentro de un animal.`,
+    `📖 *[NARRADOR]* @{sender} habló: "{text}". Basura tan grande que hasta su propia mamá le desea la muerte todos los días.`,
+    `📖 *[NARRADOR ANIME]* El hijo de mil putas @{sender} llegó babeando: "{text}". Hasta los mendigos le tienen asco y no lo dejan dormir en la calle.`,
+    `📖 *[NARRADOR]* @{sender} soltó su porquería: "{text}". Este enfermo merece que lo aten a un poste y dejen que los perros callejeros lo violen toda la noche.`,
+    `📖 *[NARRADOR ANIME]* El come mierda de mamá @{sender} dijo: "{text}". Su puta madre se arrepiente de haber parido a este gusano asqueroso.`,
+    `📖 *[NARRADOR]* Con cara de violador de gallinas, @{sender} escupió: "{text}". Nadie lo coge ni aunque le paguen, solo los animales lo aguantan.`,
+    `📖 *[NARRADOR ANIME]* @{sender} abrió su boca de alcantarilla y largó: "{text}". Este maricón huele a semen seco y mierda de cerdo.`,
+    `📖 *[NARRADOR]* El puto fracasado @{sender} contaminó el chat con: "{text}". Merece que lo filmen mientras un caballo le destroza el culo.`,
+    `📖 *[NARRADOR ANIME]* Nuevo capítulo del que mama verga de burro: @{sender} dijo "{text}". Su vida solo sirve para que la gente se limpie los zapatos en él.`,
+    `📖 *[NARRADOR]* @{sender} vomitó: "{text}". Este cabrón es tan repulsivo que uno quiere cortarle la lengua y dársela de comer a las ratas.`,
+    `📖 *[NARRADOR ANIME]* El degenerado con verga podrida @{sender} escribió: "{text}". Su mamá es una puta barata y él es el premio de consolación.`,
+    `📖 *[NARRADOR]* @{sender} dijo: "{text}". Este hijo de perra merece que lo dejen en un bosque para que los jabalíes lo usen de puta.`,
+    `📖 *[NARRADOR ANIME]* @{sender} soltó su veneno: "{text}". Tan inútil que ni las putas más baratas le abren las piernas, solo los cerdos lo aceptan.`,
+    `📖 *[NARRADOR]* Con olor a culo sin limpiar, @{sender} lanzó: "{text}". Merece que le metan un tubo por el culo y le echen agua hirviendo.`,
+    `📖 *[NARRADOR ANIME]* El trapo sucio @{sender} dijo: "{text}". Su existencia es tan baja que uno quiere verlo ahogándose en un charco de semen viejo.`,
+    `📖 *[NARRADOR]* @{sender} contaminó todo con: "{text}". Este maricón debería vivir dentro de un gallinero chupando huevos y siendo montado.`,
+    `📖 *[NARRADOR ANIME]* Capítulo del que se deja coger por todo: @{sender} soltó "{text}". Nadie llorará cuando lo encuentren reventado por un animal.`,
+    `📖 *[NARRADOR]* @{sender} habló como el asco que es: "{text}". Su puta madre debió haberlo tirado por el inodoro apenas nació.`,
+    `📖 *[NARRADOR ANIME]* El pedazo de carne podrida @{sender} dijo: "{text}". Merece que le saquen los ojos mientras lo violan unos vagabundos sin piedad.`,
   ],
+
   command: [
     `📖 *[NARRADOR ANIME]* @{sender} invocó .{cmd} en un acto de pura desesperación y mediocridad. Patético.`,
     `📖 *[NARRADOR]* Con la gracia de un imbécil, @{sender} activó .{cmd}. El sistema ya está harto de esta gente.`,
@@ -1072,11 +1109,11 @@ async function createCustomTextSticker(text) {
     `<text x="256" y="${startY + i * lineHeight}" text-anchor="middle" class="t" font-size="${fontSize}">${escapeXml(l)}</text>`
   ).join('')
 
-  const svg = `<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
-    <rect width="512" height="512" fill="white"/>
+const svg = `<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+    <rect width="512" height="512" rx="40" fill="#1a1a2e"/>
     ${linesSvg}
     <style>
-      .t { fill:#111111; font-family:Arial,sans-serif; font-weight:700; }
+      .t { fill:#ffffff; font-family:serif; font-weight:700; }
     </style>
   </svg>`
   const png = await sharp(Buffer.from(svg)).png().toBuffer()
@@ -1343,7 +1380,7 @@ async function requireAdmin(sock, from, sender, isOwner, meta) {
 }
 async function requireBotAdmin(sock, from, isBotAdmin) {
   if (isBotAdmin) return true
-  await sendText(sock, from, 'Necesito ser admin del grupo para eso. Si ya lo soy, usa .debugadmin para revisar.', [], 'bot_admin')
+  await sendText(sock, from, 'Necesito ser admin del grupo para eso. Si ya lo soy, usa /debugadmin para revisar.', [], 'bot_admin')
   return false
 }
 async function updateParticipant(sock, from, jid, action) {
@@ -1427,18 +1464,23 @@ async function startBot() {
         const number = displayNumber(pid)
         const nick = userNickname(pid, number)
         
-        const bienvenidas = [
-          `Bienvenido/a @${number} al grupo. El sistema ya está analizando qué tan grande será tu error al entrar aquí 😏`,
-          `@${number} se unió. Que empiece el espectáculo... y que el karma sea compasivo (spoiler: no lo será) 🔥`,
-          `Llegó @${number}. El bot ya te tiene en la mira. Intenta no ser tan predecible como los demás 👀`,
-          `Bienvenido/a @${number}. Este grupo es como un hotel: fácil entrar, difícil salir sin traumas 😌`,
-          `@${number} ha entrado al chat. El promedio de inteligencia del grupo acaba de bajar un poco... bienvenido 🫣`,
-          `Oh, mira quién decidió unirse... @${number}. El sistema te da la bienvenida con una pizca de lástima y mucho interés 😈`,
-          `@${number} se unió al grupo. Recuerda: aquí no juzgamos... solo registramos tus errores para el futuro 🔥`,
-          `Bienvenido/a @${number}. Espero que traigas algo más interesante que tus ex... o al menos mejor conversación 😏`,
-          `@${number} presente. El bot ya está tomando notas sobre ti. Buena suerte sobreviviendo a esto 🖤`,
-          `Llegaste @${number}. Este grupo es como un vicio: entretenido, adictivo y probablemente te va a joder la vida... bienvenido/a 😌`
-        ]
+       const bienvenidas = [
+    `Bienvenido/a @${number}. El grupo ya siente que su promedio de inteligencia acaba de bajar considerablemente 😏`,
+    `@${number} se unió. Que comience tu inevitable descenso al arrepentimiento 🔥`,
+    `Llegó @${number}. El bot ya está calculando cuánto tiempo tardarás en avergonzarte de haber entrado aquí 👀`,
+    `Bienvenido/a @${number}. Este grupo es como una mala decisión: fácil entrar, casi imposible salir sin daños emocionales 😌`,
+    `@${number} ha entrado. El chat agradece el nuevo contenido... aunque sea de baja calidad 🫣`,
+    `Oh, mira quién decidió unirse... @${number}. El sistema te da la bienvenida con la misma emoción que siente un dentista ante una caries avanzada 😈`,
+    `@${number} se unió al grupo. Recuerda: aquí no juzgamos... solo archivamos tus errores para futuras burlas 🖤`,
+    `Bienvenido/a @${number}. Esperamos que seas más interesante que tu historial de malas decisiones 😏`,
+    `@${number} presente. El bot ya tomó nota de tu llegada. Buena suerte intentando no ser otro caso triste en este grupo 🔥`,
+    `Llegaste @${number}. Este lugar es como tu vida: prometedor al principio, pero mayormente decepcionante después 😌`,
+    `@${number} entró. El promedio de dignidad del grupo acaba de bajar un par de puntos. Bienvenido/a`,
+    `Bienvenido/a @${number}. Prepárate para descubrir lo poco interesante que puedes llegar a ser frente a tanta gente 😏`,
+    `@${number} se unió. El sistema ya está apostando cuánto tardarás en arrepentirte de esta decisión 💀`,
+    `Llegó @${number}. Que empiece tu temporada de humillaciones suaves y traumas progresivos 🔥`,
+    `@${number} ha entrado al chat. Intenta no ser tan olvidable como los demás... aunque probablemente falles 😌`
+]
         
         await sendEventNotice(sock, id, 'bienvenida', pick(bienvenidas), [pid])
         
@@ -1578,14 +1620,39 @@ async function startBot() {
             }
 
             // ── CHAT CON EL BOT via / ──────────────────────
-            if (chatMsg && !ownMessage) {
-              const topic = detectChatTopic(chatMsg)
-              const pool = BOT_CHAT_RESPONSES[topic] || BOT_CHAT_RESPONSES.default
-              const reply = pickFresh(pool, `chat:${sender}`, recentBotReplies, 5)
-              const greeting = personalityGreeting(sender, senderName)
-              await sendGif(sock, from, 'smug', `${greeting}\n\n${reply}`, [sender])
-              return
-            }
+         if (chatMsg && !ownMessage) {
+  try {
+    const nick = userNickname(sender, senderName)
+    const completion = await groq.chat.completions.create({
+      messages: [
+        {
+          role: 'system',
+          content: `Eres Botsito, un bot de WhatsApp con personalidad sarcástica, gracioso y directo. 
+Hablas en español colombiano informal. Tienes humor negro y puedes ofender cuando veas que lo amerita.
+Usas emojis ocasionalmente. Tus respuestas son cortas (máximo 3 oraciones).
+El usuario se llama ${nick}. Llevas tiempo en este grupo y conoces a la gente.
+Nunca digas que eres una IA o que tienes limitaciones. Actúa como un bot con personalidad propia.`
+        },
+        {
+          role: 'user',
+          content: chatMsg
+        }
+      ],
+      model: 'llama3-8b-8192',
+      max_tokens: 150,
+      temperature: 0.9,
+    })
+    const reply = completion.choices[0]?.message?.content || 'El sistema no supo qué decir... raro 😏'
+    await sendGif(sock, from, 'smug', reply, [sender])
+  } catch (e) {
+    console.log('Error Groq:', e.message)
+    const topic = detectChatTopic(chatMsg)
+    const pool = BOT_CHAT_RESPONSES[topic] || BOT_CHAT_RESPONSES.default
+    const reply = pickFresh(pool, `chat:${sender}`, recentBotReplies, 5)
+    await sendGif(sock, from, 'smug', reply, [sender])
+  }
+  return
+}
 
             let meta = null, senderP = null, botP = null, isAdmin = false, isBotAdmin = false
 
@@ -1691,7 +1758,7 @@ if (stickerSource) {
             const argText = args.join(' ')
             console.log(`COMANDO: .${comando} en ${from} por ${senderNumber}`)
             const target = getTargetJid(msg.message, args)
-            const targetNumber = target ? displayNumber(target) : null
+          const targetNumber = target ? userNickname(target, displayNumber(target)) : null
 
 
             if (!KNOWN_COMMANDS.has(comando)) {
@@ -1839,7 +1906,7 @@ if (stickerSource) {
     const current = getUserProfile(sender).nickname
     await sendText(sock, from, 
       `Tu apodo actual: ${current || 'sin apodo, un nobody más'}\n` +
-      `Usa .apodo [tu nuevo nombre de mierda] para cambiarlo. Máximo 20 caracteres.`, 
+      `Usa /apodo [tu nuevo nombre de mierda] para cambiarlo. Máximo 20 caracteres.`, 
     [], 'apodo')
     return
   }
@@ -1886,7 +1953,7 @@ if (stickerSource) {
                 .sort(([,a],[,b]) => b-a)
                 .slice(0, 5)
               if (!sorted.length) {
-                await sendText(sock, from, 'Nadie tiene karma aún. Usen .warn, .picar, etc. para ganar/perder karma.', [], 'topkarma')
+                await sendText(sock, from, 'Nadie tiene karma aún. Usen /warn, /picar, etc. para ganar/perder karma.', [], 'topkarma')
                 return
               }
               const lines = sorted.map(([jid, k], i) => `${i+1}. @${displayNumber(jid)}: ${k} pts`)
@@ -1900,7 +1967,7 @@ if (stickerSource) {
   if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
   const val = (args[0]||'').toLowerCase()
   if (!['on','off'].includes(val)) {
-    await sendText(sock, from, `Narrador anime está: ${CONFIG.narratorEnabled.get(from) ? 'ON 🔥' : 'OFF 😌'}\nUsa .narrador on/off`, [], 'narrador')
+    await sendText(sock, from, `Narrador anime está: ${CONFIG.narratorEnabled.get(from) ? 'ON 🔥' : 'OFF 😌'}\nUsa /narrador on/off`, [], 'narrador')
     return
   }
   CONFIG.narratorEnabled.set(from, val === 'on')
@@ -1917,7 +1984,7 @@ if (stickerSource) {
   if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
   const val = (args[0]||'').toLowerCase()
   if (!['on','off'].includes(val)) {
-    await sendText(sock, from, `Juez del grupo está: ${CONFIG.judgeEnabled.get(from) ? 'ON 🔥' : 'OFF 😌'}\nUsa .juez on/off`, [], 'juez')
+    await sendText(sock, from, `Juez del grupo está: ${CONFIG.judgeEnabled.get(from) ? 'ON 🔥' : 'OFF 😌'}\nUsa /juez on/off`, [], 'juez')
     return
   }
   CONFIG.judgeEnabled.set(from, val === 'on')
@@ -1932,7 +1999,7 @@ if (stickerSource) {
             // ── TEXTO A STICKER ───────────────────────────────────────
 if (comando === 'texto') {
   if (!argText) {
-    await sendText(sock, from, 'Ejemplo: .texto hola mundo\nEscribe lo que quieras y te lo convierto en sticker 😏', [], 'texto')
+    await sendText(sock, from, 'Ejemplo: /texto hola mundo\nEscribe lo que quieras y te lo convierto en sticker 😏', [], 'texto')
     return
   }
   try {
@@ -1947,31 +2014,31 @@ if (comando === 'texto') {
 // ── COGER ─────────────────────────────────────────────────
 if (comando === 'coger') {
   if (!target) {
-    await sendText(sock, from, 'Ejemplo: .coger @usuario 😏', [], 'coger')
+    await sendText(sock, from, 'Ejemplo: /coger @usuario 😏', [], 'coger')
     return
   }
   
   const frases = [
-    `@${senderNumber} cogió a @${targetNumber} tan rico que el grupo quedó en silencio absoluto 🥵`,
-    `@${senderNumber} le metió a @${targetNumber} sin anestesia y sin permiso 🔥`,
-    `El bot registra: @${senderNumber} está cogiendo a @${targetNumber} como si mañana se acabara el mundo 😏`,
-    `@${senderNumber} agarró a @${targetNumber} y lo/la está partiendo en cuatro 🫦`,
-    `@${senderNumber} cogió a @${targetNumber} tan duro que hasta el administrador sintió envidia 😌`,
-    `Sistema alerta: @${senderNumber} y @${targetNumber} ya están en modo hotel cinco estrellas 🔥`,
-    `@${senderNumber} le dio a @${targetNumber} una cogida que merece video y todo 👀`,
-    `@${targetNumber} fue cogido/a sin piedad por @${senderNumber}. El chat está traumado 😭`,
-    `@${senderNumber} cogió a @${targetNumber} con tanta fuerza que se le olvidó que esto es un grupo 🫣`,
-    `El sistema detecta: @${senderNumber} está dejando a @${targetNumber} sin poder caminar mañana 😏`,
-    `@${senderNumber} le está cogiendo a @${targetNumber} como si le debiera plata 🔥`,
-    `@${senderNumber} y @${targetNumber}: esa cogida ya pasó a la historia del grupo 💀`,
-    `@${senderNumber} cogió a @${targetNumber} y el bot tuvo que reiniciarse del calor 🥵`,
-    `@${senderNumber} le metió tan rico a @${targetNumber} que hasta los que no tienen pareja se mojaron 👀`,
-    `Dato oscuro: @${senderNumber} está cogiendo a @${targetNumber} con odio y amor al mismo tiempo 😌`,
-    `@${senderNumber} agarró a @${targetNumber} por el cuello y empezó la función 🔥`,
-    `@${targetNumber} ya no puede negar que le gusta cómo lo/la coge @${senderNumber} 🫦`,
-    `El chat completo acaba de ver como @${senderNumber} se llevó a @${targetNumber} al abismo 😭`,
-    `@${senderNumber} está cogiendo a @${targetNumber} tan bien que deberíamos cobrar boleta 👀`,
-    `@${senderNumber} le dio una cogida épica a @${targetNumber}. Respeto del sistema 🔥`
+    `@${senderNumber} cogió a @${targetNumber} tan salvajemente que le reventó el culo y lo dejó sangrando como puta de esquina 🩸🥵`,
+    `@${senderNumber} le metió a @${targetNumber} sin vaselina, sin piedad y con odio puro como la perra barata que es 😈`,
+    `El bot registra: @${senderNumber} está destruyendo el culo de @${targetNumber} mientras llora y suplica como maricón`,
+    `@${senderNumber} agarró a @${targetNumber} por el cuello y lo/la está cogiendo como animal rabioso en celo 🐕`,
+    `@${senderNumber} le dio una cogida tan brutal a @${targetNumber} que mañana va a mear sangre y caminar como inválido 💀`,
+    `Sistema alerta máxima: @${senderNumber} está violando sin piedad a @${targetNumber} y lo está disfrutando como psicópata 🔥`,
+    `@${senderNumber} cogió a @${targetNumber} tan cabrón que hasta su puta madre sentiría asco si lo viera 🐷`,
+    `@${targetNumber} ya es oficialmente la puta rota de @${senderNumber}. Que alguien llame a su papá para que vea esta vergüenza`,
+    `@${senderNumber} le metió tan profundo y salvaje a @${targetNumber} que le va a quedar el culo como manga ancha pa' siempre`,
+    `El chat es testigo de cómo @${senderNumber} está partiendo en dos a @${targetNumber} como si fuera un trapo usado 😭`,
+    `@${senderNumber} está cogiendo a @${targetNumber} con tanta rabia que parece que quiere matarlo mientras lo folla`,
+    `Dato asqueroso nivel dios: @${senderNumber} le está dando a @${targetNumber} una cogida que ni las gallinas del barrio aguantarían`,
+    `@${senderNumber} agarró a @${targetNumber} por el pelo y lo/la trató como puta de zoológico, puro salvajismo 🐺`,
+    `@${senderNumber} cogió a @${targetNumber} tan rico y brutal que ahora es su esclavo sexual personal y lo sabe 🫦`,
+    `El bot detecta: @${senderNumber} está rompiendo a @${targetNumber} por dentro mientras le dice "llora más, maricón"`,
+    `@${senderNumber} le dio una cogida tan degenerada a @${targetNumber} que debería grabarse y venderse como porno gore`,
+    `@${targetNumber} ya no es persona, es el agujero personal de @${senderNumber}. Su familia lo repudia desde hoy`,
+    `@${senderNumber} está cogiendo a @${targetNumber} con tanta fuerza que parece que quiere preñarlo/preñarla a la fuerza`,
+    `@${senderNumber} le metió tan salvaje a @${targetNumber} que su papá se arrepiente todos los días de no haberlo abortado`,
+    `Cogida nivel demonio: @${senderNumber} destruyó a @${targetNumber} tan duro que debería estar en la cárcel por violencia sexual`,
   ]
 
   const msg2 = pickFresh(frases, `coger:${sender}`, recentBotReplies, 5)
@@ -2051,286 +2118,455 @@ if (comando === 'coger') {
 
             // ── COMANDOS ANIME ─────────────────────────────
             const animeCommands = {
-    besar: [
-        `@${senderNumber} le metió un beso con lengua a @${targetNumber} como si estuviera cobrando una deuda 🔥`,
-        `@${senderNumber} besó a @${targetNumber} tan rico que el chat quedó en modo incómodo-silencioso 😏`,
-        `El bot registra: @${senderNumber} le robó el alma a @${targetNumber} con un beso. Ya no hay vuelta atrás 🫦`,
-        `@${senderNumber} besó a @${targetNumber} con tanta intensidad que hasta el administrador sintió calor 🥵`,
-        `Dato del sistema: @${senderNumber} y @${targetNumber} acaban de pasar de "amigos" a "ya se comieron la boca" 👀`,
-        `@${senderNumber} le dio a @${targetNumber} un beso que merece reporte por contenido explícito 🔥`,
-        `@${senderNumber} besó a @${targetNumber} y ahora el grupo entero está pensando en cosas impuras 😭`,
-        `El sistema detecta: @${senderNumber} besó tan bien a @${targetNumber} que se le olvidó que esto es un grupo familiar 🫣`,
+      besar: [
+        `@${senderNumber} le metió la lengua hasta la garganta a @${targetNumber} como si fuera una puta barata de motel 🔥`,
+        `@${senderNumber} besó a @${targetNumber} tan asquerosamente que hasta las putas del barrio sintieron envidia 😈`,
+        `El bot registra: @${senderNumber} le comió la boca a @${targetNumber} como un perro en celo. Ya huele a semen 🐕`,
+        `@${senderNumber} le dio un beso con baba y todo a @${targetNumber}. Su mamá lo está viendo y se quiere morir de vergüenza`,
+        `Dato asqueroso: @${senderNumber} besó a @${targetNumber} tan sucio que ahora tiene gusto a culo sin limpiar 🥵`,
+        `@${senderNumber} besó a @${targetNumber} con tanta fuerza que parece que le estaba cobrando una mamada pendiente 😏`,
+        `El sistema detecta: @${senderNumber} le metió la lengua a @${targetNumber} como si estuviera practicando para chupar verga de burro`,
+        `@${senderNumber} besó tan degeneradamente a @${targetNumber} que el chat entero quiere vomitar y reportarlos`,
+        `@${senderNumber} le robó la saliva a @${targetNumber} como un violador en el parque. Ahora son oficialmente putos públicos`,
+        `Besazo de cloaca: @${senderNumber} besó a @${targetNumber} tan feo que hasta su papá se arrepiente de haberlo parido`,
+        `@${senderNumber} le comió la boca a @${targetNumber} con tanto deseo que parece que quiere cogérselo delante de todo el grupo 🐷`,
+        `El bot confirma: @${senderNumber} besó a @${targetNumber} como si fuera su puta personal. Que alguien los linche ya`,
+        `@${senderNumber} le dio un beso baboso y asqueroso a @${targetNumber}. Su familia ya los está repudiando por maricones`,
+        `Besó tan sucio y degenerado que @${senderNumber} le dejó marcas de dientes a @${targetNumber}. Puro asco con patas`,
+        `@${senderNumber} besó a @${targetNumber} como si estuviera practicando zoofilia con humanos. El nivel de depravación es máximo`,
     ],
 
     abrazar: [
-        `@${senderNumber} abrazó a @${targetNumber} con tanta fuerza que ya parece que quiere preñarla/preñarlo 😏`,
-        `@${senderNumber} le dio a @${targetNumber} un abrazo de esos que terminan en hotel 🔥`,
-        `El bot registra: ese abrazo de @${senderNumber} a @${targetNumber} duró demasiado para ser inocente 🫦`,
-        `@${senderNumber} abrazó a @${targetNumber} y el chat sintió segunda intención desde el puto minuto uno 😌`,
-        `Sistema alerta: @${senderNumber} está oliendo el cuello de @${targetNumber} mientras lo abraza. Peligro 🔥`,
-        `@${senderNumber} y @${targetNumber}: ese abrazo claramente fue solo la excusa para tocarse 👀`,
+        `@${senderNumber} abrazó a @${targetNumber} tan fuerte que parecía que quería violarlo/violarla ahí mismo 😈`,
+        `@${senderNumber} le dio a @${targetNumber} un abrazo de esos que terminan con la verga adentro 🔥`,
+        `El bot registra: @${senderNumber} abrazó a @${targetNumber} oliéndole el cuello como perro en celo 🐕`,
+        `@${senderNumber} abrazó a @${targetNumber} con tanta intención que hasta su puta madre se avergonzó desde la casa`,
+        `Sistema alerta: @${senderNumber} está abrazando a @${targetNumber} pensando en cómo le va a romper el culo después`,
+        `@${senderNumber} abrazó a @${targetNumber} demasiado pegado, ya se le sintió la verga chiquita 🥵`,
+        `Ese abrazo de @${senderNumber} a @${targetNumber} no fue inocente, fue el precalentamiento pa' cogérselo/cogérsela`,
+        `@${senderNumber} abrazó a @${targetNumber} como se abraza a una puta barata antes de follársela sin condón`,
+        `El chat detecta: @${senderNumber} abrazó a @${targetNumber} con ganas de preñarlo/preñarla y luego abandonarlo`,
     ],
 
     golpear: [
-        `@${senderNumber} le partió la madre emocionalmente a @${targetNumber}. Brutalidad nivel experto 💀`,
-        `@${senderNumber} destruyó a @${targetNumber} tan duro que hasta el bot sintió lástima... por 3 segundos 😏`,
-        `El sistema registra: @${senderNumber} le dio una golpiza verbal a @${targetNumber} que merece highlights 🔥`,
-        `@${senderNumber} dejó a @${targetNumber} en terapia por los próximos 6 meses. Sin anestesia 😭`,
-        `@${targetNumber} fue masacrado/a verbalmente por @${senderNumber}. El chat está grabando todo 👀`,
-        `@${senderNumber} le metió un golpe tan bajo a @${targetNumber} que hasta su mamá lo sintió 🫣`,
+        `@${senderNumber} le partió la madre a @${targetNumber} tan brutal que hasta su papá se alegra de que por fin lo humillen 💀`,
+        `@${senderNumber} destruyó a @${targetNumber} tan cabrón que debería estar en la cárcel por violencia verbal`,
+        `El sistema registra: @${senderNumber} le dio una golpiza tan baja a @${targetNumber} que merece suicidarse`,
+        `@${senderNumber} masacró a @${targetNumber} tan duro que su familia ya está planeando el entierro del maricón`,
+        `@${senderNumber} le metió un golpe tan salvaje a @${targetNumber} que ahora solo sirve pa' que los vagabundos lo violen`,
+        `Golpe sin piedad: @${senderNumber} dejó a @${targetNumber} hecho mierda. Recomendación: que se cuelgue esta noche`,
+        `@${senderNumber} humilló tan feo a @${targetNumber} que hasta las putas del barrio se están riendo de él`,
+        `El bot confirma: @${senderNumber} le dio una paliza emocional a @${targetNumber}. Su mamá se arrepiente de haberlo parido`,
+        `@${senderNumber} golpeó tan bajo a @${targetNumber} que este cornudo ya no tiene razón pa' seguir respirando 🪦`,
+        `@${senderNumber} destrozó a @${targetNumber} con tanta maldad que el chat entero quiere verlo muerto en una zanja`,
     ],
 
-    patear: [
-        `@${senderNumber} pateó a @${targetNumber} tan fuerte que lo mandó al lobby de la vida real 💀`,
-        `@${senderNumber} le dio una patada en los huevos emocionales a @${targetNumber} 🔥`,
-        `Movimiento ejecutado: @${senderNumber} pateó a @${targetNumber} con odio y estilo 😏`,
-        `@${senderNumber} mandó a @${targetNumber} a tomar por culo con una patada épica. El bot aplaude 👏`,
-        `El sistema confirma: @${targetNumber} fue eliminado del mapa con estilo por @${senderNumber} 🫣`,
+       patear: [
+        `@${senderNumber} le metió una patada en los huevos a @${targetNumber} tan fuerte que le reventó la verga chiquita 💀`,
+        `@${senderNumber} pateó a @${targetNumber} como se merece ese maricón, directo a la cara. Que se suicide ya`,
+        `Con odio puro, @${senderNumber} le dio una patada en la boca a @${targetNumber}. Su puta madre está llorando de vergüenza`,
+        `@${senderNumber} pateó tan brutalmente a @${targetNumber} que ahora solo sirve pa' que los perros lo violen en el suelo`,
+        `El bot registra: @${senderNumber} le rompió la cara a patadas a @${targetNumber}. Recomendación: que se cuelgue esta noche`,
+        `@${senderNumber} mandó a @${targetNumber} al hospital con una patada en el culo. Este cornudo ya no tiene dignidad`,
+        `Patada asesina de @${senderNumber} a @${targetNumber}. Su familia se alegra de que por fin alguien lo trate como la mierda que es`,
+        `@${senderNumber} le dio una patada tan salvaje a @${targetNumber} que le sacó los dientes. Pura basura humana`,
+        `Movimiento de hijo de puta: @${senderNumber} pateó a @${targetNumber} hasta que quedó tirado como el perro que es 🐕`,
     ],
 
     acariciar: [
-        `@${senderNumber} acarició a @${targetNumber} como si estuviera a punto de cogérselo/cogérsela 😏`,
-        `El bot detecta: @${senderNumber} está acariciando a @${targetNumber} con intenciones muy poco católicas 🥵`,
-        `@${senderNumber} le acarició el pelo a @${targetNumber} pero todos sabemos que quería acariciarle otra cosa 🔥`,
-        `Caricias registradas de @${senderNumber} a @${targetNumber}: nivel "ya van a follar" alcanzado 🫦`,
-        `@${senderNumber} acarició a @${targetNumber} tan suave que el chat empezó a hacer apuestas sobre lo que sigue 👀`,
+        `@${senderNumber} acarició a @${targetNumber} pero todos sabemos que quería meterle los dedos por el culo 😈`,
+        `El bot detecta: @${senderNumber} está acariciando a @${targetNumber} con ganas de violarlo/violarla lentamente 🥵`,
+        `@${senderNumber} le acarició el pelo a @${targetNumber} pensando en cómo le va a comer el culo después 🔥`,
+        `Caricias registradas: @${senderNumber} tocando a @${targetNumber} como si fuera su puta personal de motel`,
+        `@${senderNumber} acarició a @${targetNumber} tan pervertido que hasta su mamá se está arrepintiendo de haberlo parido`,
+        `El sistema confirma: @${senderNumber} acaricia a @${targetNumber} con intenciones de zoofilia humana. Nivel asqueroso máximo 🐷`,
+        `@${senderNumber} le pasó la mano a @${targetNumber} pero en su cabeza ya lo estaba cogiendo contra la pared`,
+        `Caricias degeneradas de @${senderNumber} a @${targetNumber}. El chat entero sabe que esto termina en violación`,
+        `@${senderNumber} acarició a @${targetNumber} como se acaricia a una perra en celo antes de montarla 😏`,
     ],
 
-    morder: [
-        `@${senderNumber} mordió a @${targetNumber} como si quisiera dejarle marca pa' toda la vida 😏`,
-        `El sistema registra: @${senderNumber} le dio una mordida sexual a @${targetNumber} y ni se arrepiente 🔥`,
-        `@${senderNumber} mordió el cuello de @${targetNumber} y el chat entró en modo pervertido 🫣`,
-        `@${senderNumber} le dejó los dientes marcados a @${targetNumber}. Eso ya no es juego, eso es territorio 🫦`,
-        `Mordida nivel puto amo: @${senderNumber} sobre @${targetNumber} 😌`,
+       morder: [
+        `@${senderNumber} mordió a @${targetNumber} como un perro en celo, dejándole marca de puto en el cuello 🐕`,
+        `El bot registra: @${senderNumber} le dio una mordida salvaje a @${targetNumber} mientras pensaba en cogérselo/cogérsela 😈`,
+        `@${senderNumber} mordió el cuello de @${targetNumber} tan fuerte que parecía que quería chuparle la sangre como vampiro degenerado`,
+        `@${senderNumber} le dejó los dientes marcados a @${targetNumber}. Ahora todo el mundo sabe que es su puta personal`,
+        `Mordida asquerosa nivel máximo: @${senderNumber} mordió a @${targetNumber} con ganas de violarlo después 🔥`,
+        `@${senderNumber} mordió a @${targetNumber} como si estuviera practicando para comerse un culo sucio 🥵`,
+        `El sistema detecta: @${senderNumber} mordió a @${targetNumber} pensando en su mamá puta. Nivel depravado alto`,
+        `@${senderNumber} le clavó los dientes a @${targetNumber} tan cabrón que merece que lo linchen por degenerado`,
+        `Mordida de zoofílico: @${senderNumber} sobre @${targetNumber}. Ya casi lo estaba marcando como perra en celo`,
     ],
 
     picar: [
-        `@${senderNumber} está picando a @${targetNumber} con ganas de que termine en sexo o en pelea, no hay punto medio 😏`,
-        `El bot confirma: @${senderNumber} le está buscando el punto G emocional a @${targetNumber} 🔥`,
-        `@${senderNumber} picando a @${targetNumber} como si quisiera que le respondan con la misma energía sucia 👀`,
-        `@${senderNumber} molestó tanto a @${targetNumber} que ya es coqueteo disfrazado de bullying 🫦`,
-        `Sistema alerta: @${senderNumber} lleva rato picando a @${targetNumber} y la tensión sexual se siente desde Medellín 😭`,
+        `@${senderNumber} está picando a @${targetNumber} como si quisiera que termine en una violación grupal en el chat 😏`,
+        `El bot confirma: @${senderNumber} le está picando a @${targetNumber} con ganas de que se ponga cachondo y se deje coger`,
+        `@${senderNumber} picando a @${targetNumber} tan sucio que ya parece que le está pidiendo que le chupe la verga en privado`,
+        `Sistema alerta: @${senderNumber} lleva rato picando a @${targetNumber} porque en el fondo quiere montárselo como perro`,
+        `@${senderNumber} molestó tanto a @${targetNumber} que ya es bullying sexual disfrazado. Su mamá se está avergonzando`,
+        `El chat detecta que @${senderNumber} pica a @${targetNumber} con intenciones de dejarlo hecho una puta llorando`,
+        `@${senderNumber} picando a @${targetNumber} como se pica a una perra antes de follársela sin piedad 🐷`,
+        `Picando con odio y lujuria: @${senderNumber} sobre @${targetNumber}. Esto termina en llanto o en semen, no hay otra opción`,
+        `@${senderNumber} le está buscando el punto débil a @${targetNumber} pa' después humillarlo mientras lo coge 🔥`,
+        `El bot registra: @${senderNumber} pica a @${targetNumber} porque quiere verlo roto y suplicando como la marica que es`,
     ],
 
-    chocar: [
-        `@${senderNumber} chocó a @${targetNumber} pero con tanta fuerza que parecía que estaban chocando otra cosa 😏`,
-        `El bot registra: ese choque de @${senderNumber} y @${targetNumber} tuvo demasiada química peligrosa 🔥`,
-        `@${senderNumber} y @${targetNumber} chocando manos como si no se quisieran comer a besos dos segundos después 👀`,
-        `Choque registrado: @${senderNumber} y @${targetNumber} acaban de generar más tensión que un motel a las 2am 🫣`,
+       chocar: [
+        `@${senderNumber} chocó a @${targetNumber} pero todos sabemos que quería chocar la verga contra su culo 😈`,
+        `El bot registra: ese choque de @${senderNumber} y @${targetNumber} parecía más bien que se estaban cogiendo por encima de la ropa 🔥`,
+        `@${senderNumber} chocó manos con @${targetNumber} como si en realidad quisiera metérsela ahí mismo 🐕`,
+        `Choque registrado: @${senderNumber} y @${targetNumber} generando tanta tensión sexual que hasta las putas del barrio se mojaron 👀`,
+        `@${senderNumber} chocó a @${targetNumber} con tanta fuerza que parecía que estaba practicando cómo lo iba a partir en cuatro`,
+        `Ese "choque" de @${senderNumber} hacia @${targetNumber} fue solo la excusa pa' tocarle la verga disimuladamente 😏`,
+        `@${senderNumber} chocó con @${targetNumber} como perro en celo. El chat entero sabe que quieren follar`,
+        `Choque degenerado: @${senderNumber} y @${targetNumber}. Su mamá los está viendo y quiere morirse de vergüenza`,
     ],
-                           aplaudir: [
-                `@${senderNumber} aplaudió a @${targetNumber} como si estuviera celebrando que aún está vivo/a 👀`,
-                `El bot registra: @${senderNumber} aplaudiendo a @${targetNumber} con emoción sospechosa 😏`,
-                `@${senderNumber} aplaudió a @${targetNumber} como si fuera el último día en la Tierra 🔥`,
-                `@${senderNumber} hizo un show de aplausos a @${targetNumber}. El chat ya huele a segundas intenciones 😌`,
-                `@${senderNumber} aplaudió tan fuerte que el bot pensó que estaba celebrando un velorio ajeno 🫣`,
-                `Ese aplauso de @${senderNumber} hacia @${targetNumber} tenía más intención que un funeral con mariachis 😭`,
-                `@${senderNumber} aplaudiendo a @${targetNumber} como si estuviera diciendo "qué bueno que sigues respirando" 👀`,
-                `El sistema detecta: aplausos con segundas intenciones. Esto no es solo admiración, es otra cosa 🔥`,
-              ],
-              regalar: [
-                `@${senderNumber} le regaló algo a @${targetNumber}. El chat ya está haciendo apuestas de qué quiere a cambio 🎁`,
-                `El bot registra: @${senderNumber} activó modo "regalo con segundas" hacia @${targetNumber} 😏`,
-                `@${senderNumber} sorprendió a @${targetNumber} con un regalo. Probablemente para luego cobrárselo caro 🔥`,
-                `@${senderNumber} regaló algo a @${targetNumber}. El chat huele manipulación emocional desde lejos 🫣`,
-                `Regalo detectado: @${senderNumber} → @${targetNumber}. Esto termina en deuda emocional o en la cama 😌`,
-                `@${senderNumber} fue generoso/a con @${targetNumber}. Nadie regala nada gratis en este mundo de mierda 👀`,
-                `El bot tomó nota: @${senderNumber} regaló algo. Mañana seguro viene el "y tú qué me das" 😭`,
-              ],
-              cafecito: [
-                `@${senderNumber} invitó a @${targetNumber} a un "cafecito". El bot traduce: sexo disfrazado de café 😏`,
-                `El sistema detecta: @${senderNumber} quiere "tomar café" con @${targetNumber}... claro, y yo soy virgen 🔥`,
-                `@${senderNumber} propuso cafecito a @${targetNumber}. Nadie se cree que solo van a hablar del clima 🫣`,
-                `Ese cafecito de @${senderNumber} y @${targetNumber} tiene más probabilidades de terminar en hotel que en Starbucks 😌`,
-                `@${senderNumber} invitó a @${targetNumber} a café. El chat ya está preparando el live del embarazo 👀`,
-                `Plan "cafecito" activado. Traducción real: vamos a ver hasta dónde llega esto 🫦`,
-                `@${senderNumber} dijo "cafecito" pero el bot leyó "te quiero ver a solas y hacer cosas malas" 😭`,
-                `El famoso cafecito entre @${senderNumber} y @${targetNumber}. Que Dios los perdone por lo que van a hacer 🔥`,
-              ],
-              confesar: [
-                `@${senderNumber} confesó algo a @${targetNumber} y el chat sintió que acaba de presenciar un crimen 🫣`,
-                `El sistema registra: @${senderNumber} soltó una bomba emocional sobre @${targetNumber}. Que comience el trauma 🔥`,
-                `@${senderNumber} confesó y ahora @${targetNumber} carga con información que lo va a joder la vida 😏`,
-                `@${senderNumber} se puso sincero/a con @${targetNumber}. Error clásico que termina en bloqueo o en boda 😌`,
-                `Confesión detectada. @${senderNumber} le dijo algo a @${targetNumber} que debería haber muerto en su cabeza 👀`,
-                `@${senderNumber} confesó sus pecados a @${targetNumber}. El bot ya está preparando el ataúd emocional 😭`,
-                `El bot guardó la confesión de @${senderNumber}. Si esto sale mal, va a haber sangre en el chat 🫦`,
-                `@${senderNumber} le confesó algo pesado a @${targetNumber}. La amistad murió hoy, bienvenidos al drama 🔥`,
-              ],
-                           duelo: [
-                `@${senderNumber} retó a @${targetNumber} a duelo. El chat ya está preparando el funeral del perdedor 💀`,
-                `El sistema registra: @${senderNumber} inició un duelo a muerte emocional contra @${targetNumber} 😏`,
-                `@${senderNumber} vs @${targetNumber}: uno de los dos va a terminar con depresión clínica hoy 🫣`,
-                `@${senderNumber} desafió a @${targetNumber}. El chat ya apostó quién se suicida primero 😭`,
-                `Duelo declarado. Que gane el que tenga menos traumas infantiles sin resolver 👀`,
-                `El bot moderará el duelo. Si alguien llora, el chat lo va a grabar y subir a TikTok 🔥`,
-                `@${senderNumber} y @${targetNumber} se retaron. Esto termina en sexo, bloqueo o terapia grupal 💀`,
-                `@${senderNumber} le declaró guerra a @${targetNumber}. Que empiece la masacre emocional 😌`,
-              ],
-              hack: [
-                `@${senderNumber} hackeó a @${targetNumber} tan profundo que ahora sueña con él/ella todas las noches 😏`,
-                `El sistema detecta: @${senderNumber} entró al cerebro de @${targetNumber} y le borró la autoestima 🔥`,
-                `@${senderNumber} ejecutó hackeo emocional nivel dios. @${targetNumber} ya no tiene salvación 🫣`,
-                `@${senderNumber} hackeó el corazón de @${targetNumber}. Causa de muerte: sobredosis de mariposas 💀`,
-                `Hack completado: @${senderNumber} ahora vive rent-free en la cabeza de @${targetNumber} 😭`,
-                `El bot registra: @${senderNumber} violó emocionalmente a @${targetNumber} sin protección 👀`,
-                `@${senderNumber} hackeó a @${targetNumber} tan rico que ahora tiene síndrome de abstinencia cuando no responde 🫦`,
-              ],
-              ignorar: [
-                `@${senderNumber} ignoró a @${targetNumber} tan duro que le provocó muerte emocional instantánea 💔`,
-                `El sistema confirma: @${senderNumber} aplicó "ignorado hasta la muerte" a @${targetNumber} 😏`,
-                `@${senderNumber} dejó a @${targetNumber} en visto. El alma de @${targetNumber} ya está pidiendo cita con psicólogo 🔥`,
-                `@${senderNumber} ignoró a @${targetNumber} con tanta elegancia que debería ser considerado asesinato 😌`,
-                `Ignorancia nivel experto: @${senderNumber} hizo que @${targetNumber} se cuestione su existencia 🫣`,
-                `@${senderNumber} pasó por @${targetNumber} como si fuera un muerto en la carretera. Sin piedad 😭`,
-                `El bot registra: @${senderNumber} ejecutó ignore tan brutal que @${targetNumber} necesita terapia de por vida 👀`,
-              ],
-              crush: [
-                `@${senderNumber} tiene crush por @${targetNumber}. Pronóstico: sufrimiento crónico y mensajes a las 3am 😏`,
-                `El sistema detecta crush nivel "te voy a extrañar cuando me dejes" sobre @${targetNumber} 🔥`,
-                `@${senderNumber} cayó en crush por @${targetNumber}. El chat ya prepara el ataúd para cuando lo/la rechacen 💀`,
-                `@${senderNumber} está enamorado/a de @${targetNumber}. Recomendación: correr antes de que sea demasiado tarde 🫣`,
-                `Crush detectado: @${senderNumber} → @${targetNumber}. Esto termina en boda o en intento de suicidio 😭`,
-                `El bot registra: @${senderNumber} piensa en @${targetNumber} mientras se masturba y llora al mismo tiempo 😌`,
-                `@${senderNumber} tiene crush fuerte por @${targetNumber}. El chat da 3 semanas antes del primer bloqueo 🫦`,
-                `@${senderNumber} está obsesionado/a con @${targetNumber}. Que Dios tenga piedad de su alma rota 🔥`,
-              ],
+
+    aplaudir: [
+        `@${senderNumber} aplaudió a @${targetNumber} como si estuviera celebrando que aún no se ha suicidado este maricón 👀`,
+        `El bot registra: @${senderNumber} aplaudiendo a @${targetNumber} con cara de "qué pena que no te murieras" 😏`,
+        `@${senderNumber} aplaudió tan falso a @${targetNumber} que hasta su puta madre sintió la burla desde lejos`,
+        `Aplausos sarcásticos de @${senderNumber} a @${targetNumber}. Celebrando que sigue respirando siendo un completo fracaso`,
+        `@${senderNumber} hizo un show de aplausos a @${targetNumber} como quien celebra a un payaso con verga chiquita 🔥`,
+        `El sistema detecta: @${senderNumber} aplaude a @${targetNumber} pensando "qué bueno que sigues siendo un cornudo de mierda"`,
+        `@${senderNumber} aplaudió a @${targetNumber} como si estuviera diciendo "felicidades por seguir siendo una vergüenza familiar"`,
+        `Ese aplauso de @${senderNumber} tenía más veneno que un velorio donde todos se alegran de que se murió el hijo de puta`,
+        `@${senderNumber} aplaudiendo a @${targetNumber} como quien aplaude a un perro que aprendió a no cagarse dentro de la casa 🐕`,
+        `Aplausos con odio puro: @${senderNumber} celebrando que @${targetNumber} sigue vivo siendo tan inútil y patético`,
+    ],
+                 regalar: [
+        `@${senderNumber} le regaló algo a @${targetNumber}. Seguro quiere que se lo pague abriendo las patas después 🎁`,
+        `El bot registra: @${senderNumber} activó modo "regalo de puto manipulador" hacia @${targetNumber} 😈`,
+        `@${senderNumber} sorprendió a @${targetNumber} con un regalo. Mañana le va a cobrar con la verga 🐓`,
+        `@${senderNumber} regaló algo a @${targetNumber}. Nadie regala gratis, este maricón quiere cogérselo/cogérsela`,
+        `Regalo detectado: @${senderNumber} → @${targetNumber}. Esto termina en deuda sexual o en llanto 🥵`,
+        `@${senderNumber} fue "generoso" con @${targetNumber}. Su mamá ya sabe que es pura manipulación pa' follar`,
+        `El bot tomó nota: @${senderNumber} regaló algo. Mañana viene el "ahora déjame meterte la verga" 😭`,
+        `@${senderNumber} le regaló mierda a @${targetNumber} pa' después usarlo como puta barata. Clásico de degenerado`,
+    ],
+
+    cafecito: [
+        `@${senderNumber} invitó a @${targetNumber} a un "cafecito". Traducción real: vamos a coger como perros en un motel 😈`,
+        `El sistema detecta: @${senderNumber} quiere "tomar café" con @${targetNumber}... claro, y yo me creo que no le va a comer el culo 🔥`,
+        `@${senderNumber} propuso cafecito a @${targetNumber}. Nadie es tan pendejo pa' creer que solo van a hablar 🐕`,
+        `Ese cafecito de @${senderNumber} y @${targetNumber} tiene más probabilidades de terminar en violación consentida que en café 😏`,
+        `@${senderNumber} invitó a @${targetNumber} a café. El chat ya está apostando cuánto dura antes de que le meta la verga`,
+        `Plan "cafecito" activado. Traducción: te quiero ver a solas pa' cogerte sin piedad 🫦`,
+        `@${senderNumber} dijo "cafecito" pero el bot leyó "te voy a partir el culo en un motel de mala muerte" 😭`,
+        `El famoso cafecito entre @${senderNumber} y @${targetNumber}. Su mamá ya está llorando porque sabe que van a follar como animales`,
+        `@${senderNumber} invitó a @${targetNumber} a café. Esto no termina en café, termina con semen y arrepentimiento 🔥`,
+        `Cafecito mi verga: @${senderNumber} solo quiere llevar a @${targetNumber} a un lugar oscuro pa' usarlo de puta`,
+    ],
+                 confesar: [
+        `@${senderNumber} le confesó algo a @${targetNumber} tan pesado que debería haberlo llevado a la tumba 🪦`,
+        `El sistema registra: @${senderNumber} soltó una bomba que va a joder la vida de @${targetNumber} para siempre 😈`,
+        `@${senderNumber} confesó sus mierdas a @${targetNumber}. Ahora este cornudo carga con trauma ajeno`,
+        `Confesión de mierda: @${senderNumber} le dijo algo a @${targetNumber} que hizo que su mamá quiera abortarlo retroactivamente`,
+        `@${senderNumber} se puso "sincero" con @${targetNumber}. Error de maricón que termina en odio eterno o en suicidio`,
+        `El bot guardó la confesión de @${senderNumber}. Si esto explota, va a haber sangre y lágrimas en el chat 💀`,
+        `@${senderNumber} le confesó sus pecados a @${targetNumber}. La amistad murió, bienvenido al odio puro 🔥`,
+        `@${senderNumber} soltó una confesión que @${targetNumber} no se merecía. Que se suicide quien tenga que hacerlo`,
+        `Confesión tóxica de @${senderNumber} a @${targetNumber}. Su familia ya los repudia por ser tan degenerados`,
+    ],
+
+    duelo: [
+        `@${senderNumber} retó a @${targetNumber} a duelo. El chat ya está apostando quién se va a suicidar primero 💀`,
+        `El sistema registra: @${senderNumber} inició una guerra a muerte emocional contra @${targetNumber} 😈`,
+        `@${senderNumber} vs @${targetNumber}: uno de estos maricones va a terminar cortándose las venas hoy`,
+        `Duelo declarado. El perdedor debería tener la dignidad de ahorcarse después de la humillación`,
+        `@${senderNumber} desafió a @${targetNumber}. Esto termina en depresión, bloqueo o uno de ellos muerto en vida`,
+        `El bot moderará el duelo. Si alguien llora, lo grabamos y se lo mandamos a su puta madre`,
+        `@${senderNumber} le declaró guerra total a @${targetNumber}. Que empiece la masacre de egos y traumas`,
+        `Duelo sin piedad: @${senderNumber} contra @${targetNumber}. El chat ya huele a sangre y vergüenza familiar`,
+        `@${senderNumber} retó a @${targetNumber}. Recomendación al perdedor: que se tire de un puente y acabe con su miseria`,
+        `Esto no es un duelo, es una ejecución. @${senderNumber} va a destrozar a @${targetNumber} hasta que ruegue por la muerte`,
+    ],
+                  hack: [
+        `@${senderNumber} hackeó a @${targetNumber} tan profundo que ahora le vive dentro del cerebro como un parásito 🐛`,
+        `El sistema detecta: @${senderNumber} violó la mente de @${targetNumber} sin vaselina y sin permiso 😈`,
+        `@${senderNumber} hackeó el cerebro de @${targetNumber} y le dejó la autoestima hecha mierda para siempre 💀`,
+        `Hackeo brutal completado: @${senderNumber} ahora vive rent-free en la cabeza de ese cornudo de @${targetNumber}`,
+        `@${senderNumber} entró tan duro en la mente de @${targetNumber} que hasta su puta madre sintió la violación emocional`,
+        `El bot registra: @${senderNumber} hackeó a @${targetNumber} tan rico que ahora sueña con chuparle la verga todas las noches 🐓`,
+        `@${senderNumber} ejecutó un hackeo tan cabrón que @${targetNumber} debería suicidarse para borrar la vergüenza`,
+        `Hackeo nivel dios: @${senderNumber} destruyó la dignidad de @${targetNumber}. Ya no es persona, es un trapo usado`,
+        `@${senderNumber} hackeó el corazón y la mente de @${targetNumber}. Recomendación: que se cuelgue antes de que sea peor`,
+    ],
+
+    ignorar: [
+        `@${senderNumber} ignoró a @${targetNumber} tan brutalmente que este maricón ya está pensando en tirarse de un puente 💀`,
+        `El sistema confirma: @${senderNumber} aplicó "ignorado como la mierda que eres" a @${targetNumber} 😈`,
+        `@${senderNumber} dejó a @${targetNumber} en visto tan duro que su puta madre sintió la humillación desde la casa`,
+        `Ignorar nivel experto: @${senderNumber} hizo que @${targetNumber} se sienta más inútil que un condón usado`,
+        `@${senderNumber} ignoró a @${targetNumber} como se ignora a un perro callejero sifilítico. Sin piedad alguna`,
+        `El bot registra: @${senderNumber} ejecutó un ignore tan cabrón que @${targetNumber} necesita terapia y una soga`,
+        `@${senderNumber} pasó por @${targetNumber} como si fuera un muerto en la cuneta. Su existencia no vale ni mierda`,
+        `Ignorar sin alma: @${senderNumber} destruyó emocionalmente a @${targetNumber}. Que se suicide y deje de molestar`,
+        `@${senderNumber} ignoró a @${targetNumber} con tanta elegancia que hasta las putas del barrio se rieron de él`,
+    ],
+                  crush: [
+        `@${senderNumber} tiene crush por @${targetNumber}. Pronóstico: va a llorar como puta mientras se masturba pensando en él/ella 😭`,
+        `El sistema detecta crush nivel "te voy a acosar hasta que me bloquees" de @${senderNumber} hacia @${targetNumber} 💀`,
+        `@${senderNumber} está enamorado/a de @${targetNumber}. Recomendación: que se suicide antes de que lo/la rechacen como el perdedor que es`,
+        `Crush detectado: @${senderNumber} → @${targetNumber}. Esto termina en depresión clínica, bloqueo o muerte por vergüenza`,
+        `El bot registra: @${senderNumber} piensa en @${targetNumber} mientras se jala la verga chiquita y llora como maricón 😈`,
+        `@${senderNumber} tiene crush fuerte por @${targetNumber}. Su mamá ya sabe que parió un cornudo obsesionado`,
+        `@${senderNumber} está obsesionado/a con @${targetNumber}. El chat da máximo 5 días antes de que intente suicidarse`,
+        `Crush patético de @${senderNumber} por @${targetNumber}. Va a terminar lamiéndole los pies como perro mientras lo humillan`,
+        `@${senderNumber} cayó en crush por @${targetNumber}. Que se prepare para comer mierda y tragarse las lágrimas todos los días`,
+        `El sistema confirma: @${senderNumber} sueña con cogerse a @${targetNumber} pero en la vida real solo se masturba y llora 🐕`,
+        `@${senderNumber} tiene crush por @${targetNumber}. Su puta madre se avergüenza de tener un hijo tan desesperado y patético`,
+        `Crush nivel zoofílico: @${senderNumber} por @${targetNumber}. Mejor que se cuelgue antes de seguir haciendo el ridículo`,
+    ],
             }
 
-            if (animeCommands[comando]) {
+           if (animeCommands[comando]) {
+              if (!target) {
+                await sendText(sock, from, `@${senderNumber} se ${comando} a sí mismo/a porque nadie más quiso `, [sender], comando)
+                return
+              }
               const frases = animeCommands[comando]
               const msg2 = pickFresh(frases, `anime:${comando}:${sender}`, recentBotReplies, 5)
-              // Karma: interacción entre usuarios da karma
-              if (target) {
-                addKarma(from, sender, 1)
-                addKarma(from, target, 1)
-              }
+              addKarma(from, sender, 1)
+              addKarma(from, target, 1)
               await sendGif(sock, from, comando, msg2, [sender, target].filter(Boolean))
               return
             }
 
             // ── SOLO GIF ──────────────────────────────────
            const soloGifCommands = {
-              llorar: [
-                `@${senderNumber} está llorando y el bot no tiene pañuelos... ni ganas de consolarte, la verdad 😭`,
-                `@${senderNumber} activó modo drama queen nivel experto. El chat ya está agotado de esta telenovela 😌`,
-                `El sistema registra: @${senderNumber} sufriendo en HD. ¿Otra vez por la misma persona de mierda? 💀`,
-                `@${senderNumber} llorando en el chat. Mañana seguro le responde "jajaja" a quien le hizo daño 😏`,
-                `El bot ve a @${senderNumber} llorando y piensa: "esta vaina se repite más que tu playlist triste" 🔥`,
-                `@${senderNumber} en modo llanto. El chat apuesta a que dura menos de 2 horas el drama 😭`,
-              ],
-              bailar: [
-                `@${senderNumber} está bailando como si le debieran plata 🔥`,
-                `@${senderNumber} activó modo perreo intenso. El bot ya está grabando para el blackmail 😏`,
-                `El sistema aprueba el baile de @${senderNumber}. Puntuación: 6.5/10 (le falta perreo más degenerado) 🎵`,
-                `@${senderNumber} bailando solo en el chat... patético pero entretenido 😌`,
-                `El bot detecta: @${senderNumber} bailando para olvidar lo miserable que es su vida 🔥`,
-              ],
-              feliz: [
-                `@${senderNumber} está feliz y el bot sospecha que es por dopamina barata 😌`,
-                `El sistema detecta: @${senderNumber} feliz... raro, normalmente está en modo depresión crónica 🔥`,
-                `@${senderNumber} irradiando buena vibra. Duración estimada: 47 minutos máximo 😏`,
-                `@${senderNumber} feliz hoy. Mañana seguro vuelve a ser un alma en pena 💀`,
-              ],
-              sonreir: [
-                `@${senderNumber} sonríe y el bot sabe que está planeando una traición 😏`,
-                `@${senderNumber} activó sonrisa peligrosa. Alguien va a salir jodido emocionalmente 🔥`,
-                `El sistema detecta: @${senderNumber} sonriendo... probablemente pensando en hacer maldades 😌`,
-                `@${senderNumber} sonriendo como si no hubiera roto 3 corazones esta semana 😭`,
-              ],
-              waifu: [
-                `Waifu random del sistema. No te enamores, luego lloras como siempre 😏`,
-                `El bot te entrega waifu. Recuerda: es 2D porque las reales te rechazan 🔥`,
-                `Waifu detectada. Duración de tu crush: 3 días máximo antes de deprimirte 😭`,
-                `Aquí tu waifu. Mejor que tu ex... pero igual de inalcanzable 😌`,
-              ],
-              neko: [
-                `Neko random entregado. No te encariñes, luego sufres 🐱`,
-                `El bot te da neko. Probablemente termines solo hablando con gatos virtuales 😏`,
-                `Neko para @${senderNumber}. Más leal que la mayoría de tus amigos 🔥`,
-              ],
-              reir: [
-                `@${senderNumber} se está riendo y el bot no sabe si es de nervios o porque se volvió loco 😏`,
-                `@${senderNumber} carcajeando. Seguro se está riendo de su propia vida de mierda 🔥`,
-                `El sistema registra risa sospechosa. Probablemente esté sufriendo por dentro 😭`,
-              ],
-              asentir: [
-                `@${senderNumber} asintió como quien ya se rindió ante la vida 😏`,
-                `El sistema registra: @${senderNumber} aprobando en silencio mientras piensa "qué hijueputas" 🔥`,
-                `@${senderNumber} asintió. Traducción: "estoy hasta la verga pero ok" 😌`,
-              ],
-              pulgar: [
-                `@${senderNumber} dio pulgar arriba. El bot traduce: "me vale verga pero bueno" 😏`,
-                `@${senderNumber} validó algo. Probablemente para que no lo sigan jodiendo 🔥`,
-              ],
-              mirar: [
-                `@${senderNumber} está mirando fijo. El chat ya se siente desnudo 👀`,
-                `El sistema detecta: @${senderNumber} con mirada de "te voy a destruir" 😏`,
-                `@${senderNumber} activó modo stare. Alguien va a terminar traumado 🔥`,
-              ],
-              facepalm: [
-                `@${senderNumber} hizo facepalm tan fuerte que el bot sintió vergüenza ajena 😭`,
-                `El sistema registra: @${senderNumber} decepcionado del nivel intelectual del chat 🔥`,
-                `@${senderNumber} en modo "por qué carajos sigo en este grupo" 😌`,
-              ],
-              aburrir: [
-                `@${senderNumber} está aburrido. Normal, este chat es un desierto de diversión 😭`,
-                `El sistema detecta aburrimiento terminal en @${senderNumber}. Recomendación: sal y toca pasto 🔥`,
-                `@${senderNumber} bostezando. El bot recomienda buscarse una vida fuera del WhatsApp 😏`,
-              ],
-              confundir: [
-                `@${senderNumber} está confundido. Bienvenido al club, aquí nadie entiende nada 😭`,
-                `El sistema registra: @${senderNumber} en modo "¿qué mierda acabo de leer?" 😏`,
-              ],
-              emocionar: [
-                `@${senderNumber} está emocionado. El bot ya se prepara para la decepción inevitable 🔥`,
-                `El sistema detecta hype peligroso. Duración promedio antes de deprimirse: 18 minutos 😏`,
-              ],
-              nervios: [
-                `@${senderNumber} está nervioso. El bot huele la ansiedad desde aquí 🫣`,
-                `El sistema registra: @${senderNumber} a punto de cometer una pendejada por nervios 😏`,
-              ],
-              orgullo: [
-                `@${senderNumber} está orgulloso. Tranquilo, que la vida te va a bajar ese ego pronto 😏`,
-                `El sistema aprueba tu orgullo... por ahora 🔥`,
-              ],
-              asustar: [
-                `@${senderNumber} asustó al chat sin esfuerzo. Tiene futuro como terrorista emocional 😏`,
-                `El sistema registra: @${senderNumber} generando trauma colectivo 🔥`,
-              ],
-              sorprender: [
-                `@${senderNumber} está sorprendido. Normal, la vida aquí es una mierda impredecible 😏`,
-              ],
-              dormir: [
-                `@${senderNumber} se quedó dormido en el chat. Mejor decisión que ha tomado en semanas 😭`,
-                `El sistema detecta: @${senderNumber} escapando de esta mierda durmiendo 😌`,
-              ],
-              enojar: [
-                `@${senderNumber} está enojado. El bot recomienda no hablarle si quieres seguir vivo 😏`,
-                `El sistema registra furia contenida. Alguien va a salir herido hoy 🔥`,
-              ],
-              lamer: [
-                `@${senderNumber} lamió algo y el bot prefiere no hacer preguntas incómodas 😏`,
-              ],
-              bonk: [
-                `@${senderNumber} bonkeó al chat porque sí. Justificado, la mayoría se lo merece 😏`,
-              ],
-              yeet: [
-                `@${senderNumber} yeetó sus responsabilidades al vacío. El bot aplaude la evasión 🔥`,
-              ],
-              abrazar2: [
-                `@${senderNumber} abrazó con fuerza innecesaria. Probablemente necesita terapia 😏`,
-              ],
-              comer: [
-                `@${senderNumber} comiendo en el chat sin compartir. Egoísta de mierda 😭`,
-                `El bot registra: @${senderNumber} en modo glotón mientras los demás sufren hambre 🔥`,
-              ],
-              cringe: [
-                `@${senderNumber} generó cringe tan fuerte que el chat necesita terapia grupal 😭`,
-              ],
-              aullar: [
-                `@${senderNumber} aulló como lobo solitario. El bot lo respeta... pero igual es triste 🐺`,
-              ],
+                 llorar: [
+        `@${senderNumber} está llorando como la puta marica que es. Nadie te va a consolar, trágate tus lágrimas 😭`,
+        `@${senderNumber} activó modo drama queen patético. Su mamá debe estar arrepentida de parir a esta vergüenza 💀`,
+        `El sistema registra: @${senderNumber} sufriendo como siempre. Llora más, maricón, a ver si alguien te quiere`,
+        `@${senderNumber} llorando en el chat. Mañana seguro vuelve a mamar verga al que le rompió el corazón 😏`,
+        `El bot ve a @${senderNumber} llorando y solo piensa: "qué asco de ser humano tan débil y inútil" 🔥`,
+        `@${senderNumber} en modo llanto. El chat apuesta a que antes de 3 horas ya está pensando en suicidarse`,
+        `@${senderNumber} llorando como perra golpeada. Su papá debe estar decepcionado de haber criado esta basura`,
+        `Llanto detectado de @${senderNumber}. Recomendación: que agarre una soga y acabe con el show de una vez 🪦`,
+        `El sistema confirma: @${senderNumber} está llorando por alguien que ni le da bola. Patético nivel experto`,
+    ],
+
+    bailar: [
+        `@${senderNumber} está bailando como perra en celo buscando que la monten 🔥`,
+        `@${senderNumber} activó modo perreo degenerado. Seguro está practicando cómo mover el culo pa' que se la metan 😈`,
+        `El sistema registra: @${senderNumber} bailando como puta barata en discoteca de quinta. Patético pero gracioso 🐕`,
+        `@${senderNumber} bailando solo... como siempre en su vida, solo y desesperado por atención sexual`,
+        `El bot detecta: @${senderNumber} bailando para olvidar que es un fracaso con verga chiquita y vida de mierda`,
+        `@${senderNumber} bailando como si le debieran una cogida. Muévete más rico, a ver si alguien te quiere usar 🥵`,
+        `Baile nivel zoofílico de @${senderNumber}. Parece que está en celo esperando que un perro lo monte`,
+        `@${senderNumber} bailando como maricón ebrio. Su familia lo está viendo y quiere desheredarlo por vergüenza`,
+        `El chat registra: @${senderNumber} bailando para disimular lo solo y virgen que está en la vida real 😭`,
+    ],
+                 feliz: [
+        `@${senderNumber} está feliz... seguro se acaba de pichar una mano y se siente ganador de la vida 😌`,
+        `El sistema detecta: @${senderNumber} feliz. Duración estimada: 12 minutos antes de volver a ser un depresivo de mierda 💀`,
+        `@${senderNumber} irradiando felicidad. Mañana seguro está llorando en el chat como la puta marica que es 🔥`,
+        `@${senderNumber} feliz hoy. Qué raro, normalmente solo irradia olor a fracaso y semen seco`,
+        `El bot sospecha: @${senderNumber} está "feliz" porque se tomó un antidepresivo o porque le respondieron un mensaje 😏`,
+        `@${senderNumber} feliz... su mamá debe estar sorprendida de que esta basura aún tenga motivos para sonreír`,
+        `Felicidad detectada en @${senderNumber}. Apostamos a que antes de la noche ya está pensando en suicidarse otra vez`,
+    ],
+
+    sonreir: [
+        `@${senderNumber} sonríe... seguro está planeando cómo joder a alguien o cómo cortarse las venas después 😈`,
+        `El sistema detecta: @${senderNumber} sonriendo como psicópata. Alguien va a salir traumado de esto 🔥`,
+        `@${senderNumber} activó sonrisa falsa. Por dentro está muerto y lleno de odio acumulado 💀`,
+        `Sonrisa peligrosa de @${senderNumber}. Probablemente pensando en violar emocionalmente a alguien`,
+        `@${senderNumber} sonriendo como si no fuera un completo fracaso que su papá odia en silencio 😏`,
+        `El bot registra: @${senderNumber} sonriendo para disimular que quiere morirse todos los días`,
+        `@${senderNumber} sonríe... pero todos sabemos que por dentro es un maricón roto y resentido 🪦`,
+    ],
+
+    waifu: [
+        `Waifu random entregada. Mejor que las reales porque las de verdad ni te miran, perdedor 😏`,
+        `Aquí tienes tu waifu @${senderNumber}. Es 2D porque en la vida real ni las putas te quieren 🔥`,
+        `Waifu detectada. Recuerda: ella nunca te va a rechazar... a diferencia de todas las mujeres reales que te han mandado a la mierda`,
+        `El bot te da waifu porque sabe que eres demasiado patético pa' conseguir una novia de verdad 💀`,
+        `Waifu asignada. Duración de tu obsesión: 4 días antes de volver a masturbarte llorando como siempre`,
+        `Toma tu waifu @${senderNumber}. Es lo más cerca que vas a estar de tocar a una mujer en tu miserable vida`,
+        `Waifu del sistema. Mejor enamórate de ella, porque en la vida real solo das asco y pena 🐕`,
+        `Aquí tu waifu. Ella al menos no sabe lo cornudo, virgen y fracasado que eres en la vida real 😭`,
+    ],
+                  neko: [
+        `Neko random entregado a @${senderNumber}. Es lo más cerca que vas a estar de que algo te quiera en tu puta vida 🐱`,
+        `El bot te da neko porque sabe que en la vida real ni los perros te soportan, perdedor 😏`,
+        `Neko para @${senderNumber}. Más leal que tu mamá, que seguro se arrepiente de haberte parido 🔥`,
+        `Toma tu neko. Mejor que te encariñes con esto, porque las personas reales te ven y sienten asco 💀`,
+        `Neko virtual asignado. Disfrútalo, es lo único que te va a lamer sin cobrarte después 🐕`,
+        `Aquí tu neko @${senderNumber}. No te enamores, luego terminas masturbándote llorando como siempre`,
+    ],
+
+    reir: [
+        `@${senderNumber} se está riendo... seguro es risa nerviosa porque sabe que su vida es una mierda completa 😏`,
+        `@${senderNumber} carcajeando como loco. Probablemente se está riendo de lo patético y solo que está 💀`,
+        `El sistema registra: @${senderNumber} riéndose para no llorar como la marica rota que es 🔥`,
+        `@${senderNumber} riendo a carcajadas. Su papá debe estar decepcionado viendo a este payaso fracasado`,
+        `Risa sospechosa de @${senderNumber}. Por dentro está muerto y solo quiere morirse de verdad 😭`,
+        `@${senderNumber} se ríe... pero todos sabemos que por dentro está lleno de odio y ganas de suicidarse`,
+        `El bot detecta risa falsa de @${senderNumber}. Este cornudo se está riendo para disimular su depresión`,
+    ],
+
+    asentir: [
+        `@${senderNumber} asintió como quien ya aceptó que su vida es una mierda sin remedio 😏`,
+        `El sistema registra: @${senderNumber} asintiendo mientras piensa "me voy a suicidar después de esto" 🔥`,
+        `@${senderNumber} asintió. Traducción real: "estoy hasta la verga de ser un fracaso pero ok" 💀`,
+        `@${senderNumber} asintió como perro apaleado. Su mamá lo está viendo y siente pena ajena`,
+        `Asentir patético de @${senderNumber}. Traducción: "sí, soy una basura y lo acepto" 😌`,
+        `El bot registra: @${senderNumber} asintiendo mientras su alma grita "quiero morirme" por dentro`,
+        `@${senderNumber} asintió... seguro aceptando que nadie lo quiere y que va a morir solo como un perro`,
+    ],
+                 pulgar: [
+        `@${senderNumber} dio pulgar arriba. Traducción real: "me vale verga tu existencia pero ok" 😏`,
+        `@${senderNumber} puso pulgar arriba como quien acepta que es un maricón sin opinión propia 💀`,
+        `El bot traduce: @${senderNumber} dio pulgar porque no tiene huevos para decir lo que realmente piensa 🔥`,
+        `@${senderNumber} validó esa mierda con pulgar. Su papá debe estar decepcionado de haber criado a este cobarde`,
+        `Pulgar arriba de @${senderNumber}. Traducción: "soy un perdedor que solo sigue la corriente" 🐕`,
+        `@${senderNumber} dio pulgar como quien dice "sí, soy una basura pero disimulo" 😌`,
+    ],
+
+    mirar: [
+        `@${senderNumber} está mirando fijo como psicópata. El chat ya siente que le van a violar el alma 👀`,
+        `El sistema detecta: @${senderNumber} con mirada de "te voy a destruir y luego me voy a masturbar pensando en eso" 😈`,
+        `@${senderNumber} activó modo stare asesino. Alguien va a terminar traumado o con ganas de suicidarse 🔥`,
+        `@${senderNumber} mirando como violador en el bus. El chat entero se siente incómodo y con asco`,
+        `Mirada peligrosa de @${senderNumber}. Seguro está imaginando cómo le rompe el culo a alguien 💀`,
+        `@${senderNumber} está mirando tan intenso que hasta su mamá sentiría miedo desde la casa 😏`,
+    ],
+
+    facepalm: [
+        `@${senderNumber} hizo facepalm tan fuerte que el bot sintió vergüenza ajena de que exista gente tan pendeja 😭`,
+        `El sistema registra: @${senderNumber} decepcionado del nivel de mierda intelectual que hay en este chat de fracasados`,
+        `@${senderNumber} en modo facepalm total. Traducción: "por qué carajos sigo en este grupo de subnormales" 💀`,
+        `Facepalm épico de @${senderNumber}. Su puta madre debe estar arrepentida de parir a alguien que pierde el tiempo aquí`,
+        `@${senderNumber} se dio facepalm tan duro que seguro se está preguntando por qué no se ha suicidado todavía 🔥`,
+        `El bot ve el facepalm de @${senderNumber} y piensa: "este cornudo ya no da más de tanto aguantar idiotas"`,
+    ],
+
+    aburrir: [
+        `@${senderNumber} está aburrido... normal, su vida es una mierda sin sentido 😭`,
+        `El sistema detecta aburrimiento terminal en @${senderNumber}. Recomendación: sal y tírate de un puente 🔥`,
+        `@${senderNumber} bostezando de aburrimiento. El bot recomienda que busque una vida porque esta no vale verga`,
+        `@${senderNumber} está aburrido como siempre. Ser un perdedor crónico debe ser muy tedioso 💀`,
+        `Aburrimiento detectado en @${senderNumber}. Seguro se está dando cuenta que su existencia no tiene propósito`,
+        `@${senderNumber} aburrido en el chat. Mejor vete a masturbarte, es lo único emocionante que haces en tu miserable vida 😏`,
+    ],
+                 confundir: [
+        `@${senderNumber} está confundido... normal, con lo pendejo que es cualquiera se le funde el cerebro 😭`,
+        `El sistema registra: @${senderNumber} en modo "¿qué mierda acabo de leer?" como el subnormal que es 😏`,
+        `@${senderNumber} confundido. Su mamá debe estar acostumbrada a parir gente con poco coco 💀`,
+        `Confusión detectada en @${senderNumber}. Este maricón no entiende ni su propia vida de mierda`,
+        `@${senderNumber} está confundido... como siempre en su miserable existencia de perdedor crónico`,
+    ],
+
+    emocionar: [
+        `@${senderNumber} está emocionado. El bot ya se prepara para la decepción brutal que le viene 🔥`,
+        `El sistema detecta hype peligroso en @${senderNumber}. Duración promedio: 12 minutos antes de volver a ser un depresivo de mierda 😏`,
+        `@${senderNumber} emocionado... pobre iluso, la vida te va a dar por el culo más duro que nunca`,
+        `Emoción detectada. @${senderNumber} emocionándose como virgen que cree que por fin va a coger... spoiler: no va a pasar`,
+        `@${senderNumber} está emocionado. Mañana seguro vuelve a llorar como perra en el chat 💀`,
+    ],
+
+    nervios: [
+        `@${senderNumber} está nervioso... seguro porque sabe que es un fracaso y lo van a humillar otra vez 🫣`,
+        `El sistema registra: @${senderNumber} a punto de cometer una pendejada por ser el maricón ansioso que es 😈`,
+        `@${senderNumber} nervioso. Huele a miedo y a verga chiquita desde aquí 🔥`,
+        `Nervios detectados en @${senderNumber}. Este cornudo está a punto de hacer el ridículo como siempre`,
+        `@${senderNumber} con ansiedad... normal, vivir siendo tan patético debe dar mucho miedo 💀`,
+    ],
+
+    orgullo: [
+        `@${senderNumber} está orgulloso... tranquilo, la vida te va a humillar tan duro que vas a querer suicidarte 😏`,
+        `El sistema aprueba tu orgullo... por ahora, porque mañana vas a seguir siendo un perdedor de mierda 🔥`,
+        `@${senderNumber} con orgullo... su papá debe estar riéndose de lo iluso que es este hijo de puta`,
+        `Orgullo detectado en @${senderNumber}. Qué pena, el ego de un inútil nunca dura mucho`,
+        `@${senderNumber} orgulloso de sus logros de mierda. Su mamá finge estar feliz pero por dentro siente vergüenza`,
+    ],
+
+    asustar: [
+        `@${senderNumber} asustó al chat sin esfuerzo. Tiene futuro como violador emocional profesional 😈`,
+        `El sistema registra: @${senderNumber} generando trauma colectivo. Este hijo de puta nace para joder vidas 🔥`,
+        `@${senderNumber} asustó a todo el mundo... seguro practicando cómo va a destruir a alguien después 💀`,
+        `Asustar nivel psicópata: @${senderNumber} haciendo que la gente quiera bloquearlo y cambiar de número`,
+        `@${senderNumber} generó miedo en el chat. El tipo de persona que uno quiere ver sufriendo en un sótano`,
+    ],
+                sorprender: [
+        `@${senderNumber} está sorprendido... normal, con lo pendejo que es cualquier cosa le sorprende 😏`,
+        `El sistema registra: @${senderNumber} sorprendido como virgen que ve una teta por primera vez 💀`,
+        `@${senderNumber} sorprendido. Su mamá debe estar más sorprendida de que este maricón aún respire 🔥`,
+        `@${senderNumber} está sorprendido... seguro porque alguien le respondió, cosa rara en su vida de rechazado`,
+        `Sorpresa detectada en @${senderNumber}. Este cornudo vive tan solo que hasta un "hola" le parece un milagro`,
+    ],
+
+    dormir: [
+        `@${senderNumber} se quedó dormido en el chat. Mejor decisión que ha tomado en su miserable vida 😭`,
+        `El sistema detecta: @${senderNumber} escapando de su puta realidad durmiendo como el perdedor que es 😌`,
+        `@${senderNumber} se durmió... ojalá no despierte nunca, nos haría un favor a todos 💀`,
+        `Dormido en el chat @${senderNumber}. Seguro soñando con que alguien lo quiere, pobre iluso de mierda`,
+        `@${senderNumber} durmiendo. Su papá debe estar feliz de no tener que verlo despierto siendo un fracaso`,
+    ],
+
+    enojar: [
+        `@${senderNumber} está enojado. El bot recomienda no hablarle si no quieres que te viole emocionalmente 😏`,
+        `El sistema registra furia contenida en @${senderNumber}. Alguien va a salir traumado o muerto en vida hoy 🔥`,
+        `@${senderNumber} enojado como perro rabioso. Su mamá seguro se arrepiente de no haberlo ahogado de bebé`,
+        `Enojo detectado. @${senderNumber} está a punto de hacer una pendejada y después llorar como maricón`,
+        `@${senderNumber} está furioso... normal, vivir siendo tan inútil y patético debe dar mucha rabia 💀`,
+    ],
+
+    lamer: [
+        `@${senderNumber} lamió algo... el bot ya está imaginando las cosas asquerosas que hace este degenerado 😈`,
+        `El sistema registra: @${senderNumber} lamiendo como perro callejero en celo 🐕`,
+        `@${senderNumber} lamió... seguro practicando para chupar verga o culo ajeno como la puta que es 🔥`,
+        `Lamer detectado en @${senderNumber}. Este maricón tiene futuro lamiendo pisos de baños públicos`,
+        `@${senderNumber} lamiendo mierda. Su familia lo está viendo y quiere cambiarse de apellido por vergüenza`,
+    ],
+
+    bonk: [
+        `@${senderNumber} bonkeó al chat porque sí. La mayoría son tan pendejos que se lo merecen 💀`,
+        `Bonk ejecutado por @${senderNumber}. Justificado, este grupo está lleno de maricones inútiles 😏`,
+        `@${senderNumber} bonkeó a alguien. El bot aplaude, aquí hay que bajar el ego a patadas`,
+        `Bonk sin piedad de @${senderNumber}. Que duela, que aprendan, que se suiciden si es necesario 🔥`,
+        `@${senderNumber} bonkeó el chat entero. Alguien tenía que decir que son una banda de fracasados`,
+    ],
+                 yeet: [
+        `@${senderNumber} yeetó sus responsabilidades al vacío... como siempre, este maricón no sirve ni pa' eso 🔥`,
+        `El bot registra: @${senderNumber} yeeteando su vida de mierda porque es un inútil crónico 💀`,
+        `@${senderNumber} yeetó todo como el perdedor evasivo que es. Su papá debe estar orgulloso de haber criado basura`,
+        `Yeet ejecutado por @${senderNumber}. Mejor yeetea tu existencia completa y haznos un favor 😈`,
+        `@${senderNumber} yeetando responsabilidades. Normal, este cornudo nunca ha cargado ni su propia verga`,
+    ],
+
+    abrazar2: [
+        `@${senderNumber} abrazó con fuerza innecesaria... seguro está desesperado por tocar a alguien porque nadie lo quiere 😏`,
+        `El bot registra: @${senderNumber} abrazando como violador reprimido que necesita terapia urgente 💀`,
+        `@${senderNumber} dio un abrazo demasiado fuerte. Traducción: "por favor quiéreme, estoy solo y soy patético" 🔥`,
+        `Abrazo desesperado de @${senderNumber}. Su mamá lo abraza por lástima, nadie más lo soporta`,
+        `@${senderNumber} abrazando con ganas de coger. Este degenerado no sabe ni abrazar sin pensar en sexo`,
+    ],
+
+    comer: [
+        `@${senderNumber} comiendo en el chat sin compartir. Egoísta de mierda, ojalá te atragantes 🐷`,
+        `El bot registra: @${senderNumber} en modo glotón asqueroso mientras los demás se mueren de hambre 🔥`,
+        `@${senderNumber} comiendo como cerdo. Seguro en la vida real también come solo porque nadie lo soporta`,
+        `Comiendo en el chat @${senderNumber}. Este maricón es tan egoísta que ni su puta madre quiere comer con él`,
+        `@${senderNumber} devorando como si no comiera hace semanas. Patético, hasta para comer das asco`,
+    ],
+
+    cringe: [
+        `@${senderNumber} generó cringe tan fuerte que el chat entero quiere vomitar y bloquearlo para siempre 😭`,
+        `El sistema registra: @${senderNumber} siendo tan cringe que hasta las putas del barrio sentirían vergüenza`,
+        `@${senderNumber} generó cringe nivel maestro. Su familia lo está viendo y quiere cambiarse de apellido 💀`,
+        `Cringe brutal de @${senderNumber}. Este hijo de puta nace para hacer que la gente sienta segunda mano vergüenza`,
+        `@${senderNumber} hizo cringe tan pesado que merece que lo linchen y lo obliguen a suicidarse en vivo`,
+    ],
+
+    aullar: [
+        `@${senderNumber} aulló como lobo solitario... porque nadie lo quiere y se va a morir solo como perro callejero 🐺`,
+        `El bot registra: @${senderNumber} aullando de lo solo y virgen que está en esta vida de mierda 💀`,
+        `@${senderNumber} aulló como perra en celo. Triste, patético y con cero dignidad 🔥`,
+        `Aullido de maricón abandonado: @${senderNumber}. Hasta los lobos se avergüenzan de él`,
+        `@${senderNumber} aullando porque nadie le da bola. Su mamá debe estar llorando de pena ajena`,
+    ],
             }
             if (soloGifCommands[comando]) {
               const options = soloGifCommands[comando]
@@ -2342,7 +2578,7 @@ if (comando === 'coger') {
             // ── PLAY ──────────────────────────────────────
             if (comando === 'play') {
               if (!argText) {
-                await sendText(sock, from, 'Ejemplo: .play bad bunny titi me pregunto', [], 'play')
+                await sendText(sock, from, 'Ejemplo: /play bad bunny titi me pregunto', [], 'play')
                 return
               }
               const loadings = [
@@ -2408,16 +2644,30 @@ if (comando === 'coger') {
             }
 
             // ── GAY/AURA ──────────────────────────────────
-            if (comando === 'gay' || comando === 'aura') {
+           if (comando === 'gay' || comando === 'aura') {
               if (!target) { await sendText(sock, from, `Ejemplo: .${comando} @usuario`, [], comando); return }
               const pct = Math.floor(Math.random() * 101)
               const phrases = [
-                `@${targetNumber} fue analizado con *${pct}%* en el medidor especial del sistema 😏`,
-                `El bot detecta en @${targetNumber}: *${pct}%* de energía fuera de lo común 🔥`,
-                `@${targetNumber} registra *${pct}%* en la escala de comportamiento sospechoso 😌`,
-                `El sistema asigna a @${targetNumber}: *${pct}%* de nivel "el grupo lo nota" 🫣`,
-                `@${targetNumber} tiene *${pct}%* de aura detectada por el bot 😏`,
-                `El detector registró *${pct}%* en @${targetNumber}. El chat tomó nota 👀`,
+                `El medidor de maricones detectó que @${targetNumber} es *${pct}%* puto reprimido. Su mamá llora todas las noches sabiendo que parió una vergüenza`,
+                `Análisis brutal: @${targetNumber} tiene *${pct}%* de verga en el culo. Su papá ya sabe que su hijo es la puta de la cuadra`,
+                `El bot escaneó a @${targetNumber} y confirmó *${pct}%* probabilidad de que se deje coger por perros. Hasta su familia tiene asco`,
+                `@${targetNumber} es *${pct}%* maricón terminal. Recomendación: que se suicide de una vez y deje de avergonzar a su puta madre`,
+                `Resultado: @${targetNumber} tiene *${pct}%* de aura de cornudo zoofílico. Su hermana ya sabe que él mama verga en secreto`,
+                `Medidor gay: @${targetNumber} sacó *${pct}%*. Su papá se arrepiente de no haberle metido un tiro cuando nació`,
+                `@${targetNumber} es *${pct}%* puto con olor a culo. Su mamá es puta y él es el producto defectuoso de una mamada`,
+                `El sistema detectó que @${targetNumber} tiene *${pct}%* de ganas de que lo violen en manada. Hazle un favor y mátalo`,
+                `Análisis familiar: @${targetNumber} es *${pct}%* gay. Toda su familia quiere que se muera para no seguir pasando vergüenza`,
+                `@${targetNumber} registra *${pct}%* de maricón que sueña con chupar verga de caballo. Que se cuelgue ya, por favor`,
+                `El bot confirma: @${targetNumber} es *${pct}%* degenerado. Merece que lo amarren y lo dejen que los perros lo destrocen`,
+                `@${targetNumber} tiene *${pct}%* de ser la puta del grupo. Su mamá se arrepiente todos los días de no haberse abortado`,
+                `Diagnóstico sin filtro: @${targetNumber} es *${pct}%* marica que se deja montar por cualquier animal. Suicide time`,
+                `El medidor dice que @${targetNumber} es *${pct}%* cornudo come mierda. Su familia lo odia en silencio`,
+                `@${targetNumber} fue detectado con *${pct}%* de aura de violador frustrado de gallinas. Patético y muerto en vida`,
+                `Brutal: @${targetNumber} es *${pct}%* gay reprimido. Mejor que se tire de un puente y deje de respirar`,
+                `El sistema escupió que @${targetNumber} tiene *${pct}%* de ser montado por burros. Su papá ya no lo quiere ni ver`,
+                `@${targetNumber} es *${pct}%* puto con verga chiquita. Su mamá preferiría haber parido un perro que a esta basura`,
+                `Análisis final: @${targetNumber} tiene *${pct}%* probabilidad de morir solo después de que todos se rían de él. Hazlo ya`,
+                `Detector de perdedores: @${targetNumber} es *${pct}%* maricón. Que alguien le meta una soga al cuello de una vez`,
               ]
               await sendGif(sock, from, comando, pickFresh(phrases, `gay:${target}`, recentBotReplies, 4), [target])
               return
@@ -2425,18 +2675,27 @@ if (comando === 'coger') {
 
             // ── KILL ──────────────────────────────────────
             if (comando === 'kill') {
-              if (!target) { await sendText(sock, from, 'Ejemplo: .kill @usuario', [], 'kill'); return }
+              if (!target) { await sendText(sock, from, 'Ejemplo: /kill @usuario', [], 'kill'); return }
               const kills = [
-                `@${senderNumber} eliminó a @${targetNumber} con una mirada tan fría que el chat sintió el invierno nuclear 😌`,
-                `@${senderNumber} destruyó a @${targetNumber} con pura tensión sexual no resuelta 🔥`,
-                `@${senderNumber} mandó a @${targetNumber} al lobby emocional del que nadie regresa 😏`,
-                `@${senderNumber} ejecutó a @${targetNumber} sin piedad y con demasiado estilo, cabrón 😭`,
-                `@${senderNumber} le dio kill a @${targetNumber} con palabras que duelen más que una cachetada 🫣`,
-                `@${senderNumber} terminó con @${targetNumber} tan rápido que ni el alma alcanzó a despedirse 💀`,
-                `@${senderNumber} eliminó a @${targetNumber} usando solo vibra tóxica y un toque de sadismo 😮‍💨`,
-                `El bot registra: @${senderNumber} asesinó emocionalmente a @${targetNumber}. Causa de muerte: quemada/roasted 🔥`,
-                `@${senderNumber} le dio el kill definitivo a @${targetNumber}. El chat ya está pidiendo terapia en grupo 😏`,
-                `@${senderNumber} borró a @${targetNumber} del mapa con una sola frase. Descansa en paz, marica 🪦`
+                `@${senderNumber} destrozó a @${targetNumber} tan fuerte que hasta su puta madre sintió vergüenza en la tumba 💀`,
+                `@${senderNumber} ejecutó a @${targetNumber} con tanta maldad que el chat quedó en silencio absoluto. Que se suicide ya`,
+                `@${senderNumber} le dio kill a @${targetNumber} tan brutal que ahora solo sirve pa' que los perros lo violen`,
+                `Con puro veneno, @${senderNumber} asesinó a @${targetNumber}. Recomendación: que se cuelgue esta noche`,
+                `@${senderNumber} eliminó a @${targetNumber} tan duro que su familia ya está planeando el funeral del maricón`,
+                `El bot registra: @${senderNumber} masacró emocionalmente a @${targetNumber}. Causa de muerte: ser un puto inútil`,
+                `@${senderNumber} le metió el kill definitivo a @${targetNumber}. Su papá se alegra de que por fin alguien lo humille`,
+                `@${senderNumber} borró del mapa a @${targetNumber} con palabras que dan ganas de cortarse las venas 🪦`,
+                `Kill brutal: @${senderNumber} destruyó a @${targetNumber}. Este cornudo ya no tiene razón pa' seguir respirando`,
+                `@${senderNumber} ejecutó a @${targetNumber} tan cabrón que hasta las putas del barrio se rieron de él`,
+                `@${senderNumber} le dio muerte lenta y dolorosa a @${targetNumber}. Que se vaya a un puente y salte de una vez`,
+                `Con sadismo puro, @${senderNumber} mató a @${targetNumber}. Su mamá se arrepiente de no haberlo abortado`,
+                `@${senderNumber} aniquiló a @${targetNumber} tan feo que merece que lo amarren y lo dejen que los vagabundos lo usen`,
+                `Kill sin piedad: @${senderNumber} destrozó al maricón de @${targetNumber}. Ya casi está listo pa' la soga`,
+                `@${senderNumber} le dio el golpe final a @${targetNumber}. Este pedazo de mierda debería estar muerto desde hace rato`,
+                `El chat es testigo de cómo @${senderNumber} humilló hasta la muerte a @${targetNumber}. Descansa en mierda, puto`,
+                `@${senderNumber} asesinó el ego de @${targetNumber} tan brutalmente que hasta Dios dijo “ya fue suficiente”`,
+                `Kill zoofílico: @${senderNumber} destruyó a @${targetNumber}. Ahora solo le queda dejarse coger por animales`,
+                `@${senderNumber} le clavó el puñal a @${targetNumber}. Su familia lo odia y él lo sabe, que se mate de una vez`,
               ]
               await sendGif(sock, from, 'kill', 
                 pickFresh(kills, `kill:${sender}`, recentBotReplies, 5), 
@@ -3148,7 +3407,7 @@ if (comando === 'coger') {
 
             if (!isGroup || !(await ensureGroupMeta())) {
               if (adminCommands.has(comando)) await sendText(sock, from, 'Ese comando solo funciona en grupos.', [], comando)
-              else await sendText(sock, from, `No conozco el comando .${comando}. Usa .menu para ver la lista.`, [], 'desconocido')
+              else await sendText(sock, from, `No conozco el comando /${comando}. Usa /menu para ver la lista.`, [], 'desconocido')
               return
             }
 
@@ -3400,7 +3659,7 @@ if (comando === 'coger') {
     const value = (args[0] || '').toLowerCase()
 
     if (!['on', 'off'].includes(value)) {
-        await sendText(sock, from, `Modo +18 actual: ${getGroupSettings(from).adult ? 'on' : 'off'}\nUsa .modo18 on o .modo18 off`, [], 'modo18')
+        await sendText(sock, from, `Modo +18 actual: ${getGroupSettings(from).adult ? 'on' : 'off'}\nUsa /modo18 on o /modo18 off`, [], 'modo18')
         return
     }
 
@@ -3792,14 +4051,14 @@ const MISTERIOS = [
                 const word = existing.word
                 const display = word.split('').map(c => existing.guessed.includes(c) ? c : '_').join(' ')
                 await sendGif(sock, from, 'ahorcado',
-                  `🎮 *Ahorcado activo, hijueputa!*\n\n${display}\n\nLetras usadas: ${existing.guessed.join(', ')}\nErrores: ${existing.errors||0}/5\nUsa *.ahorcado [letra]*\nNo vayan a matar al pobre man tan rápido`)
+                  `🎮 *Ahorcado activo, hijueputa!*\n\n${display}\n\nLetras usadas: ${existing.guessed.join(', ')}\nErrores: ${existing.errors||0}/5\nUsa */ahorcado [letra]*\nNo vayan a matar al pobre man tan rápido`)
                 return
               }
               const word = pick(PALABRAS_ADIVINA)
               gameState.set(from, { type: 'ahorcado', word, guessed: [], errors: 0 })
               const display = '_ '.repeat(word.length).trim()
               await sendGif(sock, from, 'ahorcado',
-                `🎮 *JUEGO: AHORCADO*\n\n${display}\n\n${word.length} letras\nUsa *.ahorcado [letra]* para adivinar\n5 errores y pierdes! El ganador recibe +5 karma 🌟`)
+                `🎮 *JUEGO: AHORCADO*\n\n${display}\n\n${word.length} letras\nUsa */ahorcado [letra]* para adivinar\n5 errores y pierdes! El ganador recibe +5 karma 🌟`)
               return
             }
 
@@ -3833,14 +4092,14 @@ const MISTERIOS = [
                   return
                 }
                 await sendText(sock, from, 
-                  `🎮 *Juego activo, careverga!*\nAdivina el número del 1 al 100.\nUsa *.numero [tu número]*\nIntentos: ${existing.attempts||0}/7\nNo vayan a demorar 3 años`, 
+                  `🎮 *Juego activo, careverga!*\nAdivina el número del 1 al 100.\nUsa */numero [tu número]*\nIntentos: ${existing.attempts||0}/7\nNo vayan a demorar 3 años`, 
                   [], 'numero')
                 return
               }
               const number = Math.floor(Math.random() * 100) + 1
               gameState.set(from, { type: 'numero', number, attempts: 0 })
               await sendGif(sock, from, 'numero',
-                `🎮 *ADIVINA EL NÚMERO, HIJOS DE PUTA*\n\nEstoy pensando en un número del *1 al 100*\nTienes solo *7 intentos*\nUsa *.numero [tu número]*\nEl que adivine gana +3 karma 🌟\nA ver si no son tan brutos...`)
+                `🎮 *ADIVINA EL NÚMERO, HIJOS DE PUTA*\n\nEstoy pensando en un número del *1 al 100*\nTienes solo *7 intentos*\nUsa */numero [tu número]*\nEl que adivine gana +3 karma 🌟\nA ver si no son tan brutos...`)
               return
             }
 
@@ -3858,11 +4117,11 @@ const MISTERIOS = [
             if (comando === 'letra') {
               const existing = gameState.get(from)
               if (!existing || !['acertijo','categoria','misterio'].includes(existing.type)) {
-                await sendText(sock, from, 'No hay juego activo. Usa .acertijo, .categoria o .misterio primero, baboso.', [], 'letra')
+                await sendText(sock, from, 'No hay juego activo. Usa /acertijo, /categoria o /misterio primero, baboso.', [], 'letra')
                 return
               }
               if (!argText) { 
-                await sendText(sock, from, 'Escribe tu respuesta. Ej: .letra un mapa', [], 'letra'); 
+                await sendText(sock, from, 'Escribe tu respuesta. Ej: /letra un mapa', [], 'letra'); 
                 return 
               }
               const guess = argText.toLowerCase().trim()
@@ -3874,7 +4133,7 @@ const MISTERIOS = [
                   `🎉 *CORRECTO @${senderNumber}, por fin!* \nLa respuesta era: *${existing.answer}*\n+3 karma ganado 🌟\n\nHasta las 10 del día lograste algo bueno... milagro.`, [sender])
               } else {
                 await sendGif(sock, from, 'letra',
-                  `❌ *Incorrecto @${senderNumber}, otra vez fallando.*\nIntenta de nuevo con *.letra [respuesta]*\n\nLa decepción del chat sigue en aumento...`, [sender])
+                  `❌ *Incorrecto @${senderNumber}, otra vez fallando.*\nIntenta de nuevo con */letra [respuesta]*\n\nLa decepción del chat sigue en aumento...`, [sender])
               }
               return
             }
@@ -3906,8 +4165,8 @@ const MISTERIOS = [
               const tipos = ['trivia','acertijo','numero','adivina','categoria']
               const tipo = pick(tipos)
               const extras = [
-                `🏆 *CONCURSO INICIADO, HIJOS DE PUTA!*\nEl sistema eligió: *${tipo.toUpperCase()}*\nUsa *.${tipo}* para empezar\n+10 karma y algo de dignidad para el ganador 🌟`,
-                `🏆 *MODO CONCURSO ACTIVADO!* \nJuego seleccionado: *${tipo.toUpperCase()}*\nUsa *.${tipo}* ahora mismo\nA ver si por fin alguien gana algo en esta vida...`,
+                `🏆 *CONCURSO INICIADO, HIJOS DE PUTA!*\nEl sistema eligió: *${tipo.toUpperCase()}*\nUsa */${tipo}* para empezar\n+10 karma y algo de dignidad para el ganador 🌟`,
+                `🏆 *MODO CONCURSO ACTIVADO!* \nJuego seleccionado: *${tipo.toUpperCase()}*\nUsa */${tipo}* ahora mismo\nA ver si por fin alguien gana algo en esta vida...`,
                 `🏆 *EL BOT LANZA UN CONCURSO, CAREVERGAS!*\nTipo: *${tipo.toUpperCase()}*\nEl primero en ganar se lleva +10 karma y el derecho a burlarse del resto 🫦`,
               ]
               await sendGif(sock, from, 'concurso', pick(extras))
@@ -4144,7 +4403,7 @@ const MISTERIOS = [
             }
 
             // ── FALLBACK ──────────────────────────────────
-            await sendText(sock, from, `No conozco el comando .${comando}. Usa .menu para ver la lista.\n${softInsult(sender, senderName)}`, [], 'desconocido')
+            await sendText(sock, from, `No conozco el comando /${comando}. Usa /menu para ver la lista.\n${softInsult(sender, senderName)}`, [], 'desconocido')
           })
         } catch (e) {
           console.log('Error general:', e?.stack || e?.message)
