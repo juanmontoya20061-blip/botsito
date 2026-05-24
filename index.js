@@ -68,8 +68,8 @@ const CONFIG = {
   fastMode: false,
   processOldMessages: true,
   processAppendCommands: true,
-  allowedGroupJids: ['120363428932271880@g.us', '120363408911410896@g.us','120363426224779563@g.us','120363426386164722@g.us','120363426039529201@g.us'],
-  priorityGroupNames: ['Prueba', 'Hh','Herederos de espeit 🤑','⚜️ 『 𝐕𝐀𝐍𝐓𝐀 𝐄𝐋𝐈𝐓𝐄 』⚜️','Anexó'],
+  allowedGroupJids: ['120363428932271880@g.us', '120363408911410896@g.us','120363426224779563@g.us','120363426386164722@g.us','120363426039529201@g.us','120363325088052013@g.us'],
+  priorityGroupNames: ['Prueba', 'Hh','Herederos de espeit 🤑','⚜️ 『 𝐕𝐀𝐍𝐓𝐀 𝐄𝐋𝐈𝐓𝐄 』⚜️','Anexó','Mucho cuck 🗣️'],
   onlyPriorityGroups: true,
   debugMessageEvents: false,
   maxMessageAgeMs: 10 * 60 * 1000,
@@ -1772,9 +1772,9 @@ if (stickerSource) {
             // ── PING ──────────────────────────────────────
            if (comando === 'ping') {
   const pings = [
-    'PONG. Aquí estoy, despierto mientras la mayoría de ustedes arruinan sus vidas en silencio 😏',
-    'Bot activo. Sobreviviendo a este grupo con más paciencia que un terapeuta en quiebra 😌',
-    'Presente. Observando cómo el karma cobra factura en tiempo real 🔥',
+    ' Malparida, el ping está bueno. No es mi culpa que vivas en la selva con internet de mierda 😏',
+    ' Ping perfecto, zorra. Rápido como debe ser, aunque seas una inútil😌',
+    'El ping está bueno, perra. Apúrate a responder antes de que te reemplace. 🔥',
     'PONG. Respondí más rápido de lo que dura la mayoría de sus relaciones 🫣',
     'Aquí sigo, acumulando traumas ajenos como si fueran logros 😭',
     'Bot vivo. Moral en caída libre, pero funcional... por ahora ☠️',
@@ -2022,6 +2022,8 @@ if (comando === 'coger') {
     `@${senderNumber} cogió a @${targetNumber} tan salvajemente que le reventó el culo y lo dejó sangrando como puta de esquina 🩸🥵`,
     `@${senderNumber} le metió a @${targetNumber} sin vaselina, sin piedad y con odio puro como la perra barata que es 😈`,
     `El bot registra: @${senderNumber} está destruyendo el culo de @${targetNumber} mientras llora y suplica como maricón`,
+      `El bot registra: @${senderNumber} tiene la verga tan grande que @${targetNumber} no para de rogarle que le parta el culo`,
+      `El bot registra: @${senderNumber} esta detonando tan duro a @${targetNumber} que no para de gritar pero a la vez suplica que le de mas`,
     `@${senderNumber} agarró a @${targetNumber} por el cuello y lo/la está cogiendo como animal rabioso en celo 🐕`,
     `@${senderNumber} le dio una cogida tan brutal a @${targetNumber} que mañana va a mear sangre y caminar como inválido 💀`,
     `Sistema alerta máxima: @${senderNumber} está violando sin piedad a @${targetNumber} y lo está disfrutando como psicópata 🔥`,
@@ -2336,7 +2338,9 @@ if (comando === 'coger') {
            const soloGifCommands = {
                  llorar: [
         `@${senderNumber} está llorando como la puta marica que es. Nadie te va a consolar, trágate tus lágrimas 😭`,
+             `@${senderNumber} llorando por un asterico que todo el mundo puede tener sin necesidad de esforzarse 😭`,
         `@${senderNumber} activó modo drama queen patético. Su mamá debe estar arrepentida de parir a esta vergüenza 💀`,
+             `@${senderNumber} activo el modo homosexual,llorando por una verga apestosa😭`,
         `El sistema registra: @${senderNumber} sufriendo como siempre. Llora más, maricón, a ver si alguien te quiere`,
         `@${senderNumber} llorando en el chat. Mañana seguro vuelve a mamar verga al que le rompió el corazón 😏`,
         `El bot ve a @${senderNumber} llorando y solo piensa: "qué asco de ser humano tan débil y inútil" 🔥`,
