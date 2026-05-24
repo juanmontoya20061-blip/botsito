@@ -68,8 +68,8 @@ const CONFIG = {
   fastMode: false,
   processOldMessages: true,
   processAppendCommands: true,
-  allowedGroupJids: ['120363428932271880@g.us', '120363408911410896@g.us','120363426224779563@g.us','120363426386164722@g.us','120363426039529201@g.us','120363325088052013@g.us','120363049304053172@g.us'],
-  priorityGroupNames: ['Prueba', 'Hh','Herederos de espeit 🤑','⚜️ 『 𝐕𝐀𝐍𝐓𝐀 𝐄𝐋𝐈𝐓𝐄 』⚜️','Anexó','Mucho cuck 🗣️','Matemáticas 11-4'],
+  allowedGroupJids: ['120363428932271880@g.us', '120363408911410896@g.us','120363426224779563@g.us','120363426386164722@g.us','120363426039529201@g.us','120363325088052013@g.us','120363049304053172@g.us','120363427937244740@g.us'],
+  priorityGroupNames: ['Prueba', 'Hh','Herederos de espeit 🤑','⚜️ 『 𝐕𝐀𝐍𝐓𝐀 𝐄𝐋𝐈𝐓𝐄 』⚜️','Anexó','Mucho cuck 🗣️','Matemáticas 11-4','Chismesito'],
   onlyPriorityGroups: true,
   debugMessageEvents: false,
   maxMessageAgeMs: 10 * 60 * 1000,
@@ -4336,7 +4336,6 @@ const MISTERIOS = [
     `@${tNum} su vida es tan vacía que ni el vacío se quiere acercar`,
     `@${tNum} es tan cerdo que hasta los cerdos se ofenden`,
     `@${tNum} tiene cara de "me gusta que me orinen en la boca"`,
-    `@${tNum} es la razón por la que algunas familias se arrepienten de tener hijos`,
     `@${tNum} es tan asqueroso que cuando habla dan ganas de lavarse los oídos con lejía`
 ]
               await sendGif(sock, from, 'insulto',
