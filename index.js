@@ -68,8 +68,8 @@ const CONFIG = {
   fastMode: false,
   processOldMessages: true,
   processAppendCommands: true,
-  allowedGroupJids: ['120363428932271880@g.us', '120363408911410896@g.us','120363426224779563@g.us','120363426386164722@g.us','120363426039529201@g.us','120363325088052013@g.us','120363049304053172@g.us','120363427937244740@g.us'],
-  priorityGroupNames: ['Prueba', 'Hh','Herederos de espeit 🤑','⚜️ 『 𝐕𝐀𝐍𝐓𝐀 𝐄𝐋𝐈𝐓𝐄 』⚜️','Anexó','Mucho cuck 🗣️','Matemáticas 11-4','Chismesito'],
+  allowedGroupJids: ['120363428932271880@g.us', '120363408911410896@g.us','120363426224779563@g.us','120363426386164722@g.us','120363426039529201@g.us','120363325088052013@g.us','120363049304053172@g.us','120363427937244740@g.us','120363408584058648@g.us'],
+  priorityGroupNames: ['Prueba', 'Hh','Herederos de espeit 🤑','⚜️ 『 𝐕𝐀𝐍𝐓𝐀 𝐄𝐋𝐈𝐓𝐄 』⚜️','Anexó','Mucho cuck 🗣️','Matemáticas 11-4','Chismesito','⚜️✦ 𝐈𝐍𝐆 𝐱 𝐈𝐍𝐆 ✦⚜️'],
   onlyPriorityGroups: true,
   debugMessageEvents: false,
   maxMessageAgeMs: 10 * 60 * 1000,
@@ -1397,14 +1397,6 @@ async function sendCachedGifOnly(sock, from, category, mentions = []) {
 
 async function getWelcomeImage(sock, jid) {
   try {
-    await delay(2000)
-    const ppUrl = await sock.profilePictureUrl(jid, 'image')
-    if (ppUrl) {
-      const res = await fetch(ppUrl)
-      if (res.ok) return Buffer.from(await res.arrayBuffer())
-    }
-  } catch {}
-  try {
     const files = await fs.readdir(ANIME_IMAGES_DIR)
     const images = files.filter(f => /\.(jpg|jpeg|png|gif)$/i.test(f))
     if (images.length > 0) {
@@ -1525,14 +1517,37 @@ try {
   groupName = cachedMeta?.subject || 'el grupo'
 } catch {}
         
-      const bienvenidas = [
-  `🎉 ¡Bienvenido/a @${number} a *${groupName}*!\n\nAquí la pasamos bien pero hay reglas parce, así que antes de hacer cualquier cosa *lee las reglas del grupo* 📌 No queremos problemas... todavía 😏\n\nEl grupo ya siente que su promedio de inteligencia bajó considerablemente, pero bueno, bienvenido/a igual 👀🖤`,
-  `🔥 @${number} acaba de aterrizar en *${groupName}*\n\nSea bienvenido/a a este caos organizado. Antes de meter las manos en el chat, *lee las reglas* 📌 porque aquí sí las hacemos cumplir... más o menos 😌\n\nEsperamos que seas más interesante que tu historial de malas decisiones. Suerte 💀`,
-  `👀 Ey ey ey, llegó @${number} a *${groupName}*\n\nBienvenido/a al lugar donde las neuronas se pierden y los memes abundan 🧠💨\n\nAntes de decir o hacer cualquier cosa, *lee las reglas del grupo* 📌 No es opcional parce, en serio. Dicho esto... que comience tu inevitable descenso 😈🖤`,
-  `🎊 *${groupName}* da la bienvenida oficial a @${number}\n\nEste grupo es como una mala decisión: fácil entrar, casi imposible salir sin daños emocionales 😭\n\nPero primero lo primero — *lee las reglas* 📌 antes de soltar cualquier cosa en el chat. Después no digas que no te avisamos 👀🔥`,
-  `💥 @${number} se unió a *${groupName}*\n\nBienvenido/a a este desastre con reglas. Sí, *reglas* 📌 léelas antes de hacer algo porque aquí el bot tiene memoria larga y poca paciencia 😏\n\nDisfruta, respeta, y que el karma te trate bien... o no, ya veremos 🖤`,
-]
+ const bienvenidas = [
+  `👋 *¡Bienvenido/a al grupo, @${displayName}!*\n\n` +
+  `Nos alegra tenerte aquí. Este es un espacio de *respeto, convivencia y buena vibra* 🙌\n\n` +
+  `📌 *REGLAS DEL GRUPO:*\n` +
+  `1️⃣ Respeta a todos los miembros sin excepción\n` +
+  `2️⃣ No se permiten insultos, discriminación ni acoso\n` +
+  `4️⃣ Contenido fuera de lugar será eliminado\n` +
+  `5️⃣ Los admins tienen la última palabra\n\n` +
+  `🤖 *Comandos del bot:* usa */menu* para ver todo lo que puedo hacer\n\n` +
+  `Bienvenido/a a la familia. Preséntate cuando quieras 😊`,
 
+  `🎉 *¡Hola @${displayName}, bienvenido/a!*\n\n` +
+  `Estás entrando a un grupo donde se respeta, se comparte y se la pasa bien 🔥\n\n` +
+  `📌 *Antes de empezar, lee esto:*\n` +
+  `✅ Trata a todos con respeto\n` +
+  `✅ No insultos ni peleas innecesarias\n` +
+  `✅ El contenido debe ser apropiado para el grupo\n` +
+  `✅ Si tienes un problema, habla con un admin\n\n` +
+  `📍 Usa */menu* para conocer los comandos disponibles\n\n` +
+  `¡Esperamos que disfrutes tu estadía! 🙌`,
+
+  `💫 *¡Bienvenido/a@${displayName}!*\n\n` +
+  `Este grupo tiene una comunidad activa y respetuosa. Queremos que te sientas cómodo/a desde el primer momento 😊\n\n` +
+  `📋 *Reglas básicas:*\n` +
+  `🔹 Respeto ante todo\n` +
+  `🔹 Sin contenido ofensivo\n` +
+  `🔹 Los admins moderan el grupo\n` +
+  `🔹 Ante cualquier duda, pregunta\n\n` +
+  `🤖 El bot está aquí para ayudar. Escribe */menu* para ver los comandos\n\n` +
+  `¡Bienvenido/a a bordo! 🚀`,
+]
 const welcomeText = pick(bienvenidas)
 const imageBuffer = await getWelcomeImage(sock, pid)
 
@@ -1567,7 +1582,9 @@ try {
     const pid = typeof p === 'string' ? p : p?.id || p?.phoneNumber || p?.lid || ''
     if (!pid) return
     
-    const number = displayNumber(pid)
+  const number = displayNumber(pid)
+const nick = userNickname(pid, number)
+const displayName = nick !== number ? nick : number
     
     const salidas = [
       `@${number} se fue. El sistema detectó baja calidad humana y procedió con la purga natural 🔥`,
@@ -1935,9 +1952,13 @@ if (stickerSource) {
 `/cerrargrupo /abrirgrupo /link /todos /del\n` +
 `/antilink on/off\n\n` +
 
-    `⚠️ *Sistema:* "El caos está bajo control."`
+   `⚠️ *Sistema:* "El caos está bajo control."\n\n` +
+`━━━━━━━━━━━━━━━━━━━━\n` +
+`💻 *Creado por:* @573106013616\n` +
+`━━━━━━━━━━━━━━━━━━━━`
 
-  await sendGif(sock, from, 'menu', menuText)
+
+await sendGif(sock, from, 'menu', menuText, ['573106013616@s.whatsapp.net'])
   return
 }
             // ── PERFIL ────────────────────────────────────
