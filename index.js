@@ -1542,17 +1542,21 @@ try {
 const welcomeText = pick(bienvenidas)
 const imageBuffer = await getWelcomeImage(sock, pid)
 
-if (imageBuffer) {
-  await sock.sendMessage(id, {
-    image: imageBuffer,
-    caption: welcomeText,
-    mentions: [pid],
-  }, sendOptions())
-} else {
-  await sock.sendMessage(id, {
-    text: welcomeText,
-    mentions: [pid],
-  }, sendOptions())
+try {
+  if (imageBuffer) {
+    await sock.sendMessage(id, {
+      image: imageBuffer,
+      caption: welcomeText,
+      mentions: [pid],
+    }, sendOptions())
+  } else {
+    await sock.sendMessage(id, {
+      text: welcomeText,
+      mentions: [pid],
+    }, sendOptions())
+  }
+} catch (e) {
+  console.log('❌ Error mandando bienvenida:', e.message)
 }
         // Narrador
         if (CONFIG.narratorEnabled.get(id)) {
