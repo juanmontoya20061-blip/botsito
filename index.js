@@ -1394,6 +1394,25 @@ async function sendCachedGifOnly(sock, from, category, mentions = []) {
     return false
   }
 }
+
+async function getWelcomeImage(sock, jid) {
+  try {
+    const ppUrl = await sock.profilePictureUrl(jid, 'image')
+    if (ppUrl) {
+      const res = await fetch(ppUrl)
+      if (res.ok) return Buffer.from(await res.arrayBuffer())
+    }
+  } catch {}
+  try {
+    const files = await fs.readdir(ANIME_IMAGES_DIR)
+    const images = files.filter(f => /\.(jpg|jpeg|png|gif)$/i.test(f))
+    if (images.length > 0) {
+      const chosen = images[Math.floor(Math.random() * images.length)]
+      return await fs.readFile(path.join(ANIME_IMAGES_DIR, chosen))
+    }
+  } catch {}
+  return null
+}
 async function sendEventNotice(sock, from, category, text, mentions = []) {
   await sendGif(sock, from, category, text, mentions)
 }
@@ -1429,8 +1448,6 @@ async function updateParticipant(sock, from, jid, action) {
 async function startBot() {
   if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null }
 
-  await loadKarma()
-  await loadUserMemory()
   await loadKarma()
 await loadUserMemory()
 await prepareAnimeImages() // ← agrega esta línea
@@ -1503,6 +1520,16 @@ await prepareAnimeImages() // ← agrega esta línea
 if (!pid) return
         const number = displayNumber(pid)
         const nick = userNickname(pid, number)
+
+        let groupName = 'el grupo'
+
+try {
+
+  const meta = await sock.groupMetadata(id)
+
+  groupName = meta.subject || 'el grupo'
+
+} catch {}
         
       const bienvenidas = [
   `🎉 ¡Bienvenido/a @${number} a *${groupName}*!\n\nAquí la pasamos bien pero hay reglas parce, así que antes de hacer cualquier cosa *lee las reglas del grupo* 📌 No queremos problemas... todavía 😏\n\nEl grupo ya siente que su promedio de inteligencia bajó considerablemente, pero bueno, bienvenido/a igual 👀🖤`,
@@ -1511,12 +1538,6 @@ if (!pid) return
   `🎊 *${groupName}* da la bienvenida oficial a @${number}\n\nEste grupo es como una mala decisión: fácil entrar, casi imposible salir sin daños emocionales 😭\n\nPero primero lo primero — *lee las reglas* 📌 antes de soltar cualquier cosa en el chat. Después no digas que no te avisamos 👀🔥`,
   `💥 @${number} se unió a *${groupName}*\n\nBienvenido/a a este desastre con reglas. Sí, *reglas* 📌 léelas antes de hacer algo porque aquí el bot tiene memoria larga y poca paciencia 😏\n\nDisfruta, respeta, y que el karma te trate bien... o no, ya veremos 🖤`,
 ]
-
-let groupName = 'el grupo'
-try {
-  const meta = await sock.groupMetadata(id)
-  groupName = meta.subject || 'el grupo'
-} catch {}
 
 const welcomeText = pick(bienvenidas)
 const imageBuffer = await getWelcomeImage(sock, pid)
