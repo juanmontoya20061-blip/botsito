@@ -1396,13 +1396,7 @@ async function sendCachedGifOnly(sock, from, category, mentions = []) {
 }
 
 async function getWelcomeImage(sock, jid) {
-  try {
-    const ppUrl = await sock.profilePictureUrl(jid, 'image')
-    if (ppUrl) {
-      const res = await fetch(ppUrl)
-      if (res.ok) return Buffer.from(await res.arrayBuffer())
-    }
-  } catch {}
+  // Solo usa imagen local, sin llamar a WhatsApp
   try {
     const files = await fs.readdir(ANIME_IMAGES_DIR)
     const images = files.filter(f => /\.(jpg|jpeg|png|gif)$/i.test(f))
