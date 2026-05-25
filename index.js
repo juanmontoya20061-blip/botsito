@@ -1519,7 +1519,7 @@ try {
 } catch {}
         
  const bienvenidas = [
-  `👋 *¡Bienvenido/a al grupo, @${displayName}!*\n\n` +
+  `👋 *¡Bienvenido/a al grupo,${number}!*\n\n` +
   `Nos alegra tenerte aquí. Este es un espacio de *respeto, convivencia y buena vibra* 🙌\n\n` +
   `📌 *REGLAS DEL GRUPO:*\n` +
   `1️⃣ Respeta a todos los miembros sin excepción\n` +
@@ -1529,7 +1529,7 @@ try {
   `🤖 *Comandos del bot:* usa */menu* para ver todo lo que puedo hacer\n\n` +
   `Bienvenido/a a la familia. Preséntate cuando quieras 😊`,
 
-  `🎉 *¡Hola @${displayName}, bienvenido/a!*\n\n` +
+  `🎉 *¡Hola ${number}, bienvenido/a!*\n\n` +
   `Estás entrando a un grupo donde se respeta, se comparte y se la pasa bien 🔥\n\n` +
   `📌 *Antes de empezar, lee esto:*\n` +
   `✅ Trata a todos con respeto\n` +
@@ -1539,7 +1539,7 @@ try {
   `📍 Usa */menu* para conocer los comandos disponibles\n\n` +
   `¡Esperamos que disfrutes tu estadía! 🙌`,
 
-  `💫 *¡Bienvenido/a@${displayName}!*\n\n` +
+  `💫 *¡Bienvenido/a${number}!*\n\n` +
   `Este grupo tiene una comunidad activa y respetuosa. Queremos que te sientas cómodo/a desde el primer momento 😊\n\n` +
   `📋 *Reglas básicas:*\n` +
   `🔹 Respeto ante todo\n` +
@@ -1598,7 +1598,10 @@ try {
       `@${number} salió del grupo. El karma cobra otra factura con elegancia oscura 🔥`
     ]
     
-    await sendEventNotice(sock, id, 'salida', pick(salidas), [pid])
+ await sock.sendMessage(id, {
+  text: pick(salidas),
+  mentions: [pid],
+}).catch(e => console.log('❌ Error salida:', e.message))
 
     // Narrador
     if (CONFIG.narratorEnabled.get(id)) {
