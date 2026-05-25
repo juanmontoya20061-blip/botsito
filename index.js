@@ -1396,7 +1396,14 @@ async function sendCachedGifOnly(sock, from, category, mentions = []) {
 }
 
 async function getWelcomeImage(sock, jid) {
-  // Solo usa imagen local, sin llamar a WhatsApp
+  try {
+    await delay(2000)
+    const ppUrl = await sock.profilePictureUrl(jid, 'image')
+    if (ppUrl) {
+      const res = await fetch(ppUrl)
+      if (res.ok) return Buffer.from(await res.arrayBuffer())
+    }
+  } catch {}
   try {
     const files = await fs.readdir(ANIME_IMAGES_DIR)
     const images = files.filter(f => /\.(jpg|jpeg|png|gif)$/i.test(f))
@@ -1406,9 +1413,6 @@ async function getWelcomeImage(sock, jid) {
     }
   } catch {}
   return null
-}
-async function sendEventNotice(sock, from, category, text, mentions = []) {
-  await sendGif(sock, from, category, text, mentions)
 }
 
 // sendText envía con GIF
