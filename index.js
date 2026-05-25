@@ -1495,9 +1495,10 @@ await prepareAnimeImages() // ← agrega esta línea
     if (CONFIG.onlyPriorityGroups && !isPriorityGroupJid(id)) return
 
     if (action === 'add') {
-      await Promise.allSettled((participants || []).map(async p => {
-        const pid = typeof p === 'string' ? p : p?.id || p?.phoneNumber || p?.lid || ''
-        if (!pid) return
+  console.log('🟢 Bienvenida disparada para:', participants, 'en grupo:', id) // ← aquí
+  await Promise.allSettled((participants || []).map(async p => {
+    const pid = typeof p === 'string' ? p : p?.id || p?.phoneNumber || p?.lid || ''
+    if (!pid) return
         
         const number = displayNumber(pid)
         const nick = userNickname(pid, number)
