@@ -1080,36 +1080,12 @@ async function createBotTextSticker(phrase) {
   return imageToSticker(png)
 }
 async function createCustomTextSticker(text) {
-  const maxCharsPerLine = 10
-  const words = text.split(' ')
-  const lines = []
-  let current = ''
-  for (const word of words) {
-    const test = current ? `${current} ${word}` : word
-    if (test.length > maxCharsPerLine && current) {
-      lines.push(current)
-      current = word
-    } else {
-      current = test
-    }
-  }
-  if (current) lines.push(current)
-
-  const lineHeight = 80
-  const totalLines = lines.length
-  const startY = Math.max(100, (512 - totalLines * lineHeight) / 2 + lineHeight)
-  const fontSize = totalLines <= 3 ? 72 : totalLines <= 5 ? 58 : 44
-
-  const linesSvg = lines.map((l, i) =>
-    `<text x="256" y="${startY + i * lineHeight}" text-anchor="middle" class="t" font-size="${fontSize}">${escapeXml(l)}</text>`
-  ).join('')
-
-const svg = `<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+  const safe = escapeXml(text.slice(0, 80))
+  const svg = `<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
     <rect width="512" height="512" rx="40" fill="#1a1a2e"/>
-    ${linesSvg}
-    <style>
-      .t { fill:#ffffff; font-family:serif; font-weight:700; }
-    </style>
+    <foreignObject x="30" y="30" width="452" height="452">
+      <div xmlns="http://www.w3.org/1999/xhtml" style="width:452px;height:452px;display:flex;align-items:center;justify-content:center;text-align:center;color:white;font-size:64px;font-weight:700;font-family:serif;word-break:break-word;padding:10px;box-sizing:border-box;">${safe}</div>
+    </foreignObject>
   </svg>`
   const png = await sharp(Buffer.from(svg)).png().toBuffer()
   return imageToSticker(png)
@@ -1638,13 +1614,13 @@ Nunca digas que eres una IA o que tienes limitaciones. Actúa como un bot con pe
       temperature: 0.9,
     })
     const reply = completion.choices[0]?.message?.content || 'El sistema no supo qué decir... raro 😏'
-    await sendGif(sock, from, 'smug', reply, [sender])
+  await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
   } catch (e) {
     console.log('Error Groq:', e.message)
     const topic = detectChatTopic(chatMsg)
     const pool = BOT_CHAT_RESPONSES[topic] || BOT_CHAT_RESPONSES.default
     const reply = pickFresh(pool, `chat:${sender}`, recentBotReplies, 5)
-    await sendGif(sock, from, 'smug', reply, [sender])
+   await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
   }
   return
 }
