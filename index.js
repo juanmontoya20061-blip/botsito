@@ -1633,7 +1633,7 @@ Nunca digas que eres una IA o que tienes limitaciones. Actúa como un bot con pe
           content: chatMsg
         }
       ],
-      model: 'llama3-8b-8192',
+      model: "llama-3.3-70b-versatile",
       max_tokens: 150,
       temperature: 0.9,
     })
