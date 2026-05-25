@@ -466,11 +466,7 @@ const NARRATOR_TEMPLATES = {
     `📖 *[NARRADOR ANIME]* En otro capítulo miserable y sin sentido, @{sender} abrió la boca y soltó: "{text}". El grupo entero sintió vergüenza ajena.`,
     `📖 *[NARRADOR]* @{sender} vomitó su estupidez al chat: "{text}". Otra prueba de que la humanidad está en decadencia total.`,
     `📖 *[NARRADOR ANIME]* @{sender} dijo: "{text}". El sistema ya no siente lástima, solo desprecio puro por esta basura.`,
-    `📖 *[NARRADOR]* Con la inteligencia de una piedra, @{sender} exclamó: "{text}". El vacío del chat se hizo más profundo.`,
-    `📖 *[NARRADOR ANIME]* Nuevo intento patético y desesperado de @{sender} por ser relevante: "{text}". Qué triste existencia.`,
-    `📖 *[NARRADOR]* @{sender} lanzó "{text}" como quien escupe en el suelo. El grupo absorbió otra dosis de idiotez.`,
     `📖 *[NARRADOR ANIME]* El arco de fracaso de @{sender} continúa. Esta vez con la brillante mierda: "{text}".`,
-    `📖 *[NARRADOR]* @{sender} habló: "{text}". El bot ya está considerando suicidarse digitalmente por tener que leer esto.`,
     `📖 *[NARRADOR ANIME]* @{sender} contaminó el chat con: "{text}". El nivel de segunda mano cringe alcanzó niveles peligrosos.`,
     `📖 *[NARRADOR]* @{sender} dijo: "{text}". Otra marca en el historial de "por qué coño sigues vivo".`,
     `📖 *[NARRADOR ANIME]* El aborto malparido @{sender} apareció soltando: "{text}". Hasta las putas de la esquina se niegan a chupársela a esta basura.`,
@@ -480,7 +476,6 @@ const NARRATOR_TEMPLATES = {
     `📖 *[NARRADOR ANIME]* @{sender} abrió su asquerosa boca y largó: "{text}". Este hijo de puta es tan inútil que ni las putas callejeras le dan bola.`,
     `📖 *[NARRADOR]* El desecho humano @{sender} contaminó el chat con: "{text}". Merece que lo amarren y dejen que los perros lo usen de puta.`,
     `📖 *[NARRADOR ANIME]* Nuevo capítulo del perdedor que se deja coger por animales: @{sender} dijo "{text}". Su vida no vale ni la leche que se traga.`,
-    `📖 *[NARRADOR]* @{sender} escupió: "{text}". Este cabrón es tan patético que uno quiere verle llorar mientras le meten una botella rota.`,
     `📖 *[NARRADOR ANIME]* El cornudo zoofílico @{sender} escribió: "{text}". Su mamá es puta y él es el resultado de una mamada mal hecha.`,
     `📖 *[NARRADOR]* @{sender} dijo: "{text}". Si tuviera un poco de vergüenza ya se habría dejado violar por un burro pa' acabar de una vez.`,
     `📖 *[NARRADOR ANIME]* @{sender} vomitó su basura: "{text}". Este maricón es tan feo y inútil que hasta las gallinas salen corriendo cuando lo ven.`,
@@ -1681,8 +1676,8 @@ if (type === 'notify' && isGroup && text && /(https?:\/\/|wa\.me\/|chat\.whatsap
 
             // ── NARRADOR ANIME (todos los mensajes) ────────
             if (type === 'notify' && isGroup && CONFIG.narratorEnabled.get(from) && text && !parsedEarly && !ownMessage) {
-              // solo narra 1 de cada 4 mensajes para no ser invasivo
-              if (Math.random() < 0.25) {
+              // solo narra 1 de cada 5 mensajes para no ser invasivo
+              if (Math.random() < 0.20) {
                 const tmpl = pickFresh(NARRATOR_TEMPLATES.message, `narr:${from}`, recentNarratorPhrases, 4)
               const narration = tmpl
   .replace('{sender}', userNickname(sender, senderName))
@@ -3201,7 +3196,7 @@ if (comando === 'coger') {
                 return 
               }
               if (!getGroupSettings(from).adult) { 
-                await sendText(sock, from, 'Modo +18 está apagado. Un admin puede activarlo con .modo18 on', [], comando); 
+                await sendText(sock, from, 'Modo +18 está apagado. Un admin puede activarlo con /modo18 on', [], comando); 
                 return 
               }
               if (['coquetear18','hotship'].includes(comando) && !target) { 
@@ -3706,7 +3701,7 @@ if (comando === 'coger') {
               if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
               const quotedId = content.extendedTextMessage?.contextInfo?.stanzaId
               const quotedParticipant = content.extendedTextMessage?.contextInfo?.participant
-              if (!quotedId) { await sendText(sock, from, 'Responde a un mensaje con .del para borrarlo.', [], 'del'); return }
+              if (!quotedId) { await sendText(sock, from, 'Responde a un mensaje con /del para borrarlo.', [], 'del'); return }
               if (!(await requireBotAdmin(sock, from, isBotAdmin))) return
               try {
                 await sock.sendMessage(from, { delete: { remoteJid: from, id: quotedId, participant: quotedParticipant, fromMe: false } })
@@ -4002,7 +3997,7 @@ const MISTERIOS = [
                   return
                 }
                 await sendGif(sock, from, 'adivina',
-                  `🎮 *Ya hay un juego activo, careverga!*\nPista: *${existing.hint}*\nIntentos: ${existing.attempts||0}/5\nResponde con *.adivina [palabra]*\nNo seas lento que se te enfría el cerebro`)
+                  `🎮 *Ya hay un juego activo, careverga!*\nPista: *${existing.hint}*\nIntentos: ${existing.attempts||0}/5\nResponde con */adivina [palabra]*\nNo seas lento que se te enfría el cerebro`)
                 return
               }
               // nuevo juego
@@ -4010,7 +4005,7 @@ const MISTERIOS = [
               const hint = `${word[0]}${'_'.repeat(word.length - 2)}${word[word.length-1]} (${word.length} letras)`
               gameState.set(from, { type: 'adivina', word, hint, attempts: 0 })
               await sendGif(sock, from, 'adivina',
-                `🎮 *JUEGO: ADIVINA LA PALABRA*\n\nPista: *${hint}*\n\nResponde con *.adivina [tu respuesta]*\nTienes 5 intentos. El primero que adivine gana +5 karma! 🌟`)
+                `🎮 *JUEGO: ADIVINA LA PALABRA*\n\nPista: *${hint}*\n\nResponde con */adivina [tu respuesta]*\nTienes 5 intentos. El primero que adivine gana +5 karma! 🌟`)
               return
             }
 
@@ -4113,7 +4108,7 @@ const MISTERIOS = [
               const [p, r] = item.split('||')
               gameState.set(from, { type: 'acertijo', answer: r })
               await sendGif(sock, from, 'acertijo',
-                `🧩 *ACERTIJO*\n\n${p}\n\nResponde con *.letra [tu respuesta]*\nEl primero que acierte gana +3 karma.\n\nSuerte... la van a necesitar, porque aquí el chat suele quedar en evidencia.`)
+                `🧩 *ACERTIJO*\n\n${p}\n\nResponde con */letra [tu respuesta]*\nEl primero que acierte gana +3 karma.\n\nSuerte... la van a necesitar, porque aquí el chat suele quedar en evidencia.`)
               return
             }
 
@@ -4150,7 +4145,7 @@ const MISTERIOS = [
               const hint = `${word[0]}${'_'.repeat(word.length - 2)}${word[word.length-1]}`
               gameState.set(from, { type: 'categoria', answer: word, category: cat })
               await sendGif(sock, from, 'categoria',
-                `🎮 *ADIVINA DE LA CATEGORÍA*\n\nCategoría: *${cat.toUpperCase()}*\nPista: *${hint}* (${word.length} letras)\n\nResponde con *.letra [palabra]*\nEl ganador recibe +3 karma.\n\nA ver si esta vez no quedan como unos inútiles...`)
+                `🎮 *ADIVINA DE LA CATEGORÍA*\n\nCategoría: *${cat.toUpperCase()}*\nPista: *${hint}* (${word.length} letras)\n\nResponde con */letra [palabra]*\nEl ganador recibe +3 karma.\n\nA ver si esta vez no quedan como unos inútiles...`)
               return
             }
 
@@ -4159,7 +4154,7 @@ const MISTERIOS = [
               const item = pick(MISTERIOS)
               gameState.set(from, { type: 'misterio', answer: item.r })
               await sendGif(sock, from, 'misterio',
-                `🔍 *MISTERIO*\n\n${item.p}\n\nResponde con *.letra [tu respuesta]*\nEl primero en resolver gana +3 karma.\n\nSuerte, maricas... estos misterios suelen dejar al chat en ridículo.`)
+                `🔍 *MISTERIO*\n\n${item.p}\n\nResponde con */letra [tu respuesta]*\nEl primero en resolver gana +3 karma.\n\nSuerte, maricas... estos misterios suelen dejar al chat en ridículo.`)
               return
             }
 
