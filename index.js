@@ -1021,7 +1021,7 @@ async function downloadYoutubeAudio(query) {
   const ytDlp = await ensureYtDlp()
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bot-play-'))
   const output = path.join(dir, '%(title).80s.%(ext)s')
-  const search = `ytsearch1:${query}`
+  const search = `scsearch1:${query}`
   try {
     let title = query
     try {
