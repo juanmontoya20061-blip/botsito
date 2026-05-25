@@ -1080,13 +1080,41 @@ async function createBotTextSticker(phrase) {
   return imageToSticker(png)
 }
 async function createCustomTextSticker(text) {
-  const safe = escapeXml(text.slice(0, 80))
+  const words = text.slice(0, 80).split(' ')
+  const lines = []
+  let current = ''
+  for (const word of words) {
+    const next = current ? `${current} ${word}` : word
+    if (next.length > 16) { lines.push(current || word); current = current ? word : '' }
+    else current = next
+  }
+  if (current) lines.push(current)
+
+  const totalLines = lines.length || 1
+  const fontSize = totalLines <= 2 ? 72 : totalLines <= 4 ? 56 : 42
+  const startY = 256 - ((totalLines - 1) * (fontSize + 10)) / 2
+
+  const textElements = lines.map((line, i) =>
+    `<text x="256" y="${startY + i * (fontSize + 10)}" 
+      text-anchor="middle" dominant-baseline="middle"
+      font-family="Arial,sans-serif" font-weight="bold"
+      font-size="${fontSize}" fill="white"
+      stroke="black" stroke-width="3" paint-order="stroke">
+      ${escapeXml(line)}
+    </text>`
+  ).join('')
+
   const svg = `<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
-    <rect width="512" height="512" rx="40" fill="#1a1a2e"/>
-    <foreignObject x="30" y="30" width="452" height="452">
-      <div xmlns="http://www.w3.org/1999/xhtml" style="width:452px;height:452px;display:flex;align-items:center;justify-content:center;text-align:center;color:white;font-size:64px;font-weight:700;font-family:serif;word-break:break-word;padding:10px;box-sizing:border-box;">${safe}</div>
-    </foreignObject>
+    <defs>
+      <linearGradient id="g" x1="0" x2="1" y1="0" y2="1">
+        <stop offset="0" stop-color="#0f766e"/>
+        <stop offset="1" stop-color="#f59e0b"/>
+      </linearGradient>
+    </defs>
+    <rect width="512" height="512" rx="80" fill="url(#g)"/>
+    ${textElements}
   </svg>`
+
   const png = await sharp(Buffer.from(svg)).png().toBuffer()
   return imageToSticker(png)
 }
