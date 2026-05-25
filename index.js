@@ -1048,10 +1048,10 @@ async function downloadYoutubeAudio(query) {
 
 // ── STICKER ──────────────────────────────────────────────────
 async function imageToSticker(inputBuffer) {
-  return sharp(inputBuffer, { animated: true })
+  return sharp(inputBuffer)
     .rotate()
     .resize(512, 512, { fit: 'contain', background: { r:0,g:0,b:0,alpha:0 }, withoutEnlargement: true })
-    .webp({ quality: 86, effort: 4, loop: 0 })
+    .webp({ quality: 86, effort: 4})
     .toBuffer()
 }
 
@@ -1080,22 +1080,34 @@ async function createBotTextSticker(phrase) {
   return imageToSticker(png)
 }
 async function createCustomTextSticker(text) {
-  const words = text.slice(0, 80).split(' ')
+  const words = text.slice(0, 120).split(' ')
   const lines = []
   let current = ''
+
   for (const word of words) {
     const next = current ? `${current} ${word}` : word
-    if (next.length > 16) { lines.push(current || word); current = current ? word : '' }
-    else current = next
+    if (next.length > 16) {
+      if (current) {
+        lines.push(current)
+        current = word  // ← bug fix: la palabra larga va a la siguiente línea
+      } else {
+        lines.push(word) // ← palabra sola que ya es larga, igual se agrega
+        current = ''
+      }
+    } else {
+      current = next
+    }
   }
   if (current) lines.push(current)
 
   const totalLines = lines.length || 1
   const fontSize = totalLines <= 2 ? 72 : totalLines <= 4 ? 56 : 42
-  const startY = 256 - ((totalLines - 1) * (fontSize + 10)) / 2
+  const lineHeight = fontSize + 10
+  const blockHeight = totalLines * lineHeight
+  const startY = (512 - blockHeight) / 2 + fontSize / 2  // ← centrado real en 512px
 
   const textElements = lines.map((line, i) =>
-    `<text x="256" y="${startY + i * (fontSize + 10)}" 
+    `<text x="256" y="${startY + i * lineHeight}" 
       text-anchor="middle" dominant-baseline="middle"
       font-family="Arial,sans-serif" font-weight="bold"
       font-size="${fontSize}" fill="white"
@@ -1118,7 +1130,6 @@ async function createCustomTextSticker(text) {
   const png = await sharp(Buffer.from(svg)).png().toBuffer()
   return imageToSticker(png)
 }
-
 // ── SVG FALLBACK ─────────────────────────────────────────────
 function escapeXml(v = '') {
   return String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;')
@@ -1340,6 +1351,31 @@ if (CONFIG.fastMode) {
     return false
   }
 }
+const ANIME_IMAGES_DIR = '.cache/images'
+const ANIME_IMAGE_URLS = [
+  'https://m.media-amazon.com/images/I/61LX2pQX5eL._AC_UF894,1000_QL80_.jpg',
+  'https://gamek.mediacdn.vn/133514250583805952/2022/5/27/photo-1-16536461798041881503069.jpg',
+  'https://www.shutterstock.com/image-illustration/anime-girl-wallpaper-600nw-1922163350.jpg',
+]
+
+async function prepareAnimeImages() {
+  await fs.mkdir(ANIME_IMAGES_DIR, { recursive: true })
+  for (let i = 0; i < ANIME_IMAGE_URLS.length; i++) {
+    const dest = path.join(ANIME_IMAGES_DIR, `anime_${i}.jpg`)
+    try {
+      await fs.access(dest) // ya existe, skip
+    } catch {
+      try {
+        const res = await fetch(ANIME_IMAGE_URLS[i])
+        const buf = Buffer.from(await res.arrayBuffer())
+        await fs.writeFile(dest, buf)
+        console.log(`Imagen anime descargada: anime_${i}.jpg`)
+      } catch (e) {
+        console.log(`Error descargando imagen anime ${i}:`, e.message)
+      }
+    }
+  }
+}
 
 async function sendTextOnly(sock, from, text, mentions = []) {
   await sock.sendMessage(from, { text, mentions }).catch(err => console.log('Error text only:', err.message))
@@ -1395,6 +1431,9 @@ async function startBot() {
 
   await loadKarma()
   await loadUserMemory()
+  await loadKarma()
+await loadUserMemory()
+await prepareAnimeImages() // ← agrega esta línea
 
   const { state, saveCreds } = await useMultiFileAuthState('auth_info')
   const { version } = await fetchLatestBaileysVersion()
@@ -1463,26 +1502,35 @@ async function startBot() {
         const number = displayNumber(pid)
         const nick = userNickname(pid, number)
         
-       const bienvenidas = [
-    `Bienvenido/a @${number}. El grupo ya siente que su promedio de inteligencia acaba de bajar considerablemente 😏`,
-    `@${number} se unió. Que comience tu inevitable descenso al arrepentimiento 🔥`,
-    `Llegó @${number}. El bot ya está calculando cuánto tiempo tardarás en avergonzarte de haber entrado aquí 👀`,
-    `Bienvenido/a @${number}. Este grupo es como una mala decisión: fácil entrar, casi imposible salir sin daños emocionales 😌`,
-    `@${number} ha entrado. El chat agradece el nuevo contenido... aunque sea de baja calidad 🫣`,
-    `Oh, mira quién decidió unirse... @${number}. El sistema te da la bienvenida con la misma emoción que siente un dentista ante una caries avanzada 😈`,
-    `@${number} se unió al grupo. Recuerda: aquí no juzgamos... solo archivamos tus errores para futuras burlas 🖤`,
-    `Bienvenido/a @${number}. Esperamos que seas más interesante que tu historial de malas decisiones 😏`,
-    `@${number} presente. El bot ya tomó nota de tu llegada. Buena suerte intentando no ser otro caso triste en este grupo 🔥`,
-    `Llegaste @${number}. Este lugar es como tu vida: prometedor al principio, pero mayormente decepcionante después 😌`,
-    `@${number} entró. El promedio de dignidad del grupo acaba de bajar un par de puntos. Bienvenido/a`,
-    `Bienvenido/a @${number}. Prepárate para descubrir lo poco interesante que puedes llegar a ser frente a tanta gente 😏`,
-    `@${number} se unió. El sistema ya está apostando cuánto tardarás en arrepentirte de esta decisión 💀`,
-    `Llegó @${number}. Que empiece tu temporada de humillaciones suaves y traumas progresivos 🔥`,
-    `@${number} ha entrado al chat. Intenta no ser tan olvidable como los demás... aunque probablemente falles 😌`
+      const bienvenidas = [
+  `🎉 ¡Bienvenido/a @${number} a *${groupName}*!\n\nAquí la pasamos bien pero hay reglas parce, así que antes de hacer cualquier cosa *lee las reglas del grupo* 📌 No queremos problemas... todavía 😏\n\nEl grupo ya siente que su promedio de inteligencia bajó considerablemente, pero bueno, bienvenido/a igual 👀🖤`,
+  `🔥 @${number} acaba de aterrizar en *${groupName}*\n\nSea bienvenido/a a este caos organizado. Antes de meter las manos en el chat, *lee las reglas* 📌 porque aquí sí las hacemos cumplir... más o menos 😌\n\nEsperamos que seas más interesante que tu historial de malas decisiones. Suerte 💀`,
+  `👀 Ey ey ey, llegó @${number} a *${groupName}*\n\nBienvenido/a al lugar donde las neuronas se pierden y los memes abundan 🧠💨\n\nAntes de decir o hacer cualquier cosa, *lee las reglas del grupo* 📌 No es opcional parce, en serio. Dicho esto... que comience tu inevitable descenso 😈🖤`,
+  `🎊 *${groupName}* da la bienvenida oficial a @${number}\n\nEste grupo es como una mala decisión: fácil entrar, casi imposible salir sin daños emocionales 😭\n\nPero primero lo primero — *lee las reglas* 📌 antes de soltar cualquier cosa en el chat. Después no digas que no te avisamos 👀🔥`,
+  `💥 @${number} se unió a *${groupName}*\n\nBienvenido/a a este desastre con reglas. Sí, *reglas* 📌 léelas antes de hacer algo porque aquí el bot tiene memoria larga y poca paciencia 😏\n\nDisfruta, respeta, y que el karma te trate bien... o no, ya veremos 🖤`,
 ]
-        
-        await sendEventNotice(sock, id, 'bienvenida', pick(bienvenidas), [pid])
-        
+
+let groupName = 'el grupo'
+try {
+  const meta = await sock.groupMetadata(id)
+  groupName = meta.subject || 'el grupo'
+} catch {}
+
+const welcomeText = pick(bienvenidas)
+const imageBuffer = await getWelcomeImage(sock, pid)
+
+if (imageBuffer) {
+  await sock.sendMessage(id, {
+    image: imageBuffer,
+    caption: welcomeText,
+    mentions: [pid],
+  }, sendOptions())
+} else {
+  await sock.sendMessage(id, {
+    text: welcomeText,
+    mentions: [pid],
+  }, sendOptions())
+}
         // Narrador
         if (CONFIG.narratorEnabled.get(id)) {
           const tmpl = pick(NARRATOR_TEMPLATES.join)
@@ -1501,7 +1549,6 @@ async function startBot() {
     const number = displayNumber(pid)
     
     const salidas = [
-      `@${number} ha abandonado el grupo. El promedio de inteligencia del chat acaba de subir considerablemente 😌`,
       `@${number} se fue. El sistema detectó baja calidad humana y procedió con la purga natural 🔥`,
       `@${number} salió del grupo. Probablemente regresó a su hábitat natural de bajo rendimiento 🫣`,
       `@${number} decidió abandonar el chat. El universo sigue equilibrando sus errores ☠️`,
