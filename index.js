@@ -1521,14 +1521,10 @@ if (!pid) return
         const number = displayNumber(pid)
         const nick = userNickname(pid, number)
 
-        let groupName = 'el grupo'
-
+    let groupName = 'el grupo'
 try {
-
-  const meta = await sock.groupMetadata(id)
-
-  groupName = meta.subject || 'el grupo'
-
+  const cachedMeta = groupMetaCache.get(id)?.meta
+  groupName = cachedMeta?.subject || 'el grupo'
 } catch {}
         
       const bienvenidas = [
