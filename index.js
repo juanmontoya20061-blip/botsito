@@ -1396,6 +1396,7 @@ async function sendCachedGifOnly(sock, from, category, mentions = []) {
 }
 
 async function getWelcomeImage(sock, jid) {
+  // Solo usa imagen local, sin llamar a WhatsApp
   try {
     const files = await fs.readdir(ANIME_IMAGES_DIR)
     const images = files.filter(f => /\.(jpg|jpeg|png|gif)$/i.test(f))
@@ -1583,8 +1584,7 @@ try {
     if (!pid) return
     
   const number = displayNumber(pid)
-const nick = userNickname(pid, number)
-const displayName = nick !== number ? nick : number
+
     
     const salidas = [
       `@${number} se fue. El sistema detectó baja calidad humana y procedió con la purga natural 🔥`,
