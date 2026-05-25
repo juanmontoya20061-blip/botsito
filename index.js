@@ -1497,9 +1497,10 @@ await prepareAnimeImages() // ← agrega esta línea
     if (action === 'add') {
   console.log('🟢 Bienvenida disparada para:', participants, 'en grupo:', id) // ← aquí
   await Promise.allSettled((participants || []).map(async p => {
-    const pid = typeof p === 'string' ? p : p?.id || p?.phoneNumber || p?.lid || ''
-    if (!pid) return
-        
+  const pid = typeof p === 'string' ? p : p?.phoneNumber 
+  ? `${p.phoneNumber}@s.whatsapp.net` 
+  : p?.id || p?.lid || ''
+if (!pid) return
         const number = displayNumber(pid)
         const nick = userNickname(pid, number)
         
