@@ -1989,7 +1989,7 @@ if (stickerSource) {
     `/cama @u /celos @u /mirame @u /tentacion @u\n` +
     `/pecado @u /amante @u /zurcir @u /bañar @u\n` +
     `/despertar @u /fantasía /calificame /descripcion\n` +
-    `/novio /novia /esposo /esposa /ex /dormir2\n\n` +
+    `/novio /novia /esposo /esposa /ex /dormir2 /marry /divorce /family /aceptar /rechazar\n\n` +
 
     `*🔞 MODO ADULTO (admins)*\n` +
     `/modo18 on/off /caliente /coquetear18 @u\n` +
