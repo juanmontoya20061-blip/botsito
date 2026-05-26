@@ -90,6 +90,7 @@ const GIF_CACHE_DIR = path.join(__dirname, '.cache', 'gifs')
 const INSTANCE_LOCK_FILE = path.join(__dirname, 'bot.lock')
 const DATA_DIR = path.join(__dirname, '.data')
 const KARMA_FILE = path.join(DATA_DIR, 'karma.json')
+const MARRIAGES_FILE = path.join(DATA_DIR, 'marriages.json')
 const USER_MEMORY_FILE = path.join(DATA_DIR, 'users.json')
 
 // ── CONSTANTES ──────────────────────────────────────────────
@@ -108,6 +109,7 @@ const recentJudgePhrases = new Map()      // groupJid -> string[]
 const recentBotReplies = new Map()        // jid -> string[]
 const gameState = new Map()  // groupJid -> { type, word, hint, attempts, category }
 let karmaData = {}      // { groupJid: { userJid: number } }
+let marriagesData = {} // { userJid: { spouse: userJid, date: timestamp } }
 let userMemory = {}     // { userJid: { name, interactions, lastSeen, mood, nickname } }
 let ytDlpReady = null
 let reconnectTimer = null
@@ -157,6 +159,46 @@ async function saveUserMemory() {
   await fs.writeFile(USER_MEMORY_FILE, JSON.stringify(userMemory, null, 2)).catch(() => {})
 }
 
+async function loadMarriages() {
+  try {
+    const raw = await fs.readFile(MARRIAGES_FILE, 'utf8')
+    marriagesData = JSON.parse(raw)
+  } catch { marriagesData = {} }
+}
+
+async function saveMarriages() {
+  await ensureDataDir()
+  await fs.writeFile(MARRIAGES_FILE, JSON.stringify(marriagesData, null, 2)).catch(() => {})
+}
+
+function getMarriage(jid) {
+  const key = jid.split(':')[0]
+  return marriagesData[key] || null
+}
+
+function setMarriage(jid1, jid2) {
+  const k1 = jid1.split(':')[0]
+  const k2 = jid2.split(':')[0]
+  const date = Date.now()
+  marriagesData[k1] = { spouse: k2, date }
+  marriagesData[k2] = { spouse: k1, date }
+  saveMarriages()
+}
+
+function deleteMarriage(jid) {
+  const key = jid.split(':')[0]
+  const marriage = marriagesData[key]
+  if (marriage?.spouse) {
+    delete marriagesData[marriage.spouse]
+  }
+  delete marriagesData[key]
+  saveMarriages()
+}
+
+function daysSince(timestamp) {
+  return Math.floor((Date.now() - timestamp) / (1000 * 60 * 60 * 24))
+}
+
 function getUserProfile(jid) {
   const key = jid.split(':')[0]
   if (!userMemory[key]) {
@@ -197,6 +239,8 @@ const COMMAND_GIFS = {
   chatid:'smug', diaggrupo:'smug', bienvenida:'wave', salida:'cry',
   antilink:'slap', sticker:'happy', sticker_error:'cry', desconocido:'wink',
   ejemplo:'poke', permiso:'slap', bot_admin:'smug',
+  marry:'kiss', divorce:'cry', family:'cuddle',
+  aceptar:'kiss', rechazar:'cry',
   besar:'kiss', abrazar:'hug', golpear:'slap', patear:'kick',
   acariciar:'pat', morder:'bite', picar:'poke', chocar:'highfive',
   llorar:'cry', bailar:'dance', aplaudir:'happy', regalar:'happy',
@@ -250,9 +294,10 @@ const KNOWN_COMMANDS = new Set([
   // nuevos explícitos
 'karma','topkarma','narrador','juez','apodo','perfil','duel','gay','aura','texto','coger',
   'cama','celos','mirame','tentacion','pecado','fantasía','calificame','descripcion',
+
   'novio','novia','esposo','esposa','amante','ex','zurcir','bañar','despertar','dormir2',
 'adivina','ahorcado','letra','numero','concurso','acertijo','misterio','categoria',
-  'clima','chiste','curiosidad','fact','consejo','horoscopo','frase','insulto','elogio',
+  'clima','chiste','curiosidad','fact','consejo','horoscopo','frase','insulto','elogio','marry','divorce','family','aceptar','rechazar',
 ])
 
 const FALLBACK_GIF_CATEGORIES = [
@@ -1441,6 +1486,7 @@ async function startBot() {
 
   await loadKarma()
 await loadUserMemory()
+await loadMarriages()
 await prepareAnimeImages() // ← agrega esta línea
 
   const { state, saveCreds } = await useMultiFileAuthState('auth_info')
@@ -4496,6 +4542,157 @@ const MISTERIOS = [
                 `${pick(climas)}\n\n_Pronóstico del bot. Si se cumple el drama no nos hacemos responsables, hijueputas 😌_`)
               return
             }
+
+            // ── MARRY ─────────────────────────────────────────────────
+if (comando === 'marry') {
+  if (!target) {
+    await sendText(sock, from, 'Ejemplo: /marry @usuario 💍', [], 'marry')
+    return
+  }
+  if (sameJid(sender, target)) {
+    await sendGif(sock, from, 'marry', `@${senderNumber} intentó casarse consigo mismo... el nivel de soledad es preocupante 😭`, [sender])
+    return
+  }
+
+  const myMarriage = getMarriage(sender)
+  if (myMarriage) {
+    await sendGif(sock, from, 'marry',
+      `@${senderNumber} ya está casado/a con @${displayNumber(myMarriage.spouse + '@s.whatsapp.net')} hace ${daysSince(myMarriage.date)} días 💍\nUsa /divorce primero si quieres ser un/a infiel 😏`,
+      [sender])
+    return
+  }
+
+  const targetMarriage = getMarriage(target)
+  if (targetMarriage) {
+    await sendGif(sock, from, 'marry',
+      `@${targetNumber} ya está casado/a... y tú aquí intentando ser el/la amante 😈\nBusca a alguien disponible, careverga`,
+      [sender, target])
+    return
+  }
+
+  // Propuesta pendiente — se guarda en memoria temporal
+  if (!global.marriageProposals) global.marriageProposals = new Map()
+  global.marriageProposals.set(`${from}:${targetNumber}`, { from: sender, to: target, ts: Date.now() })
+
+  const proposals = [
+    `💍 @${senderNumber} le propuso matrimonio a @${targetNumber}!\n\n@${targetNumber} responde con */aceptar* o */rechazar* en los próximos 5 minutos\n\nEl chat espera ansioso... 👀`,
+    `💍 Sorpresa inesperada: @${senderNumber} quiere casarse con @${targetNumber}!\n\nTienes 5 minutos para decidir, @${targetNumber}. */aceptar* o */rechazar* 😏`,
+    `💍 @${senderNumber} se arrodilló (emocionalmente) y le ofreció el anillo a @${targetNumber}\n\n@${targetNumber}, el chat entero está mirando. */aceptar* o */rechazar* 🔥`,
+  ]
+
+  await sendGif(sock, from, 'marry', pick(proposals), [sender, target])
+
+  // Auto-cancelar propuesta después de 5 minutos
+  setTimeout(() => {
+    const key = `${from}:${targetNumber}`
+    if (global.marriageProposals?.has(key)) {
+      global.marriageProposals.delete(key)
+    }
+  }, 5 * 60 * 1000)
+  return
+}
+
+// ── ACEPTAR/RECHAZAR PROPUESTA ─────────────────────────────
+if (comando === 'aceptar' || comando === 'rechazar') {
+  if (!global.marriageProposals) global.marriageProposals = new Map()
+
+  // Buscar si hay propuesta para este usuario en este grupo
+  let proposalKey = null
+  let proposal = null
+  for (const [key, val] of global.marriageProposals.entries()) {
+    if (key.startsWith(from + ':') && sameJid(val.to, sender)) {
+      proposalKey = key
+      proposal = val
+      break
+    }
+  }
+
+  if (!proposal) {
+    await sendText(sock, from, 'No tienes propuestas de matrimonio pendientes 😌', [], 'marry')
+    return
+  }
+
+  global.marriageProposals.delete(proposalKey)
+
+  if (comando === 'rechazar') {
+    const rechazos = [
+      `💔 @${senderNumber} rechazó la propuesta de @${displayNumber(proposal.from)}\n\nOtra vez solo/a en el mundo, @${displayNumber(proposal.from)} 😭\nEl chat sintió el cringe desde aquí`,
+      `💔 Rechazo brutal: @${senderNumber} dijo NO a @${displayNumber(proposal.from)}\n\nEso duele más que una patada 😏\nEl bot envía condolencias`,
+      `💔 @${senderNumber} rechazó al/a la pobre @${displayNumber(proposal.from)}\n\nQue alguien le dé un abrazo... o no 😈`,
+    ]
+    await sendGif(sock, from, 'divorce', pick(rechazos), [sender, proposal.from])
+    addKarma(from, proposal.from, -2)
+    return
+  }
+
+  // Aceptar
+  setMarriage(proposal.from, proposal.to)
+  addKarma(from, proposal.from, 10)
+  addKarma(from, proposal.to, 10)
+
+  const bodas = [
+    `💍 *¡SE CASARON, HIJOS DE PUTA!* 💍\n\n@${displayNumber(proposal.from)} y @${senderNumber} ahora son pareja oficial\n\nQue dure más que la mayoría de relaciones de este grupo... o sea mínimo 3 días 😏`,
+    `💒 *BODA EN EL CHAT* 💒\n\n@${displayNumber(proposal.from)} ❤️ @${senderNumber}\n\nEl bot los declara oficialmente casados/as\nFecha de divorcio estimada: pronto 🔥`,
+    `💍 *¡ACEPTÓ!* El chat tiene nueva pareja oficial\n\n@${displayNumber(proposal.from)} + @${senderNumber} = caos romántico asegurado\n\n+10 karma para ambos 🌟`,
+  ]
+  await sendGif(sock, from, 'marry', pick(bodas), [proposal.from, proposal.to])
+  return
+}
+
+// ── DIVORCE ────────────────────────────────────────────────
+if (comando === 'divorce') {
+  const myMarriage = getMarriage(sender)
+  if (!myMarriage) {
+    await sendGif(sock, from, 'divorce',
+      `@${senderNumber} quiere divorciarse pero ni casado/a está 😭\nNi en el chat te quieren, parce`,
+      [sender])
+    return
+  }
+
+  const spouseNum = displayNumber(myMarriage.spouse + '@s.whatsapp.net')
+  const dias = daysSince(myMarriage.date)
+  deleteMarriage(sender)
+  addKarma(from, sender, -5)
+
+  const divorcios = [
+    `💔 *DIVORCIO PROCESADO* 💔\n\n@${senderNumber} y @${spouseNum} se separaron después de ${dias} días\n\nEl bot no llora... pero casi 😭`,
+    `💔 @${senderNumber} terminó su matrimonio de ${dias} días con @${spouseNum}\n\nOtra estadística de fracaso añadida al sistema 🔥`,
+    `💔 *El amor duró ${dias} días* 😏\n\n@${senderNumber} decidió ser libre... y solo/a\n-5 karma por romper corazones`,
+  ]
+  await sendGif(sock, from, 'divorce', pick(divorcios), [sender])
+  return
+}
+
+// ── FAMILY ─────────────────────────────────────────────────
+if (comando === 'family') {
+  const myMarriage = getMarriage(sender)
+  if (!myMarriage) {
+    await sendGif(sock, from, 'family',
+      `@${senderNumber} no tiene familia aquí 😭\nSoltero/a y solo/a como siempre\nUsa /marry para cambiar eso`,
+      [sender])
+    return
+  }
+
+  const spouseJid = myMarriage.spouse + '@s.whatsapp.net'
+  const spouseNum = displayNumber(spouseJid)
+  const dias = daysSince(myMarriage.date)
+  const karma1 = getKarma(from, sender)
+  const karma2 = getKarma(from, spouseJid)
+
+  await sendGif(sock, from, 'family',
+    `👨‍👩‍👧 *FAMILIA DE @${senderNumber}*\n\n` +
+    `💍 Casado/a con: @${spouseNum}\n` +
+    `📅 Llevan juntos: ${dias} días\n` +
+    `💫 Tu karma: ${karma1}\n` +
+    `💫 Karma de tu pareja: ${karma2}\n\n` +
+    (dias < 1 ? '🆕 Recién casados/as. El desastre acaba de empezar 😏' :
+     dias < 7 ? '🌱 Relación tierna. Todavía no se odian... paciencia 😌' :
+     dias < 30 ? '🔥 Sobrevivieron más de una semana. El bot está sorprendido' :
+     '🏆 Veteranos del amor en el chat. Respeto 👀'),
+    [sender, spouseJid]
+  )
+  return
+}
 
             // ── FALLBACK ──────────────────────────────────
             await sendText(sock, from, `No conozco el comando /${comando}. Usa /menu para ver la lista.\n${softInsult(sender, senderName)}`, [], 'desconocido')
