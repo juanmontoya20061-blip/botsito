@@ -2717,7 +2717,7 @@ if (comando === 'coger') {
 
             // ── SHIP ──────────────────────────────────────
             if (comando === 'ship') {
-              if (!target) { await sendText(sock, from, 'Ejemplo: .ship @usuario', [], 'ship'); return }
+              if (!target) { await sendText(sock, from, 'Ejemplo: /ship @usuario', [], 'ship'); return }
               const pct = Math.floor(Math.random() * 101)
               const label = pct > 80 ? 'ALERTA: esto ya es peligroso, van a terminar cogiendo o matándose 😏🔥' :
                 pct > 60 ? 'Química fuerte... demasiado fuerte para ser sano 🫦' :
@@ -2741,7 +2741,7 @@ if (comando === 'coger') {
 
             // ── GAY/AURA ──────────────────────────────────
            if (comando === 'gay' || comando === 'aura') {
-              if (!target) { await sendText(sock, from, `Ejemplo: .${comando} @usuario`, [], comando); return }
+              if (!target) { await sendText(sock, from, `Ejemplo: /${comando} @usuario`, [], comando); return }
               const pct = Math.floor(Math.random() * 101)
               const phrases = [
                 `El medidor de maricones detectó que @${targetNumber} es *${pct}%* puto reprimido. Su mamá llora todas las noches sabiendo que parió una vergüenza`,
@@ -2969,7 +2969,7 @@ if (comando === 'coger') {
               const userChoice = (args[0] || '').toLowerCase()
               
               if (!options.includes(userChoice)) { 
-                await sendText(sock, from, 'Ejemplo: .ppt piedra\nO .ppt piedra @usuario\n\nOpciones: piedra, papel o tijera', [], 'ppt'); 
+                await sendText(sock, from, 'Ejemplo: /ppt piedra\nO .ppt piedra @usuario\n\nOpciones: piedra, papel o tijera', [], 'ppt'); 
                 return 
               }
 
@@ -3053,7 +3053,7 @@ if (comando === 'coger') {
             if (comando === 'elegir') {
               const choices = argText.split('|').map(s => s.trim()).filter(Boolean)
               if (choices.length < 2) { 
-                await sendText(sock, from, 'Ejemplo: .elegir ir a gym | seguir siendo un deprimido | morir en el intento', [], 'elegir'); 
+                await sendText(sock, from, 'Ejemplo: /elegir ir a gym | seguir siendo un deprimido | morir en el intento', [], 'elegir'); 
                 return 
               }
               
@@ -3281,7 +3281,7 @@ if (comando === 'coger') {
 
             // ── REVERSE ───────────────────────────────────
             if (comando === 'reverse') {
-              if (!argText) { await sendText(sock, from, 'Ejemplo: .reverse el bot es genio', [], 'reverse'); return }
+              if (!argText) { await sendText(sock, from, 'Ejemplo: /reverse el bot es genio', [], 'reverse'); return }
               await sendGif(sock, from, 'reverse', `🔄 ${argText.split('').reverse().join('')}`)
               return
             }
@@ -3297,7 +3297,7 @@ if (comando === 'coger') {
                 return 
               }
               if (['coquetear18','hotship'].includes(comando) && !target) { 
-                await sendText(sock, from, `Ejemplo: .${comando} @usuario`, [], comando); 
+                await sendText(sock, from, `Ejemplo: /${comando} @usuario`, [], comando); 
                 return 
               }
 
@@ -3456,7 +3456,7 @@ if (comando === 'coger') {
             // ── 8BALL ─────────────────────────────────────
             if (comando === '8ball') {
               if (!argText) { 
-                await sendText(sock, from, 'Ejemplo: .8ball voy a ser rico?\nO .8ball me va a dejar mi ex?', [], '8ball'); 
+                await sendText(sock, from, 'Ejemplo: /8ball voy a ser rico?\nO .8ball me va a dejar mi ex?', [], '8ball'); 
                 return 
               }
 
@@ -3528,7 +3528,7 @@ if (comando === 'coger') {
             if (comando === 'kick' || comando === 'banear') {
               if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
               if (!target) { 
-                await sendText(sock, from, `Ejemplo: .${comando} @usuario`, [], comando); 
+                await sendText(sock, from, `Ejemplo: /${comando} @usuario`, [], comando); 
                 return 
               }
               if (!(await requireBotAdmin(sock, from, isBotAdmin))) return
@@ -3575,7 +3575,7 @@ if (comando === 'coger') {
             if (comando === 'promote' || comando === 'demote') {
               if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
               if (!target) { 
-                await sendText(sock, from, `Ejemplo: .${comando} @usuario`, [], comando); 
+                await sendText(sock, from, `Ejemplo: /${comando} @usuario`, [], comando); 
                 return 
               }
               if (!(await requireBotAdmin(sock, from, isBotAdmin))) return
@@ -3627,7 +3627,7 @@ if (comando === 'coger') {
             // ── WARN/UNWARN/WARNINGS ──────────────────────
             if (comando === 'warn') {
               if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
-              if (!target) { await sendText(sock, from, 'Ejemplo: .warn @usuario', [], 'warn'); return }
+              if (!target) { await sendText(sock, from, 'Ejemplo: /warn @usuario', [], 'warn'); return }
               const key = warningKey(from, target)
               const count = (warnings.get(key)||0) + 1
               warnings.set(key, count)
@@ -3646,7 +3646,7 @@ if (comando === 'coger') {
 
             if (comando === 'unwarn') {
               if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
-              if (!target) { await sendText(sock, from, 'Ejemplo: .unwarn @usuario', [], 'unwarn'); return }
+              if (!target) { await sendText(sock, from, 'Ejemplo: /unwarn @usuario', [], 'unwarn'); return }
               const key = warningKey(from, target)
               const count = Math.max(0, (warnings.get(key)||0) - 1)
               if (count) warnings.set(key, count); else warnings.delete(key)
@@ -3656,7 +3656,7 @@ if (comando === 'coger') {
             }
 
             if (comando === 'warnings') {
-              if (!target) { await sendText(sock, from, 'Ejemplo: .warnings @usuario', [], 'warnings'); return }
+              if (!target) { await sendText(sock, from, 'Ejemplo: /warnings @usuario', [], 'warnings'); return }
               const count = warnings.get(warningKey(from, target)) || 0
               await sendGif(sock, from, 'warnings', `Advertencias de @${displayNumber(target)}: ${count}/${WARN_LIMIT}`, [target])
               return
@@ -3973,7 +3973,7 @@ if (comando === 'coger') {
 }
 
             if (picantesTarget[comando]) {
-              if (!target) { await sendText(sock, from, `Ejemplo: .${comando} @usuario`, [], comando); return }
+              if (!target) { await sendText(sock, from, `Ejemplo: /${comando} @usuario`, [], comando); return }
               const msg2 = pickFresh(picantesTarget[comando], `pic:${comando}:${sender}`, recentBotReplies, 4)
               addKarma(from, sender, 1)
               addKarma(from, target, 1)
