@@ -1959,7 +1959,7 @@ if (stickerSource) {
 
   const menuText = header +
     `*💬 CHAT DIRECTO CON EL BOT*\n` +
-    `Inicia tu mensaje con */* para hablar conmigo\n\n` +
+    `Inicia tu mensaje con *!* para hablar conmigo\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `*👤 PERFIL & SOCIAL*\n` +
@@ -2042,7 +2042,7 @@ if (stickerSource) {
     `/todos /del /antilink on/off\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `*⚙️ SISTEMA (owner)*\n` +
+    `*⚙️ SISTEMA (solo el propietario)*\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `/botoff /boton /broadcast\n` +
     `/rapido /animado /debugadmin\n\n` +
