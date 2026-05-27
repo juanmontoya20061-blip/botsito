@@ -2020,7 +2020,7 @@ if (stickerSource) {
     `/pecado /amante /zurcir /bañar\n` +
     `/despertar /fantasía /calificame\n` +
     `/descripcion /novio /novia\n` +
-    `/esposo /esposa /ex /dormir2\n\n` +
+    `/esposo /esposa /ex /dormir2\ _(todos usan @usuario)_n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `*🔞 ADULTO (admins)*\n` +
