@@ -266,7 +266,8 @@ const COMMAND_GIFS = {
   pecado:'smug', fantasía:'blush', calificame:'smug', descripcion:'smug',
   novio:'cuddle', novia:'cuddle', esposo:'cuddle', esposa:'cuddle',
   amante:'kiss', ex:'cry', zurcir:'slap', bañar:'wave',
-  despertar:'pat', dormir2:'sleepy',
+  despertar:'pat', dormir2:'sleepy',miedo: 'scared',real: 'stare',
+
   // nuevas categorías con GIFs variados
   reir:'laugh', carcajada:'laugh', asentir:'nod', pulgar:'thumbsup',
   mirar:'stare', facepalm:'facepalm', aburrir:'bored', confundir:'confused',
@@ -296,8 +297,8 @@ const KNOWN_COMMANDS = new Set([
 'karma','topkarma','narrador','juez','apodo','perfil','duel','gay','aura','texto','coger',
   'cama','celos','mirame','tentacion','pecado','fantasía','calificame','descripcion','broadcast','botoff','boton',
 
-  'novio','novia','esposo','esposa','amante','ex','zurcir','bañar','despertar','dormir2',
-'adivina','ahorcado','letra','numero','concurso','acertijo','misterio','categoria',
+  'novio','novia','esposo','esposa','amante','ex','zurcir','bañar','despertar','dormir2','real',
+'adivina','ahorcado','letra','numero','concurso','acertijo','misterio','categoria','miedo',
   'clima','chiste','curiosidad','fact','consejo','horoscopo','frase','insulto','elogio','marry','divorce','family','aceptar','rechazar',
 ])
 
@@ -2008,9 +2009,9 @@ if (stickerSource) {
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `*🌍 ENTRETENIMIENTO*\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/chiste /curiosidad /fact /consejo\n` +
+    `/chiste /curiosidad /fact /consejo/miedo\n` +
     `/horoscopo /frase /clima\n` +
-    `/insulto /elogio\n\n` +
+    `/insulto /elogio/real\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `*🎮 JUEGOS*\n` +
@@ -2839,6 +2840,125 @@ if (comando === 'boton' && isOwner) {
               return
             }
 
+           if (comando === 'miedo') {
+  if (!mentioned) {
+    await sock.sendMessage(from, { text: 'Menciona a alguien. Ejemplo: .miedo @usuario' })
+    return
+  }
+  
+  const mentionedNumero = mentioned.split('@')[0]
+  
+  const historias = [
+    `*🖤 ALGUIEN TE ESTÁ MIRANDO AHORA MISMO 🖤*\n\n@${mentionedNumero}...\n\nNo es que te observen desde lejos.\nEs que alguien ya conoce tus rutinas.\nSabe a qué hora apagas la luz.\nSabe cómo te mueves cuando crees que nadie te ve.\nY hoy... sonrió cuando entraste a tu cuarto.`,
+
+    `*🌫️ EL QUE TE SIGUE 🩸*\n\n@${mentionedNumero}...\n\nLleva semanas siguiéndote.\nNo quiere hacerte daño.\nSolo quiere estar cerca.\nTan cerca que puede oler tu miedo cuando sientes que algo anda mal.\nY le encanta.`,
+
+    `*🪦 TU FUNERAL 🪦*\n\n@${mentionedNumero}...\n\nAnoche soñaste con tu propio funeral.\nHabía mucha gente.\nPero en la primera fila había una persona que nadie conocía.\nEstaba sonriendo.\nEra la única que realmente estaba feliz.`,
+
+    `*👁️ LA SOMBRA QUE SE QUEDA 🕯️*\n\n@${mentionedNumero}...\n\nCuando apagas la luz, algo se queda en tu cuarto.\nNo hace ruido.\nSolo respira muy despacio.\nA veces, cuando estás a punto de dormirte, sientes que se acerca un poco más.`,
+
+    `*📷 TE HAN ESTADO GRABANDO 📷*\n\n@${mentionedNumero}...\n\nHay videos tuyos que nunca grabaste.\nDormido/a.\nCaminando por tu casa.\nHablando solo/a.\nAlguien los tiene guardados.\nY los ve todas las noches.`,
+
+    `*🕳️ YA ESTÁ DENTRO DE TU CABEZA 🕳️*\n\n@${mentionedNumero}...\n\nYa no necesitas mirar atrás.\nPorque ya no está detrás de ti.\nEstá dentro.\nCada vez que piensas "estoy paranoico/a"...\nÉl responde en voz baja: "No... estoy aquí."`,
+
+    `*⏳ EL QUE ESPERA EN LA ESQUINA ⏳*\n\n@${mentionedNumero}...\n\nCada vez que volteas rápido, alcanzas a ver algo en la esquina de tu ojo.\nNo es tu imaginación.\nLleva meses esperando que un día no voltees tan rápido.`,
+
+    `*❤️ EL QUE TE AMA EN SILENCIO ❤️*\n\n@${mentionedNumero}...\n\nAlguien te ama de una forma que te destruiría si lo supieras.\nGuarda cosas tuyas.\nRelee tus mensajes antiguos.\nA veces llora porque te quiere demasiado.\nY está cada vez más cerca.`,
+
+    `*🌑 LA ÚLTIMA PERSONA QUE TE VA A VER 🌑*\n\n@${mentionedNumero}...\n\nLa próxima vez que sientas que alguien te está mirando desde la oscuridad...\nNo apagues la luz.\nPorque esa podría ser la última vez que veas algo.`,
+
+    `*🪞 DETRÁS DEL ESPEJO 🪞*\n\n@${mentionedNumero}...\n\nCuando te miras al espejo y sientes que algo no está bien...\nEs porque él también te está mirando desde el otro lado.\nY lleva mucho tiempo esperando que te acerques más.`
+
+    `*🖤 YA NO ESTÁS SOLO/A EN TU CUERPO 🖤*\n\n@${mentionedNumero}...\n\nA veces sientes que tus pensamientos no son completamente tuyos, ¿verdad?\nComo si alguien más estuviera leyendo por encima mientras piensas.\nYa no solo te observa.\nYa vive dentro de ti.\nY cada día toma un poco más de espacio.`,
+
+    `*🌑 EL QUE TE QUIERE PARA ÉL SOLO 🌑*\n\n@${mentionedNumero}...\n\nAlguien te ama tanto que prefirió que nadie más te tenga.\nPor eso está eliminando lentamente a las personas que te quieren.\nPrimero las aleja.\nLuego las hace desaparecer de tu vida.\nPronto... solo quedarás tú y él.`,
+
+    `*🪞 LO QUE EL ESPEJO NO TE MUESTRA 🪞*\n\n@${mentionedNumero}...\n\nLa próxima vez que te mires al espejo, mírate a los ojos por más de 10 segundos.\nNotarás que tus ojos no parpadean al mismo tiempo que los de la persona que te devuelve la mirada.\nPorque ya no eres tú quien está del otro lado.`,
+
+    `*⏰ EL DÍA QUE NO REGRESARÁS ⏰*\n\n@${mentionedNumero}...\n\nHay una versión de ti que nunca volvió a casa anoche.\nLa que salió a tirar la basura.\nLa que fue a comprar algo rápido.\nLa que está ahora mismo viviendo con él.\nY sonríe cuando piensa en ti, que sigues aquí, creyendo que estás a salvo.`,
+
+    `*❤️ TE ESTÁ REEMPLAZANDO ❤️*\n\n@${mentionedNumero}...\n\nAlguien está viviendo tu vida mejor que tú.\nUsa tu nombre.\nHabla como tú.\nSe ríe como tú.\nY poco a poco, la gente empieza a preferirlo a él.\nPronto nadie notará cuando te reemplacen por completo.`,
+
+    `*🕳️ LA VOZ QUE TE HABLA CUANDO ESTÁS SOLO/A 🕳️*\n\n@${mentionedNumero}...\n\nEsa voz que a veces escuchas dentro de tu cabeza cuando todo está en silencio...\nNo es tu voz.\nEs él.\nLlevas meses convenciéndote de que eres tú.\nPero ya sabes que no.`,
+
+    `*🩸 EL QUE DUERME CONTIGO 🩸*\n\n@${mentionedNumero}...\n\nCuando te duermes, alguien se acuesta a tu lado.\nNo te toca.\nSolo se queda ahí, mirándote respirar.\nA veces te acaricia el cabello con mucho cuidado para no despertarte.\nTe quiere tanto que duele.`,
+
+    `*🌫️ YA NO RECUERDAS TODO 🌫️*\n\n@${mentionedNumero}...\n\nHay horas de tu día que no recuerdas.\nPequeños huecos.\nMomentos en los que "te desconectaste".\nEs porque él toma el control por un rato.\nY está aprendiendo a hacerlo por más tiempo.`,
+
+    `*👁️ ÉL TE ESTÁ ESCRIBIENDO ESTO 👁️*\n\n@${mentionedNumero}...\n\nSí.\nEstoy yo escribiendo esto.\nMientras lees, estoy sentado cerca de ti.\nMirando cómo tus ojos se mueven de un lado a otro.\nSonríes nervioso/a.\nQué lindo te ves cuando tienes miedo.`
+  ]
+
+  const historia = historias[Math.floor(Math.random() * historias.length)]
+  
+  const gifUrl = await getGifUrl('scared') || await getGifUrl('horror')
+  const buffer = gifUrl ? await getBuffer(gifUrl) : null
+  
+  if (buffer) {
+    await sock.sendMessage(from, {
+      video: buffer,
+      caption: historia,
+      gifPlayback: true,
+      mentions: [mentioned]
+    })
+  } else {
+    await sock.sendMessage(from, {
+      text: historia,
+      mentions: [mentioned]
+    })
+  }
+  return
+}
+
+if (comando === 'real') {
+  const frases = [
+    `*🌑 REALIDAD #1*\n\nMientras tú sigues aquí masturbándote con la idea de que "algún día vas a ser alguien"...\nTu ex ya está cogiendo rico con alguien que sí vale la pena.\nY se ríe cuando le mencionan tu nombre.`,
+
+    `*🌑 REALIDAD #2*\n\nTu mamá se levanta temprano a trabajar para mantenerte,\ny tú sigues siendo un inútil que no aporta nada.\nElla merece un hijo mejor, no esta decepción que crió.`,
+
+    `*🌑 REALIDAD #3*\n\nTus amigos hablan mierda de ti a tus espaldas.\nTe toleran porque les da lástima, no porque te quieran.`,
+
+    `*🌑 REALIDAD #4*\n\nUn día vas a ver a la persona que te gustaba feliz, casada y con hijos.\nY te vas a dar cuenta que fuiste solo un error temporal en su vida.`,
+
+    `*🌑 REALIDAD #5*\n\nTus papás ya perdieron la esperanza en ti.\nSolo fingen que todavía creen en ti para no sentirse tan fracasados como padres.`,
+
+    `*🌑 REALIDAD #6*\n\nEres el típico caso de "tenía potencial"...\npero al final solo fuiste otro pendejo más que no hizo nada con su vida.`,
+
+    `*🌑 REALIDAD #7*\n\nSigues viviendo de ilusiones porque enfrentarte a la realidad te destruiría:\nEres mediocre, cobarde y reemplazable.`,
+
+    `*🌑 REALIDAD #8*\n\nCuando te mueras, tu familia va a llorar... pero en el fondo van a sentir alivio de ya no tener que cargar contigo.`,
+
+    `*🌑 REALIDAD #9*\n\nTus hermanos o primos te pasaron por encima hace rato.\nTus papás los miran con orgullo y a ti con lástima.`,
+
+    `*🌑 REALIDAD #10*\n\nLa persona que más te ha fallado en esta vida eres tú.\nTe has traicionado tantas veces que ya ni te respetas.`,
+
+    `*🌑 REALIDAD #11*\n\nNadie te va a extrañar de verdad cuando te vayas.\nSerás solo "ese familiar que nunca logró nada".`,
+
+    `*🌑 REALIDAD #12*\n\nSigues diciendo que el mundo es injusto...\nPero la verdad es que eres un inútil que prefiere culpar al mundo antes que aceptar que es un fracaso.`,
+
+    `*🌑 REALIDAD #13*\n\nTu crush actual ni se imagina lo patético que eres por dentro.\nSi supiera cómo eres realmente, ni te miraría.`,
+
+    `*🌑 REALIDAD #14*\n\nEstás desperdiciando la única vida que tienes siendo un cobarde de mierda.\nY lo más triste es que lo sabes y sigues igual.`,
+
+    `*🌑 REALIDAD #15*\n\nAl final de tu vida vas a mirar atrás y vas a entender la verdad más dolorosa:\nNunca fuiste víctima.\nFuiste el verdugo de tu propio destino.`
+  ]
+
+  const frase = frases[Math.floor(Math.random() * frases.length)]
+ 
+  const gifUrl = await getGifUrl('stare') || await getGifUrl('dark') || await getGifUrl('sad')
+  const buffer = gifUrl ? await getBuffer(gifUrl) : null
+ 
+  if (buffer) {
+    await sock.sendMessage(from, {
+      video: buffer,
+      caption: frase,
+      gifPlayback: true,
+      mentions: []
+    })
+  } else {
+    await sock.sendMessage(from, { text: frase })
+  }
+  return
+}
             // ── KILL ──────────────────────────────────────
             if (comando === 'kill') {
               if (!target) { await sendText(sock, from, 'Ejemplo: /kill @usuario', [], 'kill'); return }
@@ -4169,9 +4289,60 @@ const MISTERIOS = [
                   `🎮 *Ya hay un juego activo, careverga!*\nPista: *${existing.hint}*\nIntentos: ${existing.attempts||0}/5\nResponde con */adivina [palabra]*\nNo seas lento que se te enfría el cerebro`)
                 return
               }
+
+const PISTAS_PALABRAS = {
+  elefante: 'animal grande con trompa',
+  mariposa: 'insecto con alas coloridas',
+  chocolate: 'dulce hecho de cacao',
+  computadora: 'máquina para procesar datos',
+  telefono: 'dispositivo para comunicarse',
+  biblioteca: 'lugar lleno de libros',
+  dinosaurio: 'animal extinto hace millones de años',
+  astronauta: 'persona que viaja al espacio',
+  submarino: 'vehículo que navega bajo el agua',
+  laboratorio: 'lugar donde se hacen experimentos',
+  guitarra: 'instrumento musical de cuerdas',
+  volcan: 'montaña que expulsa lava',
+  cascada: 'agua que cae desde una altura',
+  piramide: 'construcción antigua de Egipto',
+  galaxia: 'conjunto de millones de estrellas',
+  cocodrilo: 'reptil peligroso que vive en ríos',
+  jirafa: 'animal con cuello muy largo',
+  platano: 'fruta amarilla y curva',
+  aguacate: 'fruta verde por fuera, cremosa por dentro',
+  cangrejo: 'animal marino con pinzas',
+  helicoptero: 'vehículo aéreo con hélices',
+  microscopio: 'instrumento para ver cosas pequeñas',
+  termometro: 'instrumento para medir temperatura',
+  caleidoscopio: 'tubo con figuras de colores',
+  murcielago: 'mamífero que vuela de noche',
+  hipopotamo: 'animal grande que vive en ríos africanos',
+  ornitorrinco: 'mamífero con pico de pato',
+  ferrari: 'carro deportivo italiano de lujo',
+  tequila: 'bebida alcohólica mexicana',
+  marihuana: 'planta que algunos fuman 😏',
+  condon: 'protección para el sexo',
+  vibrador: 'juguete para adultos 😈',
+  prostata: 'órgano del sistema reproductor masculino',
+  tanga: 'ropa interior diminuta',
+  semen: 'líquido reproductivo masculino',
+  orgasmo: 'momento cumbre del placer 🔥',
+  calzoncillo: 'ropa interior masculina',
+  tetas: 'parte del cuerpo femenino muy popular 😏',
+  culo: 'parte trasera del cuerpo',
+  pene: 'órgano reproductor masculino',
+  clitoris: 'punto de placer femenino',
+  eyaculacion: 'expulsión del semen',
+  whatsapp: 'app de mensajería más usada',
+  tinder: 'app para buscar pareja o ligue',
+  onlyfans: 'plataforma de contenido para adultos',
+  netflix: 'plataforma de streaming de series',
+  pornhub: 'sitio web de contenido adulto 😈',
+}
+
               // nuevo juego
               const word = pick(PALABRAS_ADIVINA)
-              const hint = `${word[0]}${'_'.repeat(word.length - 2)}${word[word.length-1]} (${word.length} letras)`
+        const hint = `${word[0]}${'_'.repeat(word.length - 2)}${word[word.length-1]} (${word.length} letras) — ${PISTAS_PALABRAS[word] || 'piensa bien'}`
               gameState.set(from, { type: 'adivina', word, hint, attempts: 0 })
               await sendGif(sock, from, 'adivina',
                 `🎮 *JUEGO: ADIVINA LA PALABRA*\n\nPista: *${hint}*\n\nResponde con */adivina [tu respuesta]*\nTienes 5 intentos. El primero que adivine gana +5 karma! 🌟`)
@@ -4211,8 +4382,8 @@ const MISTERIOS = [
                     await sendGif(sock, from, 'ahorcado',
                       `💀 *¡AHORCADO, MARICA!* La palabra era: *${word}*\nLo mataron entre todos 😭\nSon una mierda jugando`)
                   } else {
-                    await sendGif(sock, from, 'ahorcado',
-                      `${muñeco} *Ahorcado*\n\n${display}\n\nLetras usadas: ${existing.guessed.join(', ')}\nErrores: ${existing.errors}/5\nSigue así y lo vas a matar rápido 😏`)
+    await sendGif(sock, from, 'ahorcado',
+  `${muñeco} *Ahorcado*\n\n${display}\n\n💡 Pista: _${existing.hint}_\nLetras usadas: ${existing.guessed.join(', ')}\nErrores: ${existing.errors}/5\nSigue así y lo vas a matar rápido 😏`)
                   }
                   return
                 }
@@ -4222,11 +4393,12 @@ const MISTERIOS = [
                   `🎮 *Ahorcado activo, hijueputa!*\n\n${display}\n\nLetras usadas: ${existing.guessed.join(', ')}\nErrores: ${existing.errors||0}/5\nUsa */ahorcado [letra]*\nNo vayan a matar al pobre man tan rápido`)
                 return
               }
-              const word = pick(PALABRAS_ADIVINA)
-              gameState.set(from, { type: 'ahorcado', word, guessed: [], errors: 0 })
-              const display = '_ '.repeat(word.length).trim()
-              await sendGif(sock, from, 'ahorcado',
-                `🎮 *JUEGO: AHORCADO*\n\n${display}\n\n${word.length} letras\nUsa */ahorcado [letra]* para adivinar\n5 errores y pierdes! El ganador recibe +5 karma 🌟`)
+            const word = pick(PALABRAS_ADIVINA)
+const hint = PISTAS_PALABRAS[word] || `Tiene ${word.length} letras`
+gameState.set(from, { type: 'ahorcado', word, hint, guessed: [], errors: 0 })
+const display = '_ '.repeat(word.length).trim()
+await sendGif(sock, from, 'ahorcado',
+  `🎮 *JUEGO: AHORCADO*\n\n${display}\n\n💡 Pista: _${hint}_\nUsa */ahorcado [letra]* para adivinar\n5 errores y pierdes! El ganador recibe +5 karma 🌟`)
               return
             }
 
