@@ -1754,6 +1754,7 @@ const number = profile.nickname || profile.name || displayNumber(pid)
 
             if (parsedEarly || isPriorityGroup || type === 'notify') {
               console.log(`[${isGroup?'GRUPO':'PRIVADO'}${isPriorityGroup?' PRIO':''} ${from}] ${senderName}: ${text}`)
+              if (botDisabled && !isOwner) return
             }
 
             // ── CHAT CON EL BOT via / ──────────────────────
