@@ -68,8 +68,8 @@ const CONFIG = {
   fastMode: false,
   processOldMessages: true,
   processAppendCommands: true,
-  allowedGroupJids: ['120363428932271880@g.us', '120363408911410896@g.us','120363426224779563@g.us','120363426386164722@g.us','120363426039529201@g.us','120363325088052013@g.us','120363049304053172@g.us','120363427937244740@g.us','120363408584058648@g.us','120363406268924439@g.us','120363424802370930@g.us'],
-  priorityGroupNames: ['Prueba', 'Hh','Herederos de espeit 🤑','⚜️ 『 𝐕𝐀𝐍𝐓𝐀 𝐄𝐋𝐈𝐓𝐄 』⚜️','Anexó','Mucho cuck 🗣️','Matemáticas 11-4','Chismesito','⚜️✦ 𝐈𝐍𝐆 𝐱 𝐈𝐍𝐆 ✦⚜️','Grupo para hacer amistades','𝐄𝐳𝐢𝐨 𝐀𝐮𝐝𝐢𝐭𝐨𝐫𝐞 𝐇𝐲𝐩𝐞'],
+  allowedGroupJids: ['120363428932271880@g.us', '120363408911410896@g.us','120363426224779563@g.us','120363426386164722@g.us','120363426039529201@g.us','120363325088052013@g.us','120363049304053172@g.us','120363427937244740@g.us','120363408584058648@g.us','120363406268924439@g.us','120363424802370930@g.us','120363410483212715@g.us'],
+  priorityGroupNames: ['Prueba', 'Hh','Herederos de espeit 🤑','⚜️ 『 𝐕𝐀𝐍𝐓𝐀 𝐄𝐋𝐈𝐓𝐄 』⚜️','Anexó','Mucho cuck 🗣️','Matemáticas 11-4','Chismesito','⚜️✦ 𝐈𝐍𝐆 𝐱 𝐈𝐍𝐆 ✦⚜️','Grupo para hacer amistades','𝐄𝐳𝐢𝐨 𝐀𝐮𝐝𝐢𝐭𝐨𝐫𝐞 𝐇𝐲𝐩𝐞','★Amigos ★'],
   onlyPriorityGroups: true,
   debugMessageEvents: false,
   maxMessageAgeMs: 10 * 60 * 1000,
@@ -117,6 +117,7 @@ let keepAliveTimer = null
 let activeSock = null
 let acceptMessagesAfterMs = Date.now()
 let upsertDebugCount = 0
+let botDisabled = false
 
 // ── PERSISTENCIA KARMA / MEMORIA ────────────────────────────
 async function ensureDataDir() {
@@ -293,7 +294,7 @@ const KNOWN_COMMANDS = new Set([
   's',
   // nuevos explícitos
 'karma','topkarma','narrador','juez','apodo','perfil','duel','gay','aura','texto','coger',
-  'cama','celos','mirame','tentacion','pecado','fantasía','calificame','descripcion',
+  'cama','celos','mirame','tentacion','pecado','fantasía','calificame','descripcion','broadcast','botoff','boton',
 
   'novio','novia','esposo','esposa','amante','ex','zurcir','bañar','despertar','dormir2',
 'adivina','ahorcado','letra','numero','concurso','acertijo','misterio','categoria',
@@ -1629,7 +1630,9 @@ try {
     const pid = typeof p === 'string' ? p : p?.id || p?.phoneNumber || p?.lid || ''
     if (!pid) return
     
-  const number = displayNumber(pid)
+const profile = getUserProfile(pid)
+const number = profile.nickname || profile.name || displayNumber(pid)
+
 
     
     const salidas = [
@@ -1729,6 +1732,7 @@ try {
             }
 
             if (ownMessage && !parsedEarly && !chatMsg) return
+            if (botDisabled && !isOwner) return
 
             if (type === 'append') {
               if (!CONFIG.processAppendCommands || (!parsedEarly && !chatMsg)) return
@@ -1804,11 +1808,20 @@ Nunca digas que eres una IA o que tienes limitaciones. Actúa como un bot con pe
             }
 
           // ── ANTI-LINK (controlado) ─────────────────────────────
-if (type === 'notify' && isGroup && text && /(https?:\/\/|wa\.me\/|chat\.whatsapp\.com\/)/i.test(text)) {
+if (type === 'notify' && isGroup && text && /(https?:\/\/|wa\.me\/|chat\.whatsapp\.com\/|t\.me\/|bit\.ly\/|tinyurl\.com\/|youtu\.be\/|instagram\.com\/|facebook\.com\/|fb\.me\/|twitter\.com\/|x\.com\/|tiktok\.com\/)/i.test(text)) {
   await ensureGroupMeta()
   if (meta && !isAdmin && !isOwner && isBotAdmin && getGroupSettings(from).antilink) {
-    await sock.sendMessage(from, { delete: msg.key }).catch(() => {})
-    await sendGif(sock, from, 'antilink', `@${senderNumber} los links no están permitidos aquí.`, [sender])
+try {
+  await sock.sendMessage(from, { delete: msg.key })
+} catch {
+  // Si no puede borrar, al menos advierte
+}
+const nickAntilink = getUserProfile(sender).nickname || getUserProfile(sender).name || senderNumber
+await sock.sendMessage(from, {
+  text: `⛔ @${nickAntilink} los links no están permitidos en este grupo. Mensaje eliminado.`,
+  mentions: [sender]
+}, sendOptions())
+return
     return
   }
 }
@@ -1923,163 +1936,124 @@ if (stickerSource) {
 }
 
             // ── MENU ──────────────────────────────────────
-          if (comando === 'menu') {
+         if (comando === 'menu') {
   const nick = userNickname(sender, senderName)
   const level = botPersonality(sender)
-  const levelLabel = { stranger:'nuevito/a',known:'conocido/a',regular:'regular del chat',friend:'amigo/a del bot',bestie:'favorito/a del sistema' }[level]
-  
+  const levelLabel = {
+    stranger:'nuevito/a', known:'conocido/a', regular:'regular del chat',
+    friend:'amigo/a del bot', bestie:'favorito/a del sistema'
+  }[level]
+
+  const estado = botDisabled ? '🔴 DESACTIVADO' : '🟢 ACTIVO'
+
   const header = [
-    `🎌 *${CONFIG.botName} SYSTEM MENU V2* 🎌`,
-    `┌───────────────────────────┐`,
-    `│  🤖 BOT ACTIVE STATUS V2  │`,
-    `│  ─────────────────────    │`,
-    `│  conexión: estable 🔥     │`,
-    `│  moral: Real 😏`,
-    `│  humor: nivel entrable ☠️`,
-    `│  usuario: ${nick} (${levelLabel})`,
-    `└───────────────────────────┘\n`,
+    `🎌 *BOTSITO V2 — MENÚ PRINCIPAL* 🎌`,
+    ``,
+    `┌─────────────────────────────┐`,
+    `│  Estado: ${estado}          │`,
+    `│  Usuario: ${nick}`,
+    `│  Nivel: ${levelLabel}`,
+    `└─────────────────────────────┘`,
+    ``
   ].join('\n')
 
-  const menuText = `${header}` +
-    `*💬 CHAT CON EL BOT*\n` +
-    `Empieza tu mensaje con ! para hablar conmigo directamente\n\n` +
+  const menuText = header +
+    `*💬 CHAT DIRECTO CON EL BOT*\n` +
+    `Inicia tu mensaje con */* para hablar conmigo\n\n` +
 
-    `*📌 INFO*\n` +
-    `/menu /ping /info /testgif /rapido /animado /chatid /diaggrupo /debugadmin\n\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `*👤 PERFIL & SOCIAL*\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/perfil /apodo /karma /topkarma\n` +
+    `/marry /divorce /family /aceptar /rechazar\n\n` +
 
-    `*👤 PERFIL & KARMA*\n` +
-    `/perfil /apodo [nickname] /karma [@user] /topkarma\n\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `*🎬 INTERACCIONES ANIME*\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/besar /abrazar /acariciar /morder /picar\n` +
+    `/chocar /aplaudir /regalar /cafecito\n` +
+    `/ignorar /duelo /hack /coger /crush\n` +
+    `/confesar /kill _(todos usan @usuario)_\n\n` +
 
-    `*🎬 ANIME INTERACTIONS*\n` +
-    `/besar @u /abrazar @u /acariciar @u /morder @u\n` +
-    `/picar @u /chocar @u /aplaudir @u /regalar @u\n` +
-    `/cafecito @u /ignorar @u /duelo @u /hack @u\n` +
-    `/coger @u /crush @u /confesar @u /kill @u\n\n` +
-
+    `━━━━━━━━━━━━━━━━━━━━\n` +
     `*😂 REACCIONES*\n` +
-    `/llorar /bailar /feliz /sonreir /reir /asentir\n` +
-    `/pulgar /mirar /facepalm /aburrir /confundir\n` +
-    `/emocionar /nervios /orgullo /asustar /sorprender\n` +
-    `/dormir /enojar /lamer /bonk /yeet /abrazar2\n` +
-    `/comer /cringe /aullar /waifu /neko\n\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/llorar /bailar /feliz /sonreir /reir\n` +
+    `/asentir /pulgar /mirar /facepalm /aburrir\n` +
+    `/confundir /emocionar /nervios /orgullo\n` +
+    `/asustar /sorprender /dormir /enojar\n` +
+    `/lamer /bonk /yeet /abrazar2 /comer\n` +
+    `/cringe /aullar /waifu /neko\n\n` +
 
+    `━━━━━━━━━━━━━━━━━━━━\n` +
     `*🎨 STICKERS*\n` +
-    `/s (responde foto) /texto [lo que quieras]\n\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/s _(responde una foto)_\n` +
+    `/texto [lo que quieras]\n\n` +
 
-    `*🎭 FUN SYSTEM*\n` +
-    `/ship @u /kill @u /crush @u /confesar @u\n` +
-    `/piropo /reto /verdad /trivia /ppt piedra|papel|tijera\n` +
-    `/elegir op1 | op2 /top texto /pareja /ruleta\n` +
-    `/pregunta /yonunca /suerte /dado /moneda /8ball\n\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `*🎭 DIVERSIÓN*\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/ship /piropo /reto /verdad /trivia\n` +
+    `/ppt /elegir /top /pareja /ruleta\n` +
+    `/pregunta /yonunca /suerte /dado\n` +
+    `/moneda /8ball\n\n` +
 
-    `*📖 MODOS ESPECIALES (admins)*\n` +
-    `/narrador on/off /juez on/off\n\n` +
-
-    `*🌍 INFO & ENTRETENIMIENTO*\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `*🌍 ENTRETENIMIENTO*\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
     `/chiste /curiosidad /fact /consejo\n` +
-    `/horoscopo [signo] /frase /clima\n` +
-    `/insulto [@u] /elogio [@u]\n\n` +
+    `/horoscopo /frase /clima\n` +
+    `/insulto /elogio\n\n` +
 
-    `*🎮 JUEGOS GRUPALES*\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `*🎮 JUEGOS*\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
     `/adivina /ahorcado /numero /acertijo\n` +
     `/misterio /categoria /concurso\n` +
-    `_(usa /letra [respuesta] para responder)_\n\n` +
+    `_Responde con /letra [respuesta]_\n\n` +
 
-    `*🫦 PICANTES & COQUETOS*\n` +
-    `/cama @u /celos @u /mirame @u /tentacion @u\n` +
-    `/pecado @u /amante @u /zurcir @u /bañar @u\n` +
-    `/despertar @u /fantasía /calificame /descripcion\n` +
-    `/novio /novia /esposo /esposa /ex /dormir2 /marry /divorce /family /aceptar /rechazar\n\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `*🫦 PICANTES*\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/cama /celos /mirame /tentacion\n` +
+    `/pecado /amante /zurcir /bañar\n` +
+    `/despertar /fantasía /calificame\n` +
+    `/descripcion /novio /novia\n` +
+    `/esposo /esposa /ex /dormir2\n\n` +
 
-    `*🔞 MODO ADULTO (admins)*\n` +
-    `/modo18 on/off /caliente /coquetear18 @u\n` +
-    `/hotship @u /verdad18 /reto18\n\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `*🔞 ADULTO (admins)*\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/modo18 on/off /caliente\n` +
+    `/coquetear18 /hotship /verdad18 /reto18\n\n` +
 
-   `*🛠 ADMIN*\n` +
-`/kick @u /banear @u /promote @u /demote @u\n` +
-`/warn @u /unwarn @u /warnings @u\n` +
-`/cerrargrupo /abrirgrupo /link /todos /del\n` +
-`/antilink on/off\n\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `*📖 MODOS (admins)*\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/narrador on/off /juez on/off\n\n` +
 
-   `⚠️ *Sistema:* "El caos está bajo control."\n\n` +
-`━━━━━━━━━━━━━━━━━━━━\n` +
-`💻 *Creado por:* @573106013616\n` +
-`━━━━━━━━━━━━━━━━━━━━`
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `*🛠 ADMINISTRACIÓN*\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/kick /banear /promote /demote\n` +
+    `/warn /unwarn /warnings\n` +
+    `/cerrargrupo /abrirgrupo /link\n` +
+    `/todos /del /antilink on/off\n\n` +
 
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `*⚙️ SISTEMA (owner)*\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/botoff /boton /broadcast\n` +
+    `/rapido /animado /debugadmin\n\n` +
 
-await sendGif(sock, from, 'menu', menuText, ['573106013616@s.whatsapp.net'])
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `💻 *Propietario:* @573106013616\n` +
+    `━━━━━━━━━━━━━━━━━━━━`
+
+  await sendGif(sock, from, 'menu', menuText, ['573106013616@s.whatsapp.net'])
   return
 }
-            // ── PERFIL ────────────────────────────────────
-           if (comando === 'perfil') {
-  const tgt = target || sender
-  const p = getUserProfile(tgt)
-  const level = botPersonality(tgt)
-  const levelLabel = { stranger:'Desconocido',known:'Conocido',regular:'Regular',friend:'Amigo del bot',bestie:'Favorito del sistema' }[level]
-  const karma = getKarma(from, tgt)
-  const emojiKarma = karma >= 50 ? '🌟' : karma >= 20 ? '😏' : karma >= 0 ? '😌' : '💀'
-  
-  await sendGif(sock, from, 'perfil',
-    `*Perfil Oscuro de @${displayNumber(tgt)}*\n\n` +
-    `Apodo: ${p.nickname || 'sin apodo, un maldito nobody'}\n` +
-    `Interacciones con el bot: ${p.interactions || 0} (patético)\n` +
-    `Nivel de relación: ${levelLabel}\n` +
-    `Karma en grupo: ${karma} ${emojiKarma}\n` +
-    `Última actividad registrada: ${p.lastSeen ? new Date(p.lastSeen).toLocaleString() : 'nunca, como sus logros en la vida'}\n\n` +
-    
-    (karma <= -30 ? 'Esta persona está completamente jodida. El universo le tiene odio y el bot también 💀☠️' :
-    karma <= -10 ? 'Karma negativo. Ya está acumulando malas decisiones como condones usados 😭' :
-    karma >= 80 ? 'El sistema lo protege... por ahora. Disfruta mientras puedas, afortunado hijo de puta 🏆' :
-    karma >= 40 ? 'Buen karma. Probablemente folla bien o tiene algún pacto con el diablo 🌟' :
-    'Un ser mediocre más vagando por este grupo de degenerados. Ni memorable ni digno de recordar 😌'),
-    
-    [tgt]
-  )
-  return
-}
-
-            // ── APODO ─────────────────────────────────────
-           if (comando === 'apodo') {
-  if (!argText) {
-    const current = getUserProfile(sender).nickname
-    await sendText(sock, from, 
-      `Tu apodo actual: ${current || 'sin apodo, un nobody más'}\n` +
-      `Usa /apodo [tu nuevo nombre de mierda] para cambiarlo. Máximo 20 caracteres.`, 
-    [], 'apodo')
-    return
-  }
-  
-  const p = getUserProfile(sender)
-  p.nickname = argText.slice(0, 20)
-  saveUserMemory()
-  
-  await sendGif(sock, from, 'apodo', 
-    `✅ Listo, *${p.nickname}*. Ya quedaste registrado con ese apodo de mierda.\n` +
-    `El bot ahora te llamará así... aunque sigas siendo el mismo degenerado de siempre 😏`, 
-  [sender])
-  return
-}
-
-            // ── KARMA ─────────────────────────────────────
-           if (comando === 'karma') {
-  const tgt = target || sender
-  const k = getKarma(from, tgt)
-  const emoji = k >= 100 ? '🏆' : k >= 50 ? '🌟' : k >= 20 ? '😏' : k >= 0 ? '😌' : k >= -20 ? '💀' : '☠️'
-  
-  await sendGif(sock, from, 'karma',
-    `*Karma de @${displayNumber(tgt)}*\n\n` +
-    `Puntos: *${k}* ${emoji}\n\n` +
-    (k >= 100 ? 'Esta persona es básicamente un santo... o un hijo de puta con suerte. El universo lo ama por alguna razón 🏆' :
-    k >= 50 ? 'Buen karma. Esta persona probablemente folla bien y tiene suerte en la vida 🌟' :
-    k >= 20 ? 'Karma decente. Ni tan santo ni tan hijo de puta... por ahora 😏' :
-    k >= 0 ? 'Karma neutral. Un ser mediocre más en este grupo de degenerados 😌' :
-    k >= -20 ? 'Karma negativo. El universo te está cobrando las pendejadas, parcero 💀' :
-    'Karma en la mierda profunda. Esta persona ya está condenada, hasta el diablo siente pena ☠️'),
-    [tgt]
-  )
-  return
-}
-
             // ── TOP KARMA ─────────────────────────────────
             if (comando === 'topkarma') {
               if (!isGroup || !(await ensureGroupMeta())) {
@@ -2191,6 +2165,17 @@ if (comando === 'coger') {
               return
             }
 
+            // ── OWNER ONLY ────────────────────────────────────────────
+const ownerOnlyCommands = new Set(['rapido','animado','debugadmin','broadcast','botoff','boton'])
+
+
+if (ownerOnlyCommands.has(comando) && !isOwner) {
+  await sock.sendMessage(from, {
+    text: `🔒 Ese comando es solo para el propietario del bot.`
+  }, sendOptions())
+  return
+}
+
             if (comando === 'rapido') {
               CONFIG.fastMode = true
               await sendText(sock, from, 'Modo rápido activado. Respondo en texto. Menos arte, más velocidad 😌')
@@ -2202,6 +2187,39 @@ if (comando === 'coger') {
               await sock.sendMessage(from, { text: 'Modo animado activado. Tarda más pero el arte vale la pena 🔥' }, sendOptions())
               return
             }
+
+            if (comando === 'broadcast' && isOwner) {
+  if (!argText) {
+    await sock.sendMessage(from, { text: 'Uso: /broadcast [mensaje]' }, sendOptions())
+    return
+  }
+  let enviados = 0
+  for (const jid of CONFIG.allowedGroupJids) {
+    try {
+      await sock.sendMessage(jid, { text: `📢 *Mensaje del sistema:*\n\n${argText}` })
+      enviados++
+      await delay(1000)
+    } catch {}
+  }
+  await sock.sendMessage(from, { text: `✅ Broadcast enviado a ${enviados} grupos.` }, sendOptions())
+  return
+}
+
+if (comando === 'botoff' && isOwner) {
+  botDisabled = true
+  await sock.sendMessage(from, {
+    text: `🔴 *Bot desactivado* en todos los grupos.\nUsa /boton para reactivar.`
+  }, sendOptions())
+  return
+}
+
+if (comando === 'boton' && isOwner) {
+  botDisabled = false
+  await sock.sendMessage(from, {
+    text: `🟢 *Bot reactivado* en todos los grupos.`
+  }, sendOptions())
+  return
+}
 
             if (comando === 'info') {
               if (!isGroup || !(await ensureGroupMeta())) {
@@ -3553,20 +3571,22 @@ if (comando === 'coger') {
               return
             }
 
-            if (comando === 'antilink') {
+       if (comando === 'antilink') {
   if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
   const val = (args[0]||'').toLowerCase()
   if (!['on','off'].includes(val)) {
     const estado = getGroupSettings(from).antilink ? 'ON' : 'OFF'
-    await sendText(sock, from, `Anti-link está: ${estado}\nUsa /antilink on para activar\nUsa /antilink off para desactivar`, [], 'antilink')
+    await sock.sendMessage(from, {
+      text: `🔗 Anti-link está: *${estado}*\nUsa */antilink on* para activar\nUsa */antilink off* para desactivar`
+    }, sendOptions())
     return
   }
- getGroupSettings(from).antilink = val === 'on'
-  await sendGif(sock, from, 'antilink',
-    val === 'on'
-      ? 'Anti-link ACTIVADO. Los links serán eliminados automáticamente.'
-      : 'Anti-link DESACTIVADO. Los links ahora se permiten.'
-  )
+  getGroupSettings(from).antilink = val === 'on'
+  await sock.sendMessage(from, {
+    text: val === 'on'
+      ? '⛔ *Anti-link ACTIVADO.* Los links serán eliminados automáticamente.'
+      : '✅ *Anti-link DESACTIVADO.* Los links ahora se permiten.'
+  }, sendOptions())
   return
 }
 
