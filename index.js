@@ -4360,8 +4360,8 @@ const MISTERIOS = [
   `🎮 *Ahorcado activo, hijueputa!*\n\n${display}\n\n💡 Pista: _${existing.hint}_\nLetras usadas: ${existing.guessed.join(', ')}\nErrores: ${existing.errors||0}/5\nUsa */ahorcado [letra]*\nNo vayan a matar al pobre man tan rápido`)
                 return
               }
-            const word = pick(PALABRAS_ADIVINA)
-const hint = PISTAS_PALABRAS[word] || `Tiene ${word.length} letras`
+       const word = pick(PALABRAS_ADIVINA)
+const hint = PISTAS_PALABRAS[word] || `Es una palabra de ${word.length} letras que empieza por "${word[0].toUpperCase()}"`
 gameState.set(from, { type: 'ahorcado', word, hint, guessed: [], errors: 0 })
 const display = '_ '.repeat(word.length).trim()
 await sendGif(sock, from, 'ahorcado',
