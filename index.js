@@ -64,7 +64,7 @@ const CONFIG = {
   prefix: '/',
   prefixes: ['/'],
   botName: 'Botsito',
-  ownerNumber: '573106351022',
+ownerNumber: '62543783579866',
   fastMode: false,
   processOldMessages: true,
   processAppendCommands: true,
