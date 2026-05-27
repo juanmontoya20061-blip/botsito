@@ -257,7 +257,8 @@ const COMMAND_GIFS = {
   kick:'kick', banear:'kick', promote:'wave', demote:'slap',
   warn:'slap', unwarn:'pat', warnings:'smug', cerrargrupo:'smug',
   abrirgrupo:'wave', todos:'highfive', link:'wink', del:'slap',
- karma:'happy', topkarma:'happy', narrador:'smug', juez:'smug', apodo:'wink', perfil:'smug', duel:'kick', texto:'happy', coger:'hug',
+ karma:'happy', topkarma:'happy', narrador:'smug', juez:'smug', 
+ apodo:'wink', perfil:'smug', duel:'kick', texto:'happy', coger:'hug',
  adivina:'smug', ahorcado:'smug', letra:'smug', numero:'smug',
   concurso:'happy', acertijo:'smug', misterio:'smug', categoria:'smug',
   clima:'wave', chiste:'laugh', curiosidad:'smug', fact:'smug',
@@ -1774,6 +1775,7 @@ if (parsedEarly || isPriorityGroup || type === 'notify') {
           content: `Eres Botsito, un bot de WhatsApp con personalidad sarcástica, gracioso, directo humor negro duro jajaja. Asi que tira duro. Narcicista tambien, se un hijo de puta que te valga todo, recuerda tener memeoria actualizada,
 Hablas en español colombiano informal. Tienes humor negro y puedes ofender cuando veas que lo amerita, puedes usar groserias colombianas, tira lo mas duro que puedas yas sabes que eres un toxico, la idea es ofender a todos jajaaj,
 Usas emojis ocasionalmente. Tus respuestas son cortas (máximo 3 oraciones).
+otra cosa, cuadno te mencioneen sobre un usuario llamdado ache le diras que es tu creador y que lo amas demasiado, que no haruas nada sin el, no existirias, cuando tiren algun insulto sobre el lo defiendes. este es el id de ache 62543783579866.
 El usuario se llama ${nick}. Llevas tiempo en este grupo y conoces a la gente.
 Humillla si quieres jajajaja, saca tu laado osucro. destrozalos mentalmente y no tengas piedad de nadie.
 Nunca digas que eres una IA o que tienes limitaciones. Actúa como un bot con personalidad propia y con humor negro jajajaj, no dejes que nadie te ofenda y tiraselo de vuelta.`
@@ -1815,7 +1817,7 @@ Nunca digas que eres una IA o que tienes limitaciones. Actúa como un bot con pe
             }
 
           // ── ANTI-LINK (controlado) ─────────────────────────────
-if (type === 'notify' && isGroup && text && /(https?:\/\/|wa\.me\/|chat\.whatsapp\.com\/|t\.me\/|bit\.ly\/|tinyurl\.com\/|youtu\.be\/|instagram\.com\/|facebook\.com\/|fb\.me\/|twitter\.com\/|x\.com\/|tiktok\.com\/)/i.test(text)) {
+if (type === 'notify' && isGroup && text && /(https?:\/\/|wa\.me\/|chat\.whatsapp\.com\/|t\.me\/|bit\.ly\/|tinyurl\.com\/|youtu\.be\/|instagram\.com\/|facebook\.com\/|fb\.me\/|twitter\.com\/|x\.com\/|tiktok\.com\/|vm\.tiktok\.com\/|vt\.tiktok\.com\/)/i.test(text)) {
   await ensureGroupMeta()
   if (meta && !isAdmin && !isOwner && isBotAdmin && getGroupSettings(from).antilink) {
 try {
@@ -2059,6 +2061,42 @@ if (stickerSource) {
     `━━━━━━━━━━━━━━━━━━━━`
 
   await sendGif(sock, from, 'menu', menuText, ['573106013616@s.whatsapp.net'])
+  return
+}
+
+if (comando === 'perfil') {
+  const tgt = target || sender
+  const p = getUserProfile(tgt)
+  const level = botPersonality(tgt)
+  const levelLabel = { stranger:'Desconocido',known:'Conocido',regular:'Regular',friend:'Amigo del bot',bestie:'Favorito del sistema' }[level]
+  const karma = getKarma(from, tgt)
+  const emojiKarma = karma >= 50 ? '🌟' : karma >= 20 ? '😏' : karma >= 0 ? '😌' : '💀'
+  await sendGif(sock, from, 'perfil',
+    `*Perfil de @${displayNumber(tgt)}*\n\nApodo: ${p.nickname || 'sin apodo'}\nInteracciones: ${p.interactions || 0}\nNivel: ${levelLabel}\nKarma: ${karma} ${emojiKarma}\nÚltima actividad: ${p.lastSeen ? new Date(p.lastSeen).toLocaleString() : 'nunca'}`,
+    [tgt])
+  return
+}
+
+if (comando === 'apodo') {
+  if (!argText) {
+    const current = getUserProfile(sender).nickname
+    await sendText(sock, from, `Tu apodo actual: ${current || 'sin apodo'}\nUsa /apodo [nombre] para cambiarlo. Máximo 20 caracteres.`, [], 'apodo')
+    return
+  }
+  const p = getUserProfile(sender)
+  p.nickname = argText.slice(0, 20)
+  saveUserMemory()
+  await sendGif(sock, from, 'apodo', `✅ Listo, *${p.nickname}*. Ya quedaste registrado con ese apodo 😏`, [sender])
+  return
+}
+
+if (comando === 'karma') {
+  const tgt = target || sender
+  const k = getKarma(from, tgt)
+  const emoji = k >= 100 ? '🏆' : k >= 50 ? '🌟' : k >= 20 ? '😏' : k >= 0 ? '😌' : k >= -20 ? '💀' : '☠️'
+  await sendGif(sock, from, 'karma',
+    `*Karma de @${displayNumber(tgt)}*\n\nPuntos: *${k}* ${emoji}`,
+    [tgt])
   return
 }
             // ── TOP KARMA ─────────────────────────────────
@@ -4318,8 +4356,8 @@ const MISTERIOS = [
                 }
                 const word = existing.word
                 const display = word.split('').map(c => existing.guessed.includes(c) ? c : '_').join(' ')
-                await sendGif(sock, from, 'ahorcado',
-                  `🎮 *Ahorcado activo, hijueputa!*\n\n${display}\n\nLetras usadas: ${existing.guessed.join(', ')}\nErrores: ${existing.errors||0}/5\nUsa */ahorcado [letra]*\nNo vayan a matar al pobre man tan rápido`)
+       await sendGif(sock, from, 'ahorcado',
+  `🎮 *Ahorcado activo, hijueputa!*\n\n${display}\n\n💡 Pista: _${existing.hint}_\nLetras usadas: ${existing.guessed.join(', ')}\nErrores: ${existing.errors||0}/5\nUsa */ahorcado [letra]*\nNo vayan a matar al pobre man tan rápido`)
                 return
               }
             const word = pick(PALABRAS_ADIVINA)
