@@ -1749,13 +1749,18 @@ const number = profile.nickname || profile.name || displayNumber(pid)
               return
             }
 
-            // Actualizar memoria de usuario
-            if (!ownMessage) touchUser(sender, senderName)
+        // Actualizar memoria de usuario
+if (!ownMessage) touchUser(sender, senderName)
 
-            if (parsedEarly || isPriorityGroup || type === 'notify') {
-              console.log(`[${isGroup?'GRUPO':'PRIVADO'}${isPriorityGroup?' PRIO':''} ${from}] ${senderName}: ${text}`)
-              if (botDisabled && !isOwner) return
-            }
+if (botDisabled) {
+  const senderNumeroTemp = (isGroup ? msg.key.participant : msg.key.remoteJid)?.split('@')[0]?.split(':')[0]
+  const isOwnerTemp = senderNumeroTemp === CONFIG.ownerNumber
+  if (!isOwnerTemp) return
+}
+
+if (parsedEarly || isPriorityGroup || type === 'notify') {
+  console.log(`[${isGroup?'GRUPO':'PRIVADO'}${isPriorityGroup?' PRIO':''} ${from}] ${senderName}: ${text}`)
+}
 
             // ── CHAT CON EL BOT via / ──────────────────────
          if (chatMsg && !ownMessage) {
