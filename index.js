@@ -3754,29 +3754,27 @@ if (comando === 'real') {
               )
               return
             }
-            // ── COMANDOS ADMIN ─────────────────────────────
-            const adminCommands = new Set([
-              'kick','banear','promote','demote','warn','unwarn','warnings',
-            'cerrargrupo','abrirgrupo','todos','link','del','modo18','antilink',
-            ])
+         // ── COMANDOS ADMIN ─────────────────────────────
+const adminCommands = new Set([
+  'kick','banear','promote','demote','warn','unwarn','warnings',
+  'cerrargrupo','abrirgrupo','todos','link','del','modo18','antilink',
+])
 
-            if (!isGroup || !(await ensureGroupMeta())) {
-              // ── CERRAR/ABRIR GRUPO ────────────────────────
-         if (comando === 'cerrargrupo' || comando === 'abrirgrupo') {
-  if (!isGroup || !(await ensureGroupMeta())) return
+if (!isGroup || !(await ensureGroupMeta())) {
+  if (adminCommands.has(comando)) await sendText(sock, from, 'Ese comando solo funciona en grupos.', [], comando)
+  else await sendText(sock, from, `No conozco el comando /${comando}. Usa /menu para ver la lista.`, [], 'desconocido')
+  return
+}
+
+// ── CERRAR/ABRIR GRUPO ────────────────────────
+if (comando === 'cerrargrupo' || comando === 'abrirgrupo') {
   if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
   if (!(await requireBotAdmin(sock, from, isBotAdmin))) return
 
-              const close = comando === 'cerrargrupo'
-              
-          await sock.groupSettingUpdate(from, close ? 'announcement' : 'not_announcement').catch(async () => {
-  await sock.groupSettingUpdate(from, close ? 'locked' : 'unlocked')
-})
-              if (adminCommands.has(comando)) await sendText(sock, from, 'Ese comando solo funciona en grupos.', [], comando)
-              else await sendText(sock, from, `No conozco el comando /${comando}. Usa /menu para ver la lista.`, [], 'desconocido')
-              return
-            }
-
+  const close = comando === 'cerrargrupo'
+  await sock.groupSettingUpdate(from, close ? 'announcement' : 'not_announcement').catch(async () => {
+    await sock.groupSettingUpdate(from, close ? 'locked' : 'unlocked')
+  })
        if (comando === 'antilink') {
   if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
   const val = (args[0]||'').toLowerCase()
