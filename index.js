@@ -1723,6 +1723,31 @@ const number = profile.nickname || profile.name || displayNumber(pid)
             const content = unwrapMessage(msg.message)
             const from = chatJidFromMessage(msg)
             const isGroup = isGroupJid(from)
+
+
+// ── GRUPO META ──────────────────────────────────────────────
+let meta = null
+let isAdmin = false
+let isBotAdmin = false
+
+const ensureGroupMeta = async () => {
+  if (!isGroup) return false
+  try {
+    meta = await sock.groupMetadata(from)
+    const botJids = getBotJids(sock, state)
+    isAdmin = meta.participants.some(p =>
+      areJidsSameUser(p.id, sender) && (p.admin === 'admin' || p.admin === 'superadmin')
+    )
+    isBotAdmin = meta.participants.some(p =>
+      botJids.some(b => areJidsSameUser(p.id, b)) && (p.admin === 'admin' || p.admin === 'superadmin')
+    )
+    return true
+  } catch (e) {
+    console.log('Error obteniendo meta:', e.message)
+    return false
+  }
+}
+
             let isPriorityGroup = isGroup && isPriorityGroupJid(from)
 
             if (CONFIG.onlyPriorityGroups && isGroup && !isPriorityGroup) {
