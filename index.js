@@ -3959,29 +3959,7 @@ if (comando === 'cerrargrupo' || comando === 'abrirgrupo') {
 
        
 
-              let message = ''
-
-              if (close) {
-                message = pick([
-                  '🔒 *GRUPO CERRADO*\n\nSolo los admins pueden hablar ahora. El resto: a callar 😌',
-                  '🔒 Grupo cerrado con éxito.\nQue empiece el silencio incómodo 💀',
-                  '🔒 Se cerró el grupo. Los plebeyos ya no pueden opinar, solo sufrir',
-                  '🔒 Modo "cállense todos" activado. Solo los que mandan pueden hablar 😏',
-                  '🔒 Grupo cerrado. El caos ha sido temporalmente controlado... por ahora'
-                ])
-              } else {
-                message = pick([
-                  '🔓 *GRUPO ABIERTO*\n\nQue vuelva el desastre, el desorden y los memes de mierda 🔥',
-                  '🔓 Grupo abierto. Libertad concedida... que Dios se apiade de nosotros',
-                  '🔓 Se abrió el grupo. Prepárense, los locos ya pueden hablar de nuevo 😈',
-                  '🔓 Modo caos restaurado. Bienvenidos de nuevo, hijos del desmadre',
-                  '🔓 Grupo abierto. El bot ya está listo para ver cómo se pelean otra vez 😂'
-                ])
-              }
-
-              await sendGif(sock, from, comando, message)
-              return
-            }
+      
 
             // ── TODOS ─────────────────────────────────────
             if (comando === 'todos') {
