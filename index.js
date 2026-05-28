@@ -3788,14 +3788,42 @@ if (comando === 'antilink') {
 
 // ── CERRAR/ABRIR GRUPO ────────────────────────
 if (comando === 'cerrargrupo' || comando === 'abrirgrupo') {
+  if (!isGroup) {
+    await sendText(sock, from, 'Ese comando solo funciona en grupos.', [], comando)
+    return
+  }
+  if (!(await ensureGroupMeta())) {
+    await sendText(sock, from, 'No pude obtener info del grupo.', [], comando)
+    return
+  }
   if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
   if (!(await requireBotAdmin(sock, from, isBotAdmin))) return
 
   const close = comando === 'cerrargrupo'
-  await sock.groupSettingUpdate(from, close ? 'announcement' : 'not_announcement').catch(async () => {
-    await sock.groupSettingUpdate(from, close ? 'locked' : 'unlocked')
-  })
+  try {
+    await sock.groupSettingUpdate(from, close ? 'announcement' : 'not_announcement')
+  } catch {
+    try {
+      await sock.groupSettingUpdate(from, close ? 'locked' : 'unlocked')
+    } catch (e) {
+      await sendText(sock, from, `No pude ${close ? 'cerrar' : 'abrir'} el grupo. ${e.message}`, [], comando)
+      return
+    }
+  }
 
+  const message = close ? pick([
+    '🔒 *GRUPO CERRADO*\n\nSolo los admins pueden hablar ahora. El resto: a callar 😌',
+    '🔒 Grupo cerrado con éxito.\nQue empiece el silencio incómodo 💀',
+    '🔒 Modo "cállense todos" activado 😏',
+  ]) : pick([
+    '🔓 *GRUPO ABIERTO*\n\nQue vuelva el desastre 🔥',
+    '🔓 Grupo abierto. Libertad concedida... que Dios se apiade 😈',
+    '🔓 Modo caos restaurado. Bienvenidos de nuevo 😂',
+  ])
+
+  await sendGif(sock, from, comando, message)
+  return
+}
   let message = ''
   if (close) {
     message = pick([
