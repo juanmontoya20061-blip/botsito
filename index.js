@@ -1956,7 +1956,7 @@ if (stickerSource) {
               return
             }
 
-        if (comando === 'imagen') {
+     if (comando === 'imagen') {
   if (!argText) {
     await sendText(sock, from, 'Ejemplo: /imagen gato astronauta en la luna 😏', [], 'imagen')
     return
@@ -1964,17 +1964,27 @@ if (stickerSource) {
   try {
     await sock.sendMessage(from, { text: `🎨 Generando imagen de: *${argText}*... espera 😌` }, sendOptions())
     const prompt = encodeURIComponent(argText)
-    const seed = Math.floor(Math.random() * 99999)
-    const url = `https://image.pollinations.ai/prompt/${prompt}?width=512&height=512&nologo=true&model=flux&seed=${seed}`
     
-    const res = await axios.get(url, { 
-      responseType: 'arraybuffer', 
-      timeout: 60000,  // subimos a 60s
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+    let buffer = null
+    for (let intento = 1; intento <= 3; intento++) {
+      try {
+        const seed = Math.floor(Math.random() * 99999)
+        const url = `https://image.pollinations.ai/prompt/${prompt}?width=512&height=512&nologo=true&model=flux&seed=${seed}`
+        const res = await axios.get(url, {
+          responseType: 'arraybuffer',
+          timeout: 60000,
+          headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' }
+        })
+        buffer = Buffer.from(res.data)
+        break // si funcionó salimos
+      } catch (e) {
+        console.log(`Intento ${intento} fallido:`, e.message)
+        if (intento < 3) await new Promise(r => setTimeout(r, 3000)) // espera 3s antes de reintentar
       }
-    })
-    const buffer = Buffer.from(res.data)
+    }
+
+    if (!buffer) throw new Error('Todos los intentos fallaron')
+
     await sock.sendMessage(from, {
       image: buffer,
       caption: `🎨 *${argText}*\n\nGenerado por Botsito 😏`,
