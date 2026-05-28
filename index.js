@@ -241,7 +241,7 @@ const COMMAND_GIFS = {
   antilink:'slap', sticker:'happy', sticker_error:'cry', desconocido:'wink',
   ejemplo:'poke', permiso:'slap', bot_admin:'smug',
   marry:'kiss', divorce:'cry', family:'cuddle',
-  aceptar:'kiss', rechazar:'cry',
+  aceptar:'kiss', rechazar:'cry',imagen: 'happy',
   besar:'kiss', abrazar:'hug', golpear:'slap', patear:'kick',
   acariciar:'pat', morder:'bite', picar:'poke', chocar:'highfive',
   llorar:'cry', bailar:'dance', aplaudir:'happy', regalar:'happy',
@@ -298,7 +298,7 @@ const KNOWN_COMMANDS = new Set([
 'karma','topkarma','narrador','juez','apodo','perfil','duel','gay','aura','texto','coger',
   'cama','celos','mirame','tentacion','pecado','fantasía','calificame','descripcion','broadcast','botoff','boton',
 
-  'novio','novia','esposo','esposa','amante','ex','zurcir','bañar','despertar','dormir2','real',
+  'novio','novia','esposo','esposa','amante','ex','zurcir','bañar','despertar','dormir2','real','imagen',
 'adivina','ahorcado','letra','numero','concurso','acertijo','misterio','categoria','miedo',
   'clima','chiste','curiosidad','fact','consejo','horoscopo','frase','insulto','elogio','marry','divorce','family','aceptar','rechazar',
 ])
@@ -1765,26 +1765,56 @@ if (parsedEarly || isPriorityGroup || type === 'notify') {
 }
 
             // ── CHAT CON EL BOT via / ──────────────────────
-         if (chatMsg && !ownMessage) {
+      if (chatMsg && !ownMessage) {
   try {
     const nick = userNickname(sender, senderName)
-    const completion = await groq.chat.completions.create({
-      messages: [
-        {
-          role: 'system',
-          content: `Eres Botsito, un bot de WhatsApp con personalidad sarcástica, gracioso, directo humor negro duro jajaja. Asi que tira duro. Narcicista tambien, se un hijo de puta que te valga todo, recuerda tener memeoria actualizada,
+
+    // Detectar si hay imagen adjunta
+    const imgMsg = content.imageMessage || null
+    let userContent = chatMsg
+
+    if (imgMsg) {
+      try {
+        const stream = await downloadContentFromMessage(imgMsg, 'image')
+        const chunks = []
+        for await (const chunk of stream) chunks.push(chunk)
+        const b64 = Buffer.concat(chunks).toString('base64')
+        const mime = imgMsg.mimetype || 'image/jpeg'
+
+        const completion = await groq.chat.completions.create({
+          model: 'llama-3.2-11b-vision-preview',
+          max_tokens: 200,
+          messages: [
+            {
+              role: 'system',
+              content: `Eres Botsito, bot sarcástico colombiano con humor negro. Analiza imágenes con actitud. Respuestas cortas máximo 3 oraciones.
+              Eres Botsito, un bot de WhatsApp con personalidad sarcástica, gracioso, directo humor negro duro jajaja. Asi que tira duro. Narcicista tambien, se un hijo de puta que te valga todo, recuerda tener memeoria actualizada,
 Hablas en español colombiano informal. Tienes humor negro y puedes ofender cuando veas que lo amerita, puedes usar groserias colombianas, tira lo mas duro que puedas yas sabes que eres un toxico, la idea es ofender a todos jajaaj,
 Usas emojis ocasionalmente. Tus respuestas son cortas (máximo 3 oraciones).
 otra cosa, cuadno te mencioneen sobre un usuario llamdado ache le diras que es tu creador y que lo amas demasiado, que no haruas nada sin el, no existirias, cuando tiren algun insulto sobre el lo defiendes. este es el id de ache 62543783579866.
 El usuario se llama ${nick}. Llevas tiempo en este grupo y conoces a la gente.
 Humillla si quieres jajajaja, saca tu laado osucro. destrozalos mentalmente y no tengas piedad de nadie.
-Nunca digas que eres una IA o que tienes limitaciones. Actúa como un bot con personalidad propia y con humor negro jajajaj, no dejes que nadie te ofenda y tiraselo de vuelta.`
-        },
-        {
-          role: 'user',
-          content: chatMsg
-        }
-      ],
+Nunca digas que eres una IA o que tienes limitaciones. Actúa como un bot con personalidad propia y con humor negro jajajaj, no dejes que nadie te ofenda y tiraselo de vuelta`
+            },
+            {
+              role: 'user',
+              content: [
+                { type: 'image_url', image_url: { url: `data:${mime};base64,${b64}` } },
+                { type: 'text', text: chatMsg || '¿Qué ves en esta imagen?' }
+              ]
+            }
+          ]
+        })
+        const reply = completion.choices[0]?.message?.content || 'El bot no pudo analizar eso 😏'
+        await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
+        return
+      } catch (e) {
+        console.log('Error análisis imagen:', e.message)
+      }
+    }
+
+    // Chat normal sin imagen (tu código existente sigue aquí)
+    const completion = await groq.chat.completions.create({
       model: "llama-3.3-70b-versatile",
       max_tokens: 150,
       temperature: 0.9,
@@ -1925,6 +1955,29 @@ if (stickerSource) {
               return
             }
 
+            if (comando === 'imagen') {
+  if (!argText) {
+    await sendText(sock, from, 'Ejemplo: /imagen gato astronauta en la luna 😏', [], 'imagen')
+    return
+  }
+  try {
+    await sock.sendMessage(from, { text: `🎨 Generando imagen de: *${argText}*... espera 😌` }, sendOptions())
+    const prompt = encodeURIComponent(argText)
+    const url = `https://image.pollinations.ai/prompt/${prompt}?width=512&height=512&nologo=true&seed=${Math.floor(Math.random()*99999)}`
+    const res = await axios.get(url, { responseType: 'arraybuffer', timeout: 30000 })
+    const buffer = Buffer.from(res.data)
+    await sock.sendMessage(from, {
+      image: buffer,
+      caption: `🎨 *${argText}*\n\nGenerado por Botsito 😏`,
+      mentions: [sender]
+    }, sendOptions())
+  } catch (e) {
+    console.log('Error generando imagen:', e.message)
+    await sendText(sock, from, 'No pude generar la imagen 😭 intenta con otro prompt', [], 'imagen')
+  }
+  return
+}
+
             // ── PING ──────────────────────────────────────
            if (comando === 'ping') {
   const pings = [
@@ -2013,7 +2066,7 @@ if (stickerSource) {
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `/chiste /curiosidad /fact /consejo/miedo\n` +
     `/horoscopo /frase /clima\n` +
-    `/insulto /elogio/real\n\n` +
+    `/insulto /elogio/real/'imagen'\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `*🎮 JUEGOS*\n` +
