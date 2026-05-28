@@ -3930,7 +3930,9 @@ if (comando === 'real') {
 
               const close = comando === 'cerrargrupo'
               
-              await sock.groupSettingUpdate(from, close ? 'announcement' : 'not_announcement')
+          await sock.groupSettingUpdate(from, close ? 'announcement' : 'not_announcement').catch(async () => {
+  await sock.groupSettingUpdate(from, close ? 'locked' : 'unlocked')
+})
 
               let message = ''
 
