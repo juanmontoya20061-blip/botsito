@@ -1956,12 +1956,24 @@ if (stickerSource) {
               return
             }
 
+let ultimaImagen = 0
+
 if (comando === 'imagen') {
   if (!argText) {
     await sendText(sock, from, 'Ejemplo: /imagen gato astronauta en la luna 😏', [], 'imagen')
     return
   }
+
+  const ahora = Date.now()
+  const espera = 35000 - (ahora - ultimaImagen)
+  if (espera > 0) {
+    const segs = Math.ceil(espera / 1000)
+    await sendText(sock, from, `Espera ${segs} segundos antes de pedir otra imagen 😏`, [], 'imagen')
+    return
+  }
+
   try {
+    ultimaImagen = Date.now()
     await sock.sendMessage(from, { text: `🎨 Generando imagen de: *${argText}*... espera 😌` }, sendOptions())
 
     const prompt = encodeURIComponent(argText)
@@ -1970,7 +1982,6 @@ if (comando === 'imagen') {
 
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), 60000)
-
     const res = await fetch(url, {
       signal: controller.signal,
       headers: { 'User-Agent': 'Mozilla/5.0' }
