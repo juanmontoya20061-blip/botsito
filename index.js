@@ -3799,10 +3799,14 @@ if (comando === 'cerrargrupo' || comando === 'abrirgrupo') {
     await sendText(sock, from, 'Ese comando solo funciona en grupos.', [], comando)
     return
   }
-  if (!(await ensureGroupMeta())) {
-    await sendText(sock, from, 'No pude obtener info del grupo.', [], comando)
-    return
-  }
+// PON ESTO EN SU LUGAR:
+let meta
+try {
+  meta = await sock.groupMetadata(from)
+} catch (e) {
+  await sendText(sock, from, 'No pude obtener info del grupo.', [], comando)
+  return
+}
   if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
   if (!(await requireBotAdmin(sock, from, isBotAdmin))) return
 
@@ -3977,7 +3981,16 @@ if (comando === 'cerrargrupo' || comando === 'abrirgrupo') {
       
 
             // ── TODOS ─────────────────────────────────────
-          if (comando === 'todos') {
+      // PON ESTO:
+if (comando === 'todos') {
+  let meta
+  try {
+    meta = await sock.groupMetadata(from)
+  } catch (e) {
+    await sendText(sock, from, 'No pude obtener info del grupo.', [], 'todos')
+    return
+  }
+
   if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
 
   const members = meta.participants
