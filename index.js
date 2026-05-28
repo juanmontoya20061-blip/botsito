@@ -3924,9 +3924,10 @@ if (comando === 'real') {
             }
 
             // ── CERRAR/ABRIR GRUPO ────────────────────────
-            if (comando === 'cerrargrupo' || comando === 'abrirgrupo') {
-              if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
-              if (!(await requireBotAdmin(sock, from, isBotAdmin))) return
+         if (comando === 'cerrargrupo' || comando === 'abrirgrupo') {
+  if (!isGroup || !(await ensureGroupMeta())) return
+  if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
+  if (!(await requireBotAdmin(sock, from, isBotAdmin))) return
 
               const close = comando === 'cerrargrupo'
               
