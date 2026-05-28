@@ -1789,7 +1789,7 @@ Nunca digas que eres una IA o que tienes limitaciones. Actúa como un bot con pe
         const mime = imgMsg.mimetype || 'image/jpeg'
 
         const completion = await groq.chat.completions.create({
-          model: 'llama-3.2-11b-vision-preview',
+       model: 'meta-llama/llama-4-scout-17b-16e-instruct',
           max_tokens: 200,
           messages: [
             { role: 'system', content: SYSTEM_PROMPT },
