@@ -140,14 +140,16 @@ async function saveChatMemory() {
   await ensureDataDir()
   await fs.writeFile(CHAT_MEMORY_FILE, JSON.stringify(chatMemory)).catch(() => {})
 }
-function addToMemory(groupJid, sender, text, type = 'text') {
+function addToMemory(groupJid, sender, text, type = 'text', groupName = '') {
+
+  if (groupName && !chatMemory[groupJid].name) {
+  chatMemory[groupJid].name = groupName
+}
   if (!chatMemory[groupJid]) chatMemory[groupJid] = { name: '', messages: [] }
   if (!chatMemory[groupJid].messages) chatMemory[groupJid] = { name: chatMemory[groupJid].name || '', messages: [] }
   
   // Guardar nombre del grupo si está disponible
-  if (meta?.subject && !chatMemory[groupJid].name) {
-    chatMemory[groupJid].name = meta.subject
-  }
+// nombre se pasa por parámetro, no se usa meta aquí
 
   chatMemory[groupJid].messages.push({ sender, text, type, ts: Date.now() })
   if (chatMemory[groupJid].messages.length > 100) {
@@ -1804,7 +1806,7 @@ const isOwner = ownMessage || ownerNums.some(n => numberFromJid(sender) === n)
 
         // Actualizar memoria de usuario
 if (!ownMessage) touchUser(sender, senderName)
-  if (!ownMessage && text) addToMemory(from, senderNumber, text)
+  if (!ownMessage && text) addToMemory(from, senderNumber, text, 'text', meta?.subject || '')
 
 if (botDisabled) {
   const senderNumeroTemp = (isGroup ? msg.key.participant : msg.key.remoteJid)?.split('@')[0]?.split(':')[0]
@@ -1874,7 +1876,7 @@ Contexto reciente del grupo:\n${contextStr}`
         })
       const reply = completion.choices[0]?.message?.content || 'El bot no pudo analizar eso 😏'
 await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
-addToMemory(from, 'Botsito', reply, 'bot')
+addToMemory(from, 'Botsito', reply, 'bot', meta?.subject || '')
 return
       } catch (e) {
         console.log('Error análisis imagen:', e.message)
