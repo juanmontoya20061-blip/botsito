@@ -3818,7 +3818,7 @@ if (comando === 'cerrargrupo' || comando === 'abrirgrupo') {
   ]) : pick([
     '🔓 *GRUPO ABIERTO*\n\nQue vuelva el desastre 🔥',
     '🔓 Grupo abierto. Libertad concedida... que Dios se apiade 😈',
-    '🔓 Modo caos restaurado. Bienvenidos de nuevo 😂',
+    '🔓 Modo caos restaurado. Bienvenidos de nuevo ',
   ])
 
   await sendGif(sock, from, comando, message)
