@@ -1969,7 +1969,7 @@ if (stickerSource) {
     for (let intento = 1; intento <= 3; intento++) {
       try {
         const seed = Math.floor(Math.random() * 99999)
-        const url = `https://image.pollinations.ai/prompt/${prompt}?width=512&height=512&nologo=true&model=flux&seed=${seed}`
+       const url = `https://image.pollinations.ai/prompt/${prompt}?width=512&height=512&nologo=true&model=turbo&seed=${seed}`
         const res = await axios.get(url, {
           responseType: 'arraybuffer',
           timeout: 60000,
