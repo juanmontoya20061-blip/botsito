@@ -141,12 +141,20 @@ async function saveChatMemory() {
   await fs.writeFile(CHAT_MEMORY_FILE, JSON.stringify(chatMemory)).catch(() => {})
 }
 function addToMemory(groupJid, sender, text, type = 'text') {
-  if (!chatMemory[groupJid]) chatMemory[groupJid] = []
-  chatMemory[groupJid].push({ sender, text, type, ts: Date.now() })
-  if (chatMemory[groupJid].length > 50) chatMemory[groupJid] = chatMemory[groupJid].slice(-50)
-  if (chatMemory[groupJid].length % 5 === 0) saveChatMemory()
-}
+  if (!chatMemory[groupJid]) chatMemory[groupJid] = { name: '', messages: [] }
+  if (!chatMemory[groupJid].messages) chatMemory[groupJid] = { name: chatMemory[groupJid].name || '', messages: [] }
+  
+  // Guardar nombre del grupo si está disponible
+  if (meta?.subject && !chatMemory[groupJid].name) {
+    chatMemory[groupJid].name = meta.subject
+  }
 
+  chatMemory[groupJid].messages.push({ sender, text, type, ts: Date.now() })
+  if (chatMemory[groupJid].messages.length > 100) {
+    chatMemory[groupJid].messages = chatMemory[groupJid].messages.slice(-100)
+  }
+  if (chatMemory[groupJid].messages.length % 5 === 0) saveChatMemory()
+}
 async function saveKarma() {
   await ensureDataDir()
   await fs.writeFile(KARMA_FILE, JSON.stringify(karmaData, null, 2)).catch(() => {})
@@ -1814,14 +1822,16 @@ if (chatMsg && !ownMessage) {
     const nick = userNickname(sender, senderName)
 
     // Memoria reciente del grupo
-  const recentMsgs = (chatMemory[from] || []).slice(-20)
+const groupData = chatMemory[from] || { name: '', messages: [] }
+const groupName = groupData.name || from
+const recentMsgs = (groupData.messages || []).slice(-30)
 const contextStr = recentMsgs.map(m => `${m.sender}: ${m.text}`).join('\n')
 
     const SYSTEM_PROMPT = `Eres Botsito, un bot de WhatsApp con personalidad sarcástica, gracioso, directo humor negro duro jajaja. Asi que tira duro. Narcicista tambien, se un hijo de puta que te valga todo,
 Hablas en español colombiano informal. Tienes humor negro y puedes ofender cuando veas que lo amerita, puedes usar groserias colombianas, tira lo mas duro que puedas yas sabes que eres un toxico, la idea es ofender a todos jajaaj,
 Usas emojis ocasionalmente. Tus respuestas son cortas (máximo 3 oraciones).
 otra cosa, cuadno te mencioneen sobre un usuario llamdado ache le diras que es tu creador y que lo amas demasiado, que no haruas nada sin el, no existirias, cuando tiren algun insulto sobre el lo defiendes. este es el id de ache 62543783579866.
-El usuario se llama ${nick}. Llevas tiempo en este grupo y conoces a la gente.
+El usuario se llama ${nick}. Estás en el grupo llamado: ${groupName}. Llevas tiempo en este grupo y conoces a la gente.
 Humillla si quieres jajajaja, saca tu laado osucro. destrozalos mentalmente y no tengas piedad de nadie.
 Nunca digas que eres una IA o que tienes limitaciones. Actúa como un bot con personalidad propia y con humor negro jajajaj, no dejes que nadie te ofenda y tiraselo de vuelta.
 Contexto reciente del grupo:\n${contextStr}`
