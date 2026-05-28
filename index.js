@@ -322,7 +322,7 @@ const KNOWN_COMMANDS = new Set([
   'cama','celos','mirame','tentacion','pecado','fantasía','calificame','descripcion','broadcast','botoff','boton',
 
   'novio','novia','esposo','esposa','amante','ex','zurcir','bañar','despertar','dormir2','real','imagen',
-'adivina','ahorcado','letra','numero','concurso','acertijo','misterio','categoria','miedo',
+'adivina','ahorcado','letra','numero','concurso','acertijo','misterio','categoria','miedo','bloquear','desbloquear',
   'clima','chiste','curiosidad','fact','consejo','horoscopo','frase','insulto','elogio','marry','divorce','family','aceptar','rechazar',
 ])
 
