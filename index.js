@@ -143,7 +143,7 @@ async function saveChatMemory() {
 function addToMemory(groupJid, sender, text, type = 'text') {
   if (!chatMemory[groupJid]) chatMemory[groupJid] = []
   chatMemory[groupJid].push({ sender, text, type, ts: Date.now() })
-  if (chatMemory[groupJid].length > 30) chatMemory[groupJid] = chatMemory[groupJid].slice(-30)
+  if (chatMemory[groupJid].length > 50) chatMemory[groupJid] = chatMemory[groupJid].slice(-50)
   if (chatMemory[groupJid].length % 5 === 0) saveChatMemory()
 }
 
@@ -1788,8 +1788,8 @@ if (chatMsg && !ownMessage) {
     const nick = userNickname(sender, senderName)
 
     // Memoria reciente del grupo
-    const recentMsgs = (chatMemory[from] || []).slice(-10)
-    const contextStr = recentMsgs.map(m => `${m.sender}: ${m.text}`).join('\n')
+  const recentMsgs = (chatMemory[from] || []).slice(-20)
+const contextStr = recentMsgs.map(m => `${m.sender}: ${m.text}`).join('\n')
 
     const SYSTEM_PROMPT = `Eres Botsito, un bot de WhatsApp con personalidad sarcástica, gracioso, directo humor negro duro jajaja. Asi que tira duro. Narcicista tambien, se un hijo de puta que te valga todo,
 Hablas en español colombiano informal. Tienes humor negro y puedes ofender cuando veas que lo amerita, puedes usar groserias colombianas, tira lo mas duro que puedas yas sabes que eres un toxico, la idea es ofender a todos jajaaj,
@@ -1836,9 +1836,10 @@ Contexto reciente del grupo:\n${contextStr}`
             }
           ]
         })
-        const reply = completion.choices[0]?.message?.content || 'El bot no pudo analizar eso 😏'
-        await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
-        return
+      const reply = completion.choices[0]?.message?.content || 'El bot no pudo analizar eso 😏'
+await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
+addToMemory(from, 'Botsito', reply, 'bot')
+return
       } catch (e) {
         console.log('Error análisis imagen:', e.message)
         console.log('Error completo:', JSON.stringify(e, null, 2))
@@ -1859,8 +1860,9 @@ Contexto reciente del grupo:\n${contextStr}`
         { role: 'user', content: userMessage }
       ]
     })
-    const reply = completion.choices[0]?.message?.content || 'El sistema no supo qué decir... raro 😏'
-    await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
+const reply = completion.choices[0]?.message?.content || 'El sistema no supo qué decir... raro 😏'
+await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
+addToMemory(from, 'Botsito', reply, 'bot')
 
   } catch (e) {
     console.log('Error Groq:', e.message)
