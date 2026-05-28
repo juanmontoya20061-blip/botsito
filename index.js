@@ -1855,10 +1855,22 @@ const imgMsg = content.imageMessage ||
                        // ── STICKER: opinar ──────────────────────────────────────
 if (stickerMsg) {
   try {
-    const stream = await downloadContentFromMessage(stickerMsg, 'sticker')
-    const chunks = []
-    for await (const chunk of stream) chunks.push(chunk)
-    const b64 = Buffer.concat(chunks).toString('base64')
+  const stream = await downloadContentFromMessage(stickerMsg, 'sticker')
+const chunks = []
+for await (const chunk of stream) chunks.push(chunk)
+const rawBuffer = Buffer.concat(chunks)
+
+// Extraer primer frame para stickers animados
+let finalBuffer = rawBuffer
+try {
+  finalBuffer = await sharp(rawBuffer, { animated: false })
+    .png()
+    .toBuffer()
+} catch {
+  finalBuffer = rawBuffer
+}
+
+const b64 = finalBuffer.toString('base64')
 
     const completion = await groq.chat.completions.create({
       model: 'meta-llama/llama-4-scout-17b-16e-instruct',
@@ -1868,7 +1880,7 @@ if (stickerMsg) {
         {
           role: 'user',
           content: [
-            { type: 'image_url', image_url: { url: `data:image/webp;base64,${b64}` } },
+        { type: 'image_url', image_url: { url: `data:image/png;base64,${b64}` } },
             { type: 'text', text: chatMsg || '¿Qué opinas de este sticker?' }
           ]
         }
