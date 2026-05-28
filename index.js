@@ -108,6 +108,8 @@ const recentNarratorPhrases = new Map()   // groupJid -> string[]
 const recentJudgePhrases = new Map()      // groupJid -> string[]
 const recentBotReplies = new Map()        // jid -> string[]
 const gameState = new Map()  // groupJid -> { type, word, hint, attempts, category }
+const CHAT_MEMORY_FILE = path.join(DATA_DIR, 'chat_memory.json')
+let chatMemory = {} // { groupJid: [ {sender, text, type, ts} ] }
 let karmaData = {}      // { groupJid: { userJid: number } }
 let marriagesData = {} // { userJid: { spouse: userJid, date: timestamp } }
 let userMemory = {}     // { userJid: { name, interactions, lastSeen, mood, nickname } }
@@ -129,6 +131,20 @@ async function loadKarma() {
     const raw = await fs.readFile(KARMA_FILE, 'utf8')
     karmaData = JSON.parse(raw)
   } catch { karmaData = {} }
+}
+
+async function loadChatMemory() {
+  try { chatMemory = JSON.parse(await fs.readFile(CHAT_MEMORY_FILE, 'utf8')) } catch { chatMemory = {} }
+}
+async function saveChatMemory() {
+  await ensureDataDir()
+  await fs.writeFile(CHAT_MEMORY_FILE, JSON.stringify(chatMemory)).catch(() => {})
+}
+function addToMemory(groupJid, sender, text, type = 'text') {
+  if (!chatMemory[groupJid]) chatMemory[groupJid] = []
+  chatMemory[groupJid].push({ sender, text, type, ts: Date.now() })
+  if (chatMemory[groupJid].length > 30) chatMemory[groupJid] = chatMemory[groupJid].slice(-30)
+  if (chatMemory[groupJid].length % 5 === 0) saveChatMemory()
 }
 
 async function saveKarma() {
@@ -1487,10 +1503,11 @@ async function updateParticipant(sock, from, jid, action) {
 async function startBot() {
   if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null }
 
-  await loadKarma()
+await loadKarma()
 await loadUserMemory()
 await loadMarriages()
-await prepareAnimeImages() // ← agrega esta línea
+await loadChatMemory()
+await prepareAnimeImages()
 
   const { state, saveCreds } = await useMultiFileAuthState('auth_info')
   const { version } = await fetchLatestBaileysVersion()
@@ -1753,6 +1770,7 @@ const number = profile.nickname || profile.name || displayNumber(pid)
 
         // Actualizar memoria de usuario
 if (!ownMessage) touchUser(sender, senderName)
+  if (!ownMessage && text) addToMemory(from, senderNumber, text)
 
 if (botDisabled) {
   const senderNumeroTemp = (isGroup ? msg.key.participant : msg.key.remoteJid)?.split('@')[0]?.split(':')[0]
@@ -1769,16 +1787,28 @@ if (chatMsg && !ownMessage) {
   try {
     const nick = userNickname(sender, senderName)
 
-    const SYSTEM_PROMPT = `Eres Botsito, un bot de WhatsApp con personalidad sarcástica, gracioso, directo humor negro duro jajaja. Asi que tira duro. Narcicista tambien, se un hijo de puta que te valga todo, recuerda tener memeoria actualizada,
+    // Memoria reciente del grupo
+    const recentMsgs = (chatMemory[from] || []).slice(-10)
+    const contextStr = recentMsgs.map(m => `${m.sender}: ${m.text}`).join('\n')
+
+    const SYSTEM_PROMPT = `Eres Botsito, un bot de WhatsApp con personalidad sarcástica, gracioso, directo humor negro duro jajaja. Asi que tira duro. Narcicista tambien, se un hijo de puta que te valga todo,
 Hablas en español colombiano informal. Tienes humor negro y puedes ofender cuando veas que lo amerita, puedes usar groserias colombianas, tira lo mas duro que puedas yas sabes que eres un toxico, la idea es ofender a todos jajaaj,
 Usas emojis ocasionalmente. Tus respuestas son cortas (máximo 3 oraciones).
 otra cosa, cuadno te mencioneen sobre un usuario llamdado ache le diras que es tu creador y que lo amas demasiado, que no haruas nada sin el, no existirias, cuando tiren algun insulto sobre el lo defiendes. este es el id de ache 62543783579866.
 El usuario se llama ${nick}. Llevas tiempo en este grupo y conoces a la gente.
 Humillla si quieres jajajaja, saca tu laado osucro. destrozalos mentalmente y no tengas piedad de nadie.
-Nunca digas que eres una IA o que tienes limitaciones. Actúa como un bot con personalidad propia y con humor negro jajajaj, no dejes que nadie te ofenda y tiraselo de vuelta`
+Nunca digas que eres una IA o que tienes limitaciones. Actúa como un bot con personalidad propia y con humor negro jajajaj, no dejes que nadie te ofenda y tiraselo de vuelta.
+Contexto reciente del grupo:\n${contextStr}`
 
-    // Detectar si hay imagen adjunta
-    const imgMsg = content.imageMessage || null
+    // Detectar imagen: directa o citada
+    const quotedMsg = content.extendedTextMessage?.contextInfo?.quotedMessage
+    const imgMsg = content.imageMessage || 
+                   quotedMsg?.imageMessage || 
+                   quotedMsg?.viewOnceMessage?.message?.imageMessage || null
+
+    // Detectar texto citado
+    const quotedText = quotedMsg?.conversation || 
+                       quotedMsg?.extendedTextMessage?.text || null
 
     if (imgMsg) {
       try {
@@ -1788,8 +1818,12 @@ Nunca digas que eres una IA o que tienes limitaciones. Actúa como un bot con pe
         const b64 = Buffer.concat(chunks).toString('base64')
         const mime = imgMsg.mimetype || 'image/jpeg'
 
+        const userText = quotedText 
+          ? `El usuario respondió esta imagen diciendo: "${chatMsg}". El mensaje citado decía: "${quotedText}"`
+          : chatMsg || '¿Qué ves en esta imagen?'
+
         const completion = await groq.chat.completions.create({
-       model: 'meta-llama/llama-4-scout-17b-16e-instruct',
+          model: 'meta-llama/llama-4-scout-17b-16e-instruct',
           max_tokens: 200,
           messages: [
             { role: 'system', content: SYSTEM_PROMPT },
@@ -1797,7 +1831,7 @@ Nunca digas que eres una IA o que tienes limitaciones. Actúa como un bot con pe
               role: 'user',
               content: [
                 { type: 'image_url', image_url: { url: `data:${mime};base64,${b64}` } },
-                { type: 'text', text: chatMsg || '¿Qué ves en esta imagen?' }
+                { type: 'text', text: userText }
               ]
             }
           ]
@@ -1807,17 +1841,22 @@ Nunca digas que eres una IA o que tienes limitaciones. Actúa como un bot con pe
         return
       } catch (e) {
         console.log('Error análisis imagen:', e.message)
+        console.log('Error completo:', JSON.stringify(e, null, 2))
       }
     }
 
-    // Chat normal sin imagen
+    // Incluir texto citado si existe
+    const userMessage = quotedText
+      ? `Estoy respondiendo este mensaje: "${quotedText}"\n\nY yo digo: ${chatMsg}`
+      : chatMsg
+
     const completion = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
       max_tokens: 150,
       temperature: 0.9,
-      messages: [                          // ← esto faltaba
+      messages: [
         { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: chatMsg }
+        { role: 'user', content: userMessage }
       ]
     })
     const reply = completion.choices[0]?.message?.content || 'El sistema no supo qué decir... raro 😏'
@@ -1832,21 +1871,6 @@ Nunca digas que eres una IA o que tienes limitaciones. Actúa como un bot con pe
   }
   return
 }
-            let meta = null, senderP = null, botP = null, isAdmin = false, isBotAdmin = false
-
-            const ensureGroupMeta = async () => {
-              if (!isGroup) return null
-              if (meta) return meta
-              meta = await getGroupMeta(sock, from)
-              if (meta) {
-                senderP = findParticipant(meta, sender)
-                botP = findParticipantByAny(meta, getBotJids(sock, state))
-                isAdmin = isParticipantAdmin(senderP)
-                isBotAdmin = isParticipantAdmin(botP)
-              }
-              return meta
-            }
-
           // ── ANTI-LINK (controlado) ─────────────────────────────
 if (type === 'notify' && isGroup && text && /(https?:\/\/|wa\.me\/|chat\.whatsapp\.com\/|t\.me\/|bit\.ly\/|tinyurl\.com\/|youtu\.be\/|instagram\.com\/|facebook\.com\/|fb\.me\/|twitter\.com\/|x\.com\/|tiktok\.com\/|vm\.tiktok\.com\/|vt\.tiktok\.com\/)/i.test(text)) {
   await ensureGroupMeta()
