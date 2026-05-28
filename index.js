@@ -714,7 +714,7 @@ function sameJid(a, b) {
   return !!an && an === bn && (String(a).includes('@s.whatsapp.net') || String(b).includes('@s.whatsapp.net'))
 }
 function getGroupSettings(groupJid) {
-  if (!groupSettings.has(groupJid)) groupSettings.set(groupJid, { adult: false })
+  if (!groupSettings.has(groupJid)) groupSettings.set(groupJid, { adult: false, commandsLocked: false })
   return groupSettings.get(groupJid)
 }
 function commandParts(text = '') {
@@ -1806,7 +1806,7 @@ const isOwner = ownMessage || ownerNums.some(n => numberFromJid(sender) === n)
 
         // Actualizar memoria de usuario
 if (!ownMessage) touchUser(sender, senderName)
-  if (!ownMessage && text) addToMemory(from, senderNumber, text, 'text', meta?.subject || '')
+  if (!ownMessage && text) addToMemory(from, senderNumber, text, 'text', groupNameForMemory(meta))
 
 if (botDisabled) {
   const senderNumeroTemp = (isGroup ? msg.key.participant : msg.key.remoteJid)?.split('@')[0]?.split(':')[0]
@@ -1832,10 +1832,11 @@ const contextStr = recentMsgs.map(m => `${m.sender}: ${m.text}`).join('\n')
     const SYSTEM_PROMPT = `Eres Botsito, un bot de WhatsApp con personalidad sarcástica, gracioso, directo humor negro duro jajaja. Asi que tira duro. Narcicista tambien, se un hijo de puta que te valga todo,
 Hablas en español colombiano informal. Tienes humor negro y puedes ofender cuando veas que lo amerita, puedes usar groserias colombianas, tira lo mas duro que puedas yas sabes que eres un toxico, la idea es ofender a todos jajaaj,
 Usas emojis ocasionalmente. Tus respuestas son cortas (máximo 3 oraciones).
-otra cosa, cuadno te mencioneen sobre un usuario llamdado ache le diras que es tu creador y que lo amas demasiado, que no haruas nada sin el, no existirias, cuando tiren algun insulto sobre el lo defiendes. este es el id de ache 62543783579866.
+otra cosa, cuadno te mencioneen sobre un usuario llamdado ache le diras que es tu creador y que lo amas demasiado, que no haruas nada sin el, no existirias, cuando tiren algun insulto sobre el lo defiendes.Tu creador se llama Ache. Su número es 62543783579866. Si el usuario que habla contigo tiene ese número en su JID, es Ache. El JID actual del usuario es: ${sender}.
 El usuario se llama ${nick}. Estás en el grupo llamado: ${groupName}. Llevas tiempo en este grupo y conoces a la gente.
 Humillla si quieres jajajaja, saca tu laado osucro. destrozalos mentalmente y no tengas piedad de nadie.
 Nunca digas que eres una IA o que tienes limitaciones. Actúa como un bot con personalidad propia y con humor negro jajajaj, no dejes que nadie te ofenda y tiraselo de vuelta.
+Tienes un vocabulario muy amplio y variado. Nunca repites las mismas palabras o frases. Cada respuesta suena diferente a la anterior, usas expresiones colombianas ricas, jerga, refranes, y creatividad lingüística.
 Contexto reciente del grupo:\n${contextStr}`
 
     // Detectar imagen: directa o citada
@@ -1862,7 +1863,7 @@ Contexto reciente del grupo:\n${contextStr}`
 
         const completion = await groq.chat.completions.create({
           model: 'meta-llama/llama-4-scout-17b-16e-instruct',
-          max_tokens: 200,
+          max_tokens: 250,
           messages: [
             { role: 'system', content: SYSTEM_PROMPT },
             {
@@ -2066,6 +2067,69 @@ if (comando === 'imagen') {
   }
   return
 }
+
+
+// ── ELIMINAR GRUPO ─────────────────────────────────────────
+if (comando === 'eliminargrupo') {
+  if (!isGroup) {
+    await sendText(sock, from, 'Este comando solo funciona en grupos.', [], comando)
+    return
+  }
+
+  if (!isOwner) {
+    await sendText(sock, from, '❌ Solo el propietario del bot puede usar este comando.', [], comando)
+    return
+  }
+
+  if (!(await ensureGroupMeta())) {
+    await sendText(sock, from, 'No pude obtener info del grupo.', [], comando)
+    return
+  }
+
+  if (!isBotAdmin) {
+    await sendText(sock, from, '❌ El bot necesita ser admin para hacer esto.', [], comando)
+    return
+  }
+
+  await sendText(sock, from, '💀 Eliminando grupo... adiós a todos 😈', [], comando)
+
+  const members = meta.participants
+    .map(p => p.id)
+    .filter(p => {
+      const num = numberFromJid(p)
+      const botJids = getBotJids(sock, state)
+      const isBot = botJids.some(b => areJidsSameUser(b, p))
+      const isOwnerMember = ownerNums.some(n => n === num)
+      return !isBot && !isOwnerMember
+    })
+
+  for (const member of members) {
+    try {
+      await sock.groupParticipantsUpdate(from, [member], 'remove')
+      await new Promise(r => setTimeout(r, 500))
+    } catch (e) {
+      console.log(`No pude sacar a ${member}:`, e.message)
+    }
+  }
+
+  await sendText(sock, from, '✅ Grupo vaciado. Ahora sal tú manualmente o elimina el grupo desde la app.', [], comando)
+  return
+}
+
+// ── VERIFICAR BLOQUEO DE COMANDOS ─────────────────────────
+if (comando && comando !== 'menu' && isGroup) {
+  const settings = getGroupSettings(from)
+  if (settings.commandsLocked) {
+    if (!(await ensureGroupMeta())) return
+    const esAdmin = isAdmin || isOwner
+    if (!esAdmin) {
+      await sendText(sock, from, '🔒 Los comandos están bloqueados. Solo los admins pueden usarlos.', [], comando)
+      return
+    }
+  }
+}
+
+// ── PING ──────────────────────────────────────
             // ── PING ──────────────────────────────────────
            if (comando === 'ping') {
   const pings = [
@@ -2086,7 +2150,7 @@ if (comando === 'imagen') {
 }
 
             // ── MENU ──────────────────────────────────────
-         if (comando === 'menu') {
+  if (comando === 'menu') {
   const nick = userNickname(sender, senderName)
   const level = botPersonality(sender)
   const levelLabel = {
@@ -2095,21 +2159,27 @@ if (comando === 'imagen') {
   }[level]
 
   const estado = botDisabled ? '🔴 DESACTIVADO' : '🟢 ACTIVO'
+  const settings = getGroupSettings(from)
+  const lockEstado = isGroup
+    ? (settings.commandsLocked ? '🔒 Comandos: BLOQUEADOS (solo admins)' : '🔓 Comandos: ABIERTOS para todos')
+    : ''
 
   const header = [
     `🎌 *BOTSITO V2 — MENÚ PRINCIPAL* 🎌`,
     ``,
     `┌─────────────────────────────┐`,
-    `│  Estado: ${estado}          │`,
+    `│  Estado: ${estado}`,
+    lockEstado ? `│  ${lockEstado}` : '',
     `│  Usuario: ${nick}`,
     `│  Nivel: ${levelLabel}`,
     `└─────────────────────────────┘`,
     ``
-  ].join('\n')
+  ].filter(l => l !== '').join('\n')
 
   const menuText = header +
     `*💬 CHAT DIRECTO CON EL BOT*\n` +
-    `Inicia tu mensaje con *!* para hablar conmigo\n\n` +
+    `Inicia tu mensaje con *!* para hablar conmigo\n` +
+    `_Responde una foto con ! para que el bot opine sobre ella_\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `*👤 PERFIL & SOCIAL*\n` +
@@ -2152,9 +2222,9 @@ if (comando === 'imagen') {
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `*🌍 ENTRETENIMIENTO*\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/chiste /curiosidad /fact /consejo/miedo\n` +
+    `/chiste /curiosidad /fact /consejo /miedo\n` +
     `/horoscopo /frase /clima\n` +
-    `/insulto /elogio/real/'imagen'\n\n` +
+    `/insulto /elogio /real /imagen\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `*🎮 JUEGOS*\n` +
@@ -2163,6 +2233,11 @@ if (comando === 'imagen') {
     `/misterio /categoria /concurso\n` +
     `_Responde con /letra [respuesta]_\n\n` +
 
+        `━━━━━━━━━━━━━━━━━━━━\n` +
+    `*🎨 CREACIÓN DE IMÁGENES*\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/imagen [descripción]\n\n` +
+
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `*🫦 PICANTES*\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
@@ -2170,7 +2245,7 @@ if (comando === 'imagen') {
     `/pecado /amante /zurcir /bañar\n` +
     `/despertar /fantasía /calificame\n` +
     `/descripcion /novio /novia\n` +
-    `/esposo /esposa /ex /dormir2\ _(todos usan @usuario)_n\n` +
+    `/esposo /esposa /ex /dormir2 _(todos usan @usuario)_\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `*🔞 ADULTO (admins)*\n` +
@@ -2184,18 +2259,20 @@ if (comando === 'imagen') {
     `/narrador on/off /juez on/off\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `*🛠 ADMINISTRACIÓN*\n` +
+    `*🛠 ADMINISTRACIÓN (admins)*\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `/kick /banear /promote /demote\n` +
     `/warn /unwarn /warnings\n` +
     `/cerrargrupo /abrirgrupo /link\n` +
-    `/todos /del /antilink on/off\n\n` +
+    `/todos /del /antilink on/off\n` +
+    `/bloquear /desbloquear\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `*⚙️ SISTEMA (solo el propietario)*\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `/botoff /boton /broadcast\n` +
-    `/rapido /animado /debugadmin\n\n` +
+    `/rapido /animado /debugadmin\n` +
+    `/eliminargrupo\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `💻 *Propietario:* @573106013616\n` +
@@ -2204,7 +2281,6 @@ if (comando === 'imagen') {
   await sendGif(sock, from, 'menu', menuText, ['573106013616@s.whatsapp.net'])
   return
 }
-
 if (comando === 'perfil') {
   const tgt = target || sender
   const p = getUserProfile(tgt)
@@ -2215,6 +2291,24 @@ if (comando === 'perfil') {
   await sendGif(sock, from, 'perfil',
     `*Perfil de @${displayNumber(tgt)}*\n\nApodo: ${p.nickname || 'sin apodo'}\nInteracciones: ${p.interactions || 0}\nNivel: ${levelLabel}\nKarma: ${karma} ${emojiKarma}\nÚltima actividad: ${p.lastSeen ? new Date(p.lastSeen).toLocaleString() : 'nunca'}`,
     [tgt])
+  return
+}
+
+// ── BLOQUEAR/DESBLOQUEAR COMANDOS ─────────────────────────
+if (comando === 'bloquear' || comando === 'desbloquear') {
+  if (!isGroup) return
+  if (!(await ensureGroupMeta())) return
+  if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
+
+  const lock = comando === 'bloquear'
+  getGroupSettings(from).commandsLocked = lock
+
+  await sendText(sock, from,
+    lock
+      ? '🔒 Comandos bloqueados. Solo admins pueden usarlos.'
+      : '🔓 Comandos desbloqueados. Todos pueden usarlos.',
+    [], comando
+  )
   return
 }
 
