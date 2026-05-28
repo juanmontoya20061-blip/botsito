@@ -1956,7 +1956,7 @@ if (stickerSource) {
               return
             }
 
-    if (comando === 'imagen') {
+if (comando === 'imagen') {
   if (!argText) {
     await sendText(sock, from, 'Ejemplo: /imagen gato astronauta en la luna 😏', [], 'imagen')
     return
@@ -1964,20 +1964,22 @@ if (stickerSource) {
   try {
     await sock.sendMessage(from, { text: `🎨 Generando imagen de: *${argText}*... espera 😌` }, sendOptions())
 
-    const res = await axios.post(
-      'https://api-inference.huggingface.co/models/black-forest-labs/FLUX.1-schnell',
-      { inputs: argText },
-      {
-        headers: {
-          'Authorization': `Bearer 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`,
-          'Content-Type': 'application/json'
-        },
-        responseType: 'arraybuffer',
-        timeout: 60000
-      }
-    )
+    const prompt = encodeURIComponent(argText)
+    const seed = Math.floor(Math.random() * 99999)
+    const url = `https://image.pollinations.ai/prompt/${prompt}?width=512&height=512&nologo=true&seed=${seed}`
 
-    const buffer = Buffer.from(res.data)
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 60000)
+
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: { 'User-Agent': 'Mozilla/5.0' }
+    })
+    clearTimeout(timer)
+
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const buffer = Buffer.from(await res.arrayBuffer())
+
     await sock.sendMessage(from, {
       image: buffer,
       caption: `🎨 *${argText}*\n\nGenerado por Botsito 😏`,
