@@ -1963,27 +1963,25 @@ if (stickerSource) {
   }
   try {
     await sock.sendMessage(from, { text: `🎨 Generando imagen de: *${argText}*... espera 😌` }, sendOptions())
-    const prompt = encodeURIComponent(argText)
     
-    let buffer = null
-    for (let intento = 1; intento <= 3; intento++) {
-      try {
-        const seed = Math.floor(Math.random() * 99999)
-  const url = `https://image.pollinations.ai/prompt/${prompt}?width=512&height=512&nologo=true&seed=${seed}`
-        const res = await axios.get(url, {
-          responseType: 'arraybuffer',
-          timeout: 60000,
-          headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' }
-        })
-        buffer = Buffer.from(res.data)
-        break // si funcionó salimos
-      } catch (e) {
-        console.log(`Intento ${intento} fallido:`, e.message)
-        if (intento < 3) await new Promise(r => setTimeout(r, 3000)) // espera 3s antes de reintentar
-      }
-    }
+    const res = await axios.post('https://api.together.xyz/v1/images/generations', {
+      model: 'black-forest-labs/FLUX.1-schnell-Free',
+      prompt: argText,
+      width: 512,
+      height: 512,
+      steps: 4,
+      n: 1
+    }, {
+      headers: {
+        'Authorization': `Bearer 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`,
+        'Content-Type': 'application/json'
+      },
+      timeout: 60000
+    })
 
-    if (!buffer) throw new Error('Todos los intentos fallaron')
+    const imgUrl = res.data.data[0].url
+    const imgRes = await axios.get(imgUrl, { responseType: 'arraybuffer', timeout: 30000 })
+    const buffer = Buffer.from(imgRes.data)
 
     await sock.sendMessage(from, {
       image: buffer,
