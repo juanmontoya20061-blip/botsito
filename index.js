@@ -1956,7 +1956,7 @@ if (stickerSource) {
               return
             }
 
-            if (comando === 'imagen') {
+        if (comando === 'imagen') {
   if (!argText) {
     await sendText(sock, from, 'Ejemplo: /imagen gato astronauta en la luna 😏', [], 'imagen')
     return
@@ -1964,8 +1964,16 @@ if (stickerSource) {
   try {
     await sock.sendMessage(from, { text: `🎨 Generando imagen de: *${argText}*... espera 😌` }, sendOptions())
     const prompt = encodeURIComponent(argText)
-    const url = `https://image.pollinations.ai/prompt/${prompt}?width=512&height=512&nologo=true&seed=${Math.floor(Math.random()*99999)}`
-    const res = await axios.get(url, { responseType: 'arraybuffer', timeout: 30000 })
+    const seed = Math.floor(Math.random() * 99999)
+    const url = `https://image.pollinations.ai/prompt/${prompt}?width=512&height=512&nologo=true&model=flux&seed=${seed}`
+    
+    const res = await axios.get(url, { 
+      responseType: 'arraybuffer', 
+      timeout: 60000,  // subimos a 60s
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+      }
+    })
     const buffer = Buffer.from(res.data)
     await sock.sendMessage(from, {
       image: buffer,
