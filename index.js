@@ -1956,33 +1956,28 @@ if (stickerSource) {
               return
             }
 
-     if (comando === 'imagen') {
+    if (comando === 'imagen') {
   if (!argText) {
     await sendText(sock, from, 'Ejemplo: /imagen gato astronauta en la luna 😏', [], 'imagen')
     return
   }
   try {
     await sock.sendMessage(from, { text: `🎨 Generando imagen de: *${argText}*... espera 😌` }, sendOptions())
-    
-    const res = await axios.post('https://api.together.xyz/v1/images/generations', {
-      model: 'black-forest-labs/FLUX.1-schnell-Free',
-      prompt: argText,
-      width: 512,
-      height: 512,
-      steps: 4,
-      n: 1
-    }, {
-      headers: {
-        'Authorization': `Bearer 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`,
-        'Content-Type': 'application/json'
-      },
-      timeout: 60000
-    })
 
-    const imgUrl = res.data.data[0].url
-    const imgRes = await axios.get(imgUrl, { responseType: 'arraybuffer', timeout: 30000 })
-    const buffer = Buffer.from(imgRes.data)
+    const res = await axios.post(
+      'https://api-inference.huggingface.co/models/black-forest-labs/FLUX.1-schnell',
+      { inputs: argText },
+      {
+        headers: {
+          'Authorization': `Bearer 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`,
+          'Content-Type': 'application/json'
+        },
+        responseType: 'arraybuffer',
+        timeout: 60000
+      }
+    )
 
+    const buffer = Buffer.from(res.data)
     await sock.sendMessage(from, {
       image: buffer,
       caption: `🎨 *${argText}*\n\nGenerado por Botsito 😏`,
@@ -1994,7 +1989,6 @@ if (stickerSource) {
   }
   return
 }
-
             // ── PING ──────────────────────────────────────
            if (comando === 'ping') {
   const pings = [
