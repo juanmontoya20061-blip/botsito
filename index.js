@@ -1839,15 +1839,52 @@ Nunca digas que eres una IA o que tienes limitaciones. Actúa como un bot con pe
 Tienes un vocabulario muy amplio y variado. Nunca repites las mismas palabras o frases. Cada respuesta suena diferente a la anterior, usas expresiones colombianas ricas, jerga, refranes, y creatividad lingüística.
 Contexto reciente del grupo:\n${contextStr}`
 
-    // Detectar imagen: directa o citada
-    const quotedMsg = content.extendedTextMessage?.contextInfo?.quotedMessage
-    const imgMsg = content.imageMessage || 
-                   quotedMsg?.imageMessage || 
-                   quotedMsg?.viewOnceMessage?.message?.imageMessage || null
+// Detectar imagen, sticker o citada
+const quotedMsg = content.extendedTextMessage?.contextInfo?.quotedMessage
+
+const stickerMsg = content.stickerMessage || quotedMsg?.stickerMessage || null
+
+const imgMsg = content.imageMessage || 
+               quotedMsg?.imageMessage || 
+               quotedMsg?.viewOnceMessage?.message?.imageMessage || null
 
     // Detectar texto citado
     const quotedText = quotedMsg?.conversation || 
                        quotedMsg?.extendedTextMessage?.text || null
+
+                       // ── STICKER: opinar ──────────────────────────────────────
+if (stickerMsg) {
+  try {
+    const stream = await downloadContentFromMessage(stickerMsg, 'sticker')
+    const chunks = []
+    for await (const chunk of stream) chunks.push(chunk)
+    const b64 = Buffer.concat(chunks).toString('base64')
+
+    const completion = await groq.chat.completions.create({
+      model: 'meta-llama/llama-4-scout-17b-16e-instruct',
+      max_tokens: 250,
+      messages: [
+        { role: 'system', content: SYSTEM_PROMPT },
+        {
+          role: 'user',
+          content: [
+            { type: 'image_url', image_url: { url: `data:image/webp;base64,${b64}` } },
+            { type: 'text', text: chatMsg || '¿Qué opinas de este sticker?' }
+          ]
+        }
+      ]
+    })
+
+    const reply = completion.choices[0]?.message?.content || 'No pude ver ese sticker 😏'
+    await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
+    addToMemory(from, 'Botsito', reply, 'bot', meta?.subject || '')
+    return
+  } catch (e) {
+    console.log('Error analizando sticker:', e.message)
+    await sendText(sock, from, 'No pude analizar ese sticker 😭', [], 'sticker_opinion')
+    return
+  }
+}
 
     if (imgMsg) {
       try {
