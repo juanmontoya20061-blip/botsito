@@ -1744,7 +1744,8 @@ const number = profile.nickname || profile.name || displayNumber(pid)
             const text = getText(msg.message)
             const parsedEarly = commandParts(text)
             const chatMsg = chatCommand(text)  // comando de chat con /
-            const isOwner = ownMessage || numberFromJid(sender) === CONFIG.ownerNumber
+          const ownerNums = Array.isArray(CONFIG.ownerNumber) ? CONFIG.ownerNumber : [CONFIG.ownerNumber]
+const isOwner = ownMessage || ownerNums.some(n => numberFromJid(sender) === n)
 
             if (parsedEarly) {
               console.log(`Comando: .${parsedEarly.rawCommand} tipo=${type} from=${from} own=${ownMessage} prio=${isPriorityGroup}`)
@@ -3807,7 +3808,10 @@ if (comando === 'cerrargrupo' || comando === 'abrirgrupo') {
 
   const close = comando === 'cerrargrupo'
   try {
-    await sock.groupSettingUpdate(from, close ? 'announcement' : 'not_announcement')
+   await sock.groupSettingUpdate(from, close ? 'announcement' : 'not_announcement')
+    .catch(async () => {
+      await sock.sendMessage(from, { text: '❌ No pude cambiar la configuración del grupo. Verifica que sea admin.' }, sendOptions())
+    })
   } catch {
     try {
       await sock.groupSettingUpdate(from, close ? 'locked' : 'unlocked')
@@ -3973,29 +3977,35 @@ if (comando === 'cerrargrupo' || comando === 'abrirgrupo') {
       
 
             // ── TODOS ─────────────────────────────────────
-            if (comando === 'todos') {
-              if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
-              
-              const members = meta.participants.map(p => p.id||p.phoneNumber||p.lid).filter(Boolean)
-              const mentions = members.map(m => `@${displayNumber(m)}`).join(' ')
+          if (comando === 'todos') {
+  if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
 
-              const textos = [
-                `📢 **ATENCIÓN, PLEBEYOS** 📢\n\n${argText || 'El admin tiene algo que decir.'}`,
-                `📢 **TODO EL MUNDO DESPIERTA** 📢\n\n${argText || 'Ha hablado el que manda.'}`,
-                `📢 **MENSAJE GENERAL** 📢\n\n${argText || 'El admin requiere su atención inmediata.'}`,
-                `📢 **CONVOCATORIA OBLIGATORIA** 📢\n\n${argText || 'Reúnanse, miserables.'}`,
-                `📢 **ALERTA ROJA EN EL GRUPO** 📢\n\n${argText || 'El jefe tiene algo importante que decir.'}`,
-                `📢 **TODOS AL CHAT, CARAJO** 📢\n\n${argText || 'El admin viene a joderles la existencia.'}`
-              ]
+  const members = meta.participants
+    .map(p => p.id || p.phoneNumber || p.lid)
+    .filter(Boolean)
+    .filter(jid => !String(jid).includes(':')) // filtra LIDs raros
 
-              const mensajeFinal = pick(textos)
+  if (!members.length) {
+    await sendText(sock, from, 'No pude obtener los miembros del grupo.', [], 'todos')
+    return
+  }
 
-              await sendGif(sock, from, 'todos', 
-                `${mensajeFinal}\n\n${mentions}`, 
-                members
-              )
-              return
-            }
+  const mentions = members.map(m => `@${displayNumber(m)}`).join(' ')
+  const textos = [
+    `📢 **ATENCIÓN, PLEBEYOS** 📢\n\n${argText || 'El admin tiene algo que decir.'}`,
+    `📢 **TODO EL MUNDO DESPIERTA** 📢\n\n${argText || 'Ha hablado el que manda.'}`,
+    `📢 **MENSAJE GENERAL** 📢\n\n${argText || 'El admin requiere su atención inmediata.'}`,
+    `📢 **CONVOCATORIA OBLIGATORIA** 📢\n\n${argText || 'Reúnanse, miserables.'}`,
+    `📢 **ALERTA ROJA EN EL GRUPO** 📢\n\n${argText || 'El jefe tiene algo importante que decir.'}`,
+    `📢 **TODOS AL CHAT, CARAJO** 📢\n\n${argText || 'El admin viene a joderles la existencia.'}`
+  ]
+  const mensajeFinal = pick(textos)
+  await sendGif(sock, from, 'todos',
+    `${mensajeFinal}\n\n${mentions}`,
+    members
+  )
+  return
+}
 
             // ── LINK ──────────────────────────────────────
             if (comando === 'link') {
