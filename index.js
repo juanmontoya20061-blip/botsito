@@ -3755,15 +3755,21 @@ if (comando === 'real') {
               return
             }
 // ── COMANDOS ADMIN ─────────────────────────────
+// ── COMANDOS ADMIN ─────────────────────────────
 const adminCommands = new Set([
   'kick','banear','promote','demote','warn','unwarn','warnings',
   'cerrargrupo','abrirgrupo','todos','link','del','modo18','antilink',
 ])
 
-if (!isGroup || !(await ensureGroupMeta())) {
-  if (adminCommands.has(comando)) await sendText(sock, from, 'Ese comando solo funciona en grupos.', [], comando)
-  else await sendText(sock, from, `No conozco el comando /${comando}. Usa /menu para ver la lista.`, [], 'desconocido')
-  return
+if (adminCommands.has(comando)) {
+  if (!isGroup) {
+    await sendText(sock, from, 'Ese comando solo funciona en grupos.', [], comando)
+    return
+  }
+  if (!(await ensureGroupMeta())) {
+    await sendText(sock, from, 'No pude obtener info del grupo. Intenta de nuevo.', [], comando)
+    return
+  }
 }
 
 // ── ANTILINK ──────────────────────────────────
