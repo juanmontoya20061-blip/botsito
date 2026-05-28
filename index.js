@@ -1806,7 +1806,10 @@ const isOwner = ownMessage || ownerNums.some(n => numberFromJid(sender) === n)
 
         // Actualizar memoria de usuario
 if (!ownMessage) touchUser(sender, senderName)
-  if (!ownMessage && text) addToMemory(from, senderNumber, text, 'text', groupNameForMemory(meta))
+if (!ownMessage && text) {
+  const groupNameForMemory = meta?.subject || groupMetaCache.get(from)?.meta?.subject || ''
+  addToMemory(from, senderNumber, text, 'text', groupNameForMemory)
+}
 
 if (botDisabled) {
   const senderNumeroTemp = (isGroup ? msg.key.participant : msg.key.remoteJid)?.split('@')[0]?.split(':')[0]
