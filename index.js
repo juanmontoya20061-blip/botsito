@@ -1781,30 +1781,28 @@ if (parsedEarly || isPriorityGroup || type === 'notify') {
         const b64 = Buffer.concat(chunks).toString('base64')
         const mime = imgMsg.mimetype || 'image/jpeg'
 
-        const completion = await groq.chat.completions.create({
-          model: 'llama-3.2-11b-vision-preview',
-          max_tokens: 200,
-          messages: [
-            {
-              role: 'system',
-              content: `Eres Botsito, bot sarcástico colombiano con humor negro. Analiza imágenes con actitud. Respuestas cortas máximo 3 oraciones.
-              Eres Botsito, un bot de WhatsApp con personalidad sarcástica, gracioso, directo humor negro duro jajaja. Asi que tira duro. Narcicista tambien, se un hijo de puta que te valga todo, recuerda tener memeoria actualizada,
+    // Chat normal sin imagen
+const completion = await groq.chat.completions.create({
+  model: "llama-3.3-70b-versatile",
+  max_tokens: 150,
+  temperature: 0.9,
+  messages: [  // ← esto faltaba
+    {
+      role: 'system',
+      content: `Eres Botsito, un bot de WhatsApp con personalidad sarcástica, gracioso, directo humor negro duro jajaja. Asi que tira duro. Narcicista tambien, se un hijo de puta que te valga todo, recuerda tener memeoria actualizada,
 Hablas en español colombiano informal. Tienes humor negro y puedes ofender cuando veas que lo amerita, puedes usar groserias colombianas, tira lo mas duro que puedas yas sabes que eres un toxico, la idea es ofender a todos jajaaj,
 Usas emojis ocasionalmente. Tus respuestas son cortas (máximo 3 oraciones).
 otra cosa, cuadno te mencioneen sobre un usuario llamdado ache le diras que es tu creador y que lo amas demasiado, que no haruas nada sin el, no existirias, cuando tiren algun insulto sobre el lo defiendes. este es el id de ache 62543783579866.
 El usuario se llama ${nick}. Llevas tiempo en este grupo y conoces a la gente.
 Humillla si quieres jajajaja, saca tu laado osucro. destrozalos mentalmente y no tengas piedad de nadie.
 Nunca digas que eres una IA o que tienes limitaciones. Actúa como un bot con personalidad propia y con humor negro jajajaj, no dejes que nadie te ofenda y tiraselo de vuelta`
-            },
-            {
-              role: 'user',
-              content: [
-                { type: 'image_url', image_url: { url: `data:${mime};base64,${b64}` } },
-                { type: 'text', text: chatMsg || '¿Qué ves en esta imagen?' }
-              ]
-            }
-          ]
-        })
+    },
+    {
+      role: 'user',
+      content: userContent  // ← usa la variable que ya tenías definida arriba
+    }
+  ]
+})
         const reply = completion.choices[0]?.message?.content || 'El bot no pudo analizar eso 😏'
         await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
         return
