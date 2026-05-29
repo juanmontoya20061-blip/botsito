@@ -99,6 +99,7 @@ const GROUP_CACHE_TTL = 10 * 60 * 1000
 
 // ── ESTADOS EN MEMORIA ──────────────────────────────────────
 const warnings = new Map()
+const recentlyKicked = new Set()
 const groupSettings = new Map()
 const groupMetaCache = new Map()
 const gifMemoryCache = new Map()
@@ -1576,6 +1577,9 @@ await prepareAnimeImages()
     if (CONFIG.onlyPriorityGroups && !isPriorityGroupJid(id)) return
 
     if (action === 'add') {
+      const metaTemp = groupMetaCache.get(id)?.meta
+const groupNameTemp = metaTemp?.subject || ''
+if (groupNameTemp.toLowerCase().includes('general')) return
   console.log('🟢 Bienvenida disparada para:', participants, 'en grupo:', id) // ← aquí
   await Promise.allSettled((participants || []).map(async p => {
   const pid = typeof p === 'string' ? p : p?.phoneNumber 
@@ -1655,6 +1659,11 @@ try {
   await Promise.allSettled((participants || []).map(async p => {
     const pid = typeof p === 'string' ? p : p?.id || p?.phoneNumber || p?.lid || ''
     if (!pid) return
+
+    if (recentlyKicked.has(pid)) {
+  recentlyKicked.delete(pid)
+  return
+}
     
 const profile = getUserProfile(pid)
 const number = profile.nickname || profile.name || displayNumber(pid)
@@ -2005,43 +2014,20 @@ return
               }
             }
 
-            // ── STICKER .s ────────────────────────────────
-           const stickerSource = (text === '.s' || text === '/s') ? getStickerSourceMessage(content) : null
+       // ── STICKER .s ────────────────────────────────
+const stickerSource = (text === '.s' || text === '/s') ? getStickerSourceMessage(content) : null
+
 if (stickerSource) {
   try {
-    const loadingMsgs = [
-      '🎨 Creando sticker… el bot está siendo artístico, no me jodas 😌',
-      '⚙️ Procesando imagen… dame un segundo, no seas impaciente hijo de puta 😏',
-      '🧠 IA trabajando a full… esto va a quedar épico o una mierda, veamos 🔥',
-      '🪄 Convirtiendo tu foto en sticker… que no sea una foto de verga por favor 👀',
-      '📦 Empaquetando emoción en sticker… esto mejor que quede bueno 😭',
-    ]
-    
-    await sendGif(sock, from, 'sticker', pick(loadingMsgs))
-    
     const stream = await downloadContentFromMessage(stickerSource, 'image')
     const chunks = []
     for await (const chunk of stream) chunks.push(chunk)
     const buffer = Buffer.concat(chunks)
     const sticker = await imageToSticker(buffer)
-    
-    const successMsgs = [
-      'Sticker listo, hijueputa 😏 Úsalo con responsabilidad… o no',
-      'Aquí tienes tu sticker 🔥 Espero que no lo uses para hacer daño emocional',
-      'Sticker creado con éxito… el sistema se siente ligeramente orgulloso 😌',
-      'Listo 👀 Ahora ve y causa caos como el degenerado que eres',
-      'Sticker generado 😭 No abuses o el karma te va a cobrar caro',
-    ]
-    
     await sock.sendMessage(from, { sticker }, sendOptions())
-    await sendGif(sock, from, 'sticker', pick(successMsgs))
-    
   } catch (e) {
     console.log('Error sticker:', e.message)
-    await sendText(sock, from, 
-      `No pude crear el sticker 😭\n` +
-      `Parece que la imagen se resistió, parce. Intenta con otra que no esté tan jodida.`, 
-    [], 'sticker_error')
+    await sendText(sock, from, 'No pude crear el sticker 😭 Intenta con otra imagen.', [], 'sticker_error')
   }
   return
 }
@@ -3064,50 +3050,85 @@ if (comando === 'boton' && isOwner) {
               return
             }
 
-            // ── PLAY ──────────────────────────────────────
-            if (comando === 'play') {
-              if (!argText) {
-                await sendText(sock, from, 'Ejemplo: /play bad bunny titi me pregunto', [], 'play')
-                return
-              }
-              const loadings = [
-                `Buscando: ${argText}… negociando con YouTube como un narco con la DEA 🔥`,
-                `Buscando: ${argText}… el bot está sudando la gota gorda por ti 😮‍💨`,
-                `Buscando: ${argText}… usando contactos oscuros de la deep web musical 🫦`,
-                `Buscando: ${argText}… dame un segundo, no seas tan ansioso, marica 😌`,
-                `Buscando: ${argText}… si no aparece es porque hasta YouTube te odia 😏`,
-                `Buscando: ${argText}… rezando para que no te baneen la IP por tanto perreo 😭`
-              ]
-              await sendGif(sock, from, 'play', pick(loadings))
-              
-              let playDir = null
-              try {
-                const result = await downloadYoutubeAudio(argText)
-                playDir = result.dir
-                await sock.sendMessage(from, { audio: result.audio, mimetype: 'audio/mpeg', ptt: false }, sendOptions())
-                
-                const successes = [
-                  `✅ Listo, hijueputa: *${result.title}*\nYa puedes perrear tranquilo 😏`,
-                  `🎵 Canción entregada con éxito: *${result.title}*\nNo digas que nunca te doy nada bueno 🔥`,
-                  `🎧 Aquí tienes tu música, @${senderNumber}: *${result.title}*\nQue te deje las bolas moradas de tanto perreo 🫦`,
-                  `✅ Descargado: *${result.title}*\nEspero que esto compense lo mediocre que es tu gusto musical 😌`
-                ]
-                await sendText(sock, from, pick(successes), [], 'play')
-              } catch (e) {
-                console.log('Error play:', e?.message)
-                const errors = [
-                  `❌ Falló la descarga. YouTube te dijo "no" hoy, como tu crush 😭`,
-                  `❌ Error técnico. Hasta el sistema se negó a darte esa mierda.`,
-                  `❌ No se pudo descargar *${argText}*.\nProbablemente sea una señal de que deberías escuchar mejor música, baboso.`,
-                  `${softInsult(sender, senderName)}\n\nY para rematar: tampoco pude bajarte el play. La vida te sigue dando por el culo.`
-                ]
-                await sendText(sock, from, pick(errors), [], 'play_error')
-              } finally {
-                if (playDir) await fs.rm(playDir, { recursive: true, force: true }).catch(() => {})
-              }
-              return
-            }
+    // ── PLAY ──────────────────────────────────────
+if (comando === 'play') {
+  if (!argText) {
+    await sendText(sock, from, 'Ejemplo: /play bad bunny titi me pregunto', [], 'play')
+    return
+  }
 
+  await sendText(sock, from, `🔍 Buscando: *${argText}*...`, [], 'play')
+
+  let playDir = null
+  try {
+    const ytDlp = await ensureYtDlp()
+    const search = `scsearch1:${argText}`
+
+    let info = {}
+    try {
+      const raw = await ytDlp.execPromise([
+        search,
+        '--print', '%(title)s|%(uploader)s|%(duration_string)s|%(upload_date)s|%(ext)s|%(thumbnail)s',
+        '--skip-download', '--no-playlist', '--no-warnings'
+      ], { windowsHide: true, maxBuffer: 1024 * 512 })
+
+      const line = raw.trim().split('\n').filter(Boolean).pop() || ''
+      const [title, uploader, duration, date, ext, thumbnail] = line.split('|')
+      info = {
+        title: title || argText,
+        uploader: uploader || 'Desconocido',
+        duration: duration || '?',
+        date: date ? `${date.slice(6,8)}/${date.slice(4,6)}/${date.slice(0,4)}` : '?',
+        ext: ext || 'mp3',
+        thumbnail: thumbnail?.trim() || null
+      }
+    } catch {
+      info = { title: argText, uploader: 'Desconocido', duration: '?', date: '?', ext: 'mp3', thumbnail: null }
+    }
+
+    const infoText =
+      `🎵 *Canción encontrada*\n\n` +
+      `📀 *Título:* ${info.title}\n` +
+      `🎤 *Artista:* ${info.uploader}\n` +
+      `⏱ *Duración:* ${info.duration}\n` +
+      `📅 *Lanzamiento:* ${info.date}\n` +
+      `🎧 *Formato:* ${info.ext.toUpperCase()}\n\n` +
+      `⬇️ Descargando...`
+
+    if (info.thumbnail) {
+      try {
+        const thumbRes = await fetch(info.thumbnail)
+        const thumbBuffer = Buffer.from(await thumbRes.arrayBuffer())
+        await sock.sendMessage(from, {
+          image: thumbBuffer,
+          caption: infoText
+        }, sendOptions())
+      } catch {
+        await sendText(sock, from, infoText, [], 'play')
+      }
+    } else {
+      await sendText(sock, from, infoText, [], 'play')
+    }
+
+    const result = await downloadYoutubeAudio(argText)
+    playDir = result.dir
+
+    await sock.sendMessage(from, {
+      audio: result.audio,
+      mimetype: 'audio/mpeg',
+      ptt: false
+    }, sendOptions())
+
+  } catch (e) {
+    console.log('Error play:', e?.message)
+    await sendText(sock, from,
+      `❌ No pude descargar *${argText}*.\nIntenta con otro nombre o revisa que exista en SoundCloud.`,
+    [], 'play_error')
+  } finally {
+    if (playDir) await fs.rm(playDir, { recursive: true, force: true }).catch(() => {})
+  }
+  return
+}
             // ── SHIP ──────────────────────────────────────
             if (comando === 'ship') {
               if (!target) { await sendText(sock, from, 'Ejemplo: /ship @usuario', [], 'ship'); return }
@@ -4046,7 +4067,8 @@ try {
               ]
 
               try {
-                await updateParticipant(sock, from, jidToRemove, 'remove')
+              recentlyKicked.add(jidToRemove)
+await updateParticipant(sock, from, jidToRemove, 'remove')
                 
                 await sendGif(sock, from, comando, 
                   `🚪 *EXPULSIÓN CONFIRMADA*\n\n${pick(phrases)}`, 
