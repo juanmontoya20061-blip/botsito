@@ -2073,7 +2073,7 @@ if (stickerSource) {
   return
 }
             if (text === '/s') {
-              await sendText(sock, from, 'Envía una foto con /s como caption o responde una foto con /s', [], 'sticker')
+             await sock.sendMessage(from, { text: 'Envía una foto con /s como caption o responde una foto con /s 😏' }, sendOptions())
               return
             }
 
