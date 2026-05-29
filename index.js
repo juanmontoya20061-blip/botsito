@@ -3079,14 +3079,14 @@ if (comando === 'boton' && isOwner) {
               return
             }
 
-    // ── PLAY ──────────────────────────────────────
+   // ── PLAY ──────────────────────────────────────
 if (comando === 'play') {
   if (!argText) {
-    await sendText(sock, from, 'Ejemplo: /play bad bunny titi me pregunto', [], 'play')
+    await sock.sendMessage(from, { text: 'Ejemplo: /play bad bunny titi me pregunto' }, sendOptions())
     return
   }
 
-  await sendText(sock, from, `🔍 Buscando: *${argText}*...`, [], 'play')
+  await sock.sendMessage(from, { text: `🔍 Buscando: *${argText}*...` }, sendOptions())
 
   let playDir = null
   try {
@@ -3128,15 +3128,12 @@ if (comando === 'play') {
       try {
         const thumbRes = await fetch(info.thumbnail)
         const thumbBuffer = Buffer.from(await thumbRes.arrayBuffer())
-        await sock.sendMessage(from, {
-          image: thumbBuffer,
-          caption: infoText
-        }, sendOptions())
+        await sock.sendMessage(from, { image: thumbBuffer, caption: infoText }, sendOptions())
       } catch {
-        await sendText(sock, from, infoText, [], 'play')
+        await sock.sendMessage(from, { text: infoText }, sendOptions())
       }
     } else {
-      await sendText(sock, from, infoText, [], 'play')
+      await sock.sendMessage(from, { text: infoText }, sendOptions())
     }
 
     const result = await downloadYoutubeAudio(argText)
@@ -3144,15 +3141,15 @@ if (comando === 'play') {
 
     await sock.sendMessage(from, {
       audio: result.audio,
-   mimetype: result.mimetype || 'audio/mpeg',
+      mimetype: result.mimetype || 'audio/mpeg',
       ptt: false
     }, sendOptions())
 
   } catch (e) {
     console.log('Error play:', e?.message)
-    await sendText(sock, from,
-      `❌ No pude descargar *${argText}*.\nIntenta con otro nombre o revisa que exista en SoundCloud.`,
-    [], 'play_error')
+    await sock.sendMessage(from, {
+      text: `❌ No pude descargar *${argText}*.\nIntenta con otro nombre o revisa que exista en SoundCloud.`
+    }, sendOptions())
   } finally {
     if (playDir) await fs.rm(playDir, { recursive: true, force: true }).catch(() => {})
   }
