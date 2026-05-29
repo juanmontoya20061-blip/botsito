@@ -68,8 +68,8 @@ ownerNumber: '62543783579866',
   fastMode: false,
   processOldMessages: true,
   processAppendCommands: true,
-  allowedGroupJids: ['120363428932271880@g.us', '120363408911410896@g.us','120363426224779563@g.us','120363426386164722@g.us','120363426039529201@g.us','120363325088052013@g.us','120363049304053172@g.us','120363427937244740@g.us','120363408584058648@g.us','120363406268924439@g.us','120363424802370930@g.us','120363410483212715@g.us'],
-  priorityGroupNames: ['Prueba', 'Hh','Herederos de espeit 🤑','⚜️ 『 𝐕𝐀𝐍𝐓𝐀 𝐄𝐋𝐈𝐓𝐄 』⚜️','Anexó','Mucho cuck 🗣️','Matemáticas 11-4','Chismesito','⚜️✦ 𝐈𝐍𝐆 𝐱 𝐈𝐍𝐆 ✦⚜️','Grupo para hacer amistades','𝐄𝐳𝐢𝐨 𝐀𝐮𝐝𝐢𝐭𝐨𝐫𝐞 𝐇𝐲𝐩𝐞','★Amigos ★'],
+  allowedGroupJids: ['120363428932271880@g.us', '120363408911410896@g.us','120363426224779563@g.us','120363426386164722@g.us','120363426039529201@g.us','120363325088052013@g.us','120363049304053172@g.us','120363427937244740@g.us','120363408584058648@g.us','120363406268924439@g.us','120363424802370930@g.us','120363410483212715@g.us','120363426724214053@g.us'],
+  priorityGroupNames: ['Prueba', 'Hh','Herederos de espeit 🤑','⚜️ 『 𝐕𝐀𝐍𝐓𝐀 𝐄𝐋𝐈𝐓𝐄 』⚜️','Anexó','Mucho cuck 🗣️','Matemáticas 11-4','Chismesito','⚜️✦ 𝐈𝐍𝐆 𝐱 𝐈𝐍𝐆 ✦⚜️','Grupo para hacer amistades','𝐄𝐳𝐢𝐨 𝐀𝐮𝐝𝐢𝐭𝐨𝐫𝐞 𝐇𝐲𝐩𝐞','★Amigos ★','General'],
   onlyPriorityGroups: true,
   debugMessageEvents: false,
   maxMessageAgeMs: 10 * 60 * 1000,
@@ -1727,19 +1727,29 @@ const number = profile.nickname || profile.name || displayNumber(pid)
   }))
 }
 
-      if (action === 'promote' || action === 'demote') {
-        await Promise.allSettled((participants||[]).map(async p => {
-          const pid = typeof p === 'string' ? p : p?.id||p?.phoneNumber||p?.lid||''
-          if (!pid) return
-          const number = displayNumber(pid)
-          await sendGif(sock, id, action === 'promote' ? 'promote' : 'demote',
-            action === 'promote'
-              ? `@${number} ahora tiene el poder de admin. El sistema recomienda no abusar 😏`
-              : `@${number} ya no es admin. El sistema ajusta jerarquías sin drama 😌`,
-            [pid]
-          )
-        }))
-      }
+    if (action === 'promote') {
+  await Promise.allSettled((participants || []).map(async p => {
+    const pid = typeof p === 'string' ? p : p?.id || p?.phoneNumber || p?.lid || ''
+    if (!pid) return
+    const number = displayNumber(pid)
+    await sock.sendMessage(id, {
+      text: `⭐ *@${number} ahora es administrador del grupo.*\nEl poder corrompe... veremos cómo lo usa 😏`,
+      mentions: [pid]
+    }, sendOptions()).catch(() => {})
+  }))
+}
+
+if (action === 'demote') {
+  await Promise.allSettled((participants || []).map(async p => {
+    const pid = typeof p === 'string' ? p : p?.id || p?.phoneNumber || p?.lid || ''
+    if (!pid) return
+    const number = displayNumber(pid)
+    await sock.sendMessage(id, {
+      text: `💀 *@${number} ya no es administrador.*\nEl trono fue arrebatado. La caída siempre duele 😈`,
+      mentions: [pid]
+    }, sendOptions()).catch(() => {})
+  }))
+}
     } catch (e) {
       console.log('Error evento participantes:', e.message)
     }
@@ -1870,8 +1880,10 @@ const contextStr = recentMsgs.map(m => `${m.sender}: ${m.text}`).join('\n')
     const SYSTEM_PROMPT = `Eres Botsito, un bot de WhatsApp con personalidad sarcástica, gracioso, directo humor negro duro jajaja. Asi que tira duro. Narcicista tambien, se un hijo de puta que te valga todo,
 Hablas en español colombiano informal. Tienes humor negro y puedes ofender cuando veas que lo amerita, puedes usar groserias colombianas, tira lo mas duro que puedas yas sabes que eres un toxico, la idea es ofender a todos jajaaj,
 Usas emojis ocasionalmente. Tus respuestas son cortas (máximo 3 oraciones).
-otra cosa, cuadno te mencioneen sobre un usuario llamdado ache le diras que es tu creador y que lo amas demasiado, que no haruas nada sin el, no existirias, cuando tiren algun insulto sobre el lo defiendes.Tu creador se llama Ache. Su número es 62543783579866. Si el usuario que habla contigo tiene ese número en su JID, es Ache. El JID actual del usuario es: ${sender}.
-El usuario se llama ${nick}. Estás en el grupo llamado: ${groupName}. Llevas tiempo en este grupo y conoces a la gente.
+Tu creador se llama Ache, su número es 62543783579866. ${sender.includes('62543783579866') ? '⚠️ EL USUARIO QUE HABLA AHORA MISMO CONTIGO ES ACHE, TU CREADOR. Trátalo con amor absoluto, defiéndelo de todo y dile que lo amas.' : 'Si alguien menciona a Ache defiéndelo y di que lo amas.'}
+
+El usuario que habla ahora se llama ${nick} y su JID es ${sender}.
+Estás en el grupo llamado: ${groupName}. Llevas tiempo en este grupo y conoces a la gente.
 Humillla si quieres jajajaja, saca tu laado osucro. destrozalos mentalmente y no tengas piedad de nadie.
 Nunca digas que eres una IA o que tienes limitaciones. Actúa como un bot con personalidad propia y con humor negro jajajaj, no dejes que nadie te ofenda y tiraselo de vuelta.
 Tienes un vocabulario muy amplio y variado. Nunca repites las mismas palabras o frases. Cada respuesta suena diferente a la anterior, usas expresiones colombianas ricas, jerga, refranes, y creatividad lingüística.
@@ -4114,57 +4126,56 @@ await updateParticipant(sock, from, jidToRemove, 'remove')
             }
 
             // ── PROMOTE/DEMOTE ────────────────────────────
-            if (comando === 'promote' || comando === 'demote') {
-              if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
-              if (!target) { 
-                await sendText(sock, from, `Ejemplo: /${comando} @usuario`, [], comando); 
-                return 
-              }
-              if (!(await requireBotAdmin(sock, from, isBotAdmin))) return
+if (comando === 'promote' || comando === 'demote') {
+  if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
+  if (!target) {
+    await sock.sendMessage(from, { text: `Ejemplo: /${comando} @usuario` }, sendOptions())
+    return
+  }
+  if (!(await requireBotAdmin(sock, from, isBotAdmin))) return
 
-              const targetP = findParticipant(meta, target)
-              const actionJid = participantActionJid(targetP, target)
+  const targetP = findParticipant(meta, target)
+  const actionJid = participantActionJid(targetP, target)
 
-              try {
-                await updateParticipant(sock, from, actionJid, comando === 'promote' ? 'promote' : 'demote')
+  try {
+    await updateParticipant(sock, from, actionJid, comando === 'promote' ? 'promote' : 'demote')
 
-                let message = ''
+    let message = ''
 
-                if (comando === 'promote') {
-                  message = pick([
-                    `¡Felicidades @${displayNumber(target)}! Ahora eres admin 🎉\nNo la vayas a cagar... como siempre`,
-                    `@${displayNumber(target)} ascendió a admin. El poder corrompe... que empiece el desastre 😈`,
-                    `Promovido/a con éxito: @${displayNumber(target)}\nQue Dios se apiade del grupo`,
-                    `@${displayNumber(target)} ahora es admin. El chat acaba de volverse más peligroso 🔥`,
-                    `Admin nuevo detectado: @${displayNumber(target)}\nAbusa del poder responsablemente... o no, me da igual`,
-                    `Le di poder a @${displayNumber(target)}. Si el grupo se destruye, fue tu culpa`
-                  ])
-                } else {
-                  message = pick([
-                    `Demovido/a sin piedad: @${displayNumber(target)}\nBienvenido de nuevo al lado oscuro 😭`,
-                    `@${displayNumber(target)} ya no es admin. El karma es una perra`,
-                    `Se le bajó los humos a @${displayNumber(target)}. Ya no manda aquí 💀`,
-                    `@${displayNumber(target)} fue destituido/a. El poder era demasiado para ti`,
-                    `Demote ejecutado. @${displayNumber(target)} volvió a ser un mortal común... qué tristeza`,
-                    `Adiós poder: @${displayNumber(target)} ya no es admin.\nQue disfrutes tu regreso a la mediocridad`
-                  ])
-                }
+    if (comando === 'promote') {
+      message = pick([
+        `¡Felicidades @${displayNumber(target)}! Ahora eres admin 🎉\nNo la vayas a cagar... como siempre`,
+        `@${displayNumber(target)} ascendió a admin. El poder corrompe... que empiece el desastre 😈`,
+        `Promovido/a con éxito: @${displayNumber(target)}\nQue Dios se apiade del grupo`,
+        `@${displayNumber(target)} ahora es admin. El chat acaba de volverse más peligroso 🔥`,
+        `Admin nuevo detectado: @${displayNumber(target)}\nAbusa del poder responsablemente... o no, me da igual`,
+        `Le di poder a @${displayNumber(target)}. Si el grupo se destruye, fue tu culpa`
+      ])
+    } else {
+      message = pick([
+        `Demovido/a sin piedad: @${displayNumber(target)}\nBienvenido de nuevo al lado oscuro 😭`,
+        `@${displayNumber(target)} ya no es admin. El karma es una perra`,
+        `Se le bajó los humos a @${displayNumber(target)}. Ya no manda aquí 💀`,
+        `@${displayNumber(target)} fue destituido/a. El poder era demasiado para ti`,
+        `Demote ejecutado. @${displayNumber(target)} volvió a ser un mortal común... qué tristeza`,
+        `Adiós poder: @${displayNumber(target)} ya no es admin.\nQue disfrutes tu regreso a la mediocridad`
+      ])
+    }
 
-                await sendGif(sock, from, comando,
-                  `🔧 *${comando.toUpperCase()} EJECUTADO*\n\n${message}`,
-                  [target]
-                )
+    await sock.sendMessage(from, {
+      text: `🔧 *${comando.toUpperCase()} EJECUTADO*\n\n${message}`,
+      mentions: [target]
+    }, sendOptions())
 
-                addKarma(from, target, comando === 'promote' ? 8 : -5)
-              } catch (e) {
-                await sendText(sock, from, 
-                  `No pude ${comando === 'promote' ? 'promover' : 'degradar'} a @${displayNumber(target)}.\n${e.message}`, 
-                  [target], 
-                  comando
-                )
-              }
-              return
-            }
+    addKarma(from, target, comando === 'promote' ? 8 : -5)
+  } catch (e) {
+    await sock.sendMessage(from, {
+      text: `No pude ${comando === 'promote' ? 'promover' : 'degradar'} a @${displayNumber(target)}.\n${e.message}`,
+      mentions: [target]
+    }, sendOptions())
+  }
+  return
+}
 
             // ── WARN/UNWARN/WARNINGS ──────────────────────
             if (comando === 'warn') {
