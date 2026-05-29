@@ -1094,24 +1094,53 @@ async function downloadYoutubeAudio(query) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bot-play-'))
   const output = path.join(dir, '%(title).80s.%(ext)s')
   const search = `scsearch1:${query}`
+
   try {
     let title = query
     try {
-      const raw = await ytDlp.execPromise([search,'--print','%(title)s','--skip-download','--no-playlist','--no-warnings'], { windowsHide: true, maxBuffer: 1024*512 })
+      const raw = await ytDlp.execPromise([
+        search, '--print', '%(title)s', '--skip-download', '--no-playlist', '--no-warnings'
+      ], { windowsHide: true, maxBuffer: 1024 * 512 })
       title = raw.trim().split('\n').filter(Boolean).pop() || title
     } catch {}
-    await ytDlp.execPromise([
-      search,'--format','bestaudio[filesize<18M]/bestaudio',
-      '--extract-audio','--audio-format','mp3','--audio-quality','5',
-      '--ffmpeg-location',ffmpegPath,'--no-playlist','--no-warnings',
-      '--max-filesize','18M','-o',output,
-    ], { windowsHide: true, maxBuffer: 1024*1024*16 })
+
+    // Intentar con conversión a mp3
+    let converted = false
+    try {
+      await ytDlp.execPromise([
+        search,
+        '--format', 'bestaudio[filesize<18M]/bestaudio',
+        '--extract-audio', '--audio-format', 'mp3', '--audio-quality', '5',
+        '--ffmpeg-location', ffmpegPath,
+        '--no-playlist', '--no-warnings',
+        '--max-filesize', '18M',
+        '-o', output,
+      ], { windowsHide: true, maxBuffer: 1024 * 1024 * 16 })
+      converted = true
+    } catch (e) {
+      console.log('Conversión mp3 falló, intentando sin conversión:', e.message)
+    }
+
+    // Si falló la conversión, descargar sin convertir
+    if (!converted) {
+      await ytDlp.execPromise([
+        search,
+        '--format', 'bestaudio[filesize<18M]/bestaudio',
+        '--no-playlist', '--no-warnings',
+        '--max-filesize', '18M',
+        '-o', output,
+      ], { windowsHide: true, maxBuffer: 1024 * 1024 * 16 })
+    }
+
     const files = await fs.readdir(dir)
-    const audioFile = files.find(f => /\.(mp3|m4a|webm|opus)$/i.test(f))
+    const audioFile = files.find(f => /\.(mp3|m4a|webm|opus|ogg)$/i.test(f))
     if (!audioFile) throw new Error('yt-dlp no generó audio')
+
     const filePath = path.join(dir, audioFile)
     const audio = await fs.readFile(filePath)
-    return { title, audio, dir }
+    const mimetype = audioFile.endsWith('.mp3') ? 'audio/mpeg' : 'audio/ogg; codecs=opus'
+
+    return { title, audio, dir, mimetype }
   } catch (e) {
     await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
     throw e
@@ -3115,7 +3144,7 @@ if (comando === 'play') {
 
     await sock.sendMessage(from, {
       audio: result.audio,
-      mimetype: 'audio/mpeg',
+   mimetype: result.mimetype || 'audio/mpeg',
       ptt: false
     }, sendOptions())
 
