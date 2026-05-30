@@ -1954,7 +1954,7 @@ if (quotedAudioMsg) {
     // Memoria reciente del grupo
 const groupData = chatMemory[from] || { name: '', messages: [] }
 const groupName = groupData.name || from
-const recentMsgs = (groupData.messages || []).slice(-100)
+const recentMsgs = (groupData.messages || []).slice(-20)
 const contextStr = recentMsgs.map(m => `${m.sender}: ${m.text}`).join('\n')
 
     const SYSTEM_PROMPT = `Eres Botsito, un bot de WhatsApp con personalidad sarcástica, gracioso, directo humor negro duro jajaja. Asi que tira duro. Narcicista tambien, se un hijo de puta que te valga todo,
@@ -2207,7 +2207,7 @@ if (type === 'notify' && !ownMessage && isGroup) {
   if (botMentioned) {
     try {
       const nick = userNickname(sender, senderName)
-      const recentMsgs = (chatMemory[from]?.messages || []).slice(-100)
+      const recentMsgs = (chatMemory[from]?.messages || []).slice(-20)
       const contextStr = recentMsgs.map(m => `${m.sender}: ${m.text}`).join('\n')
       const isOwnerSender = numberFromJid(sender) === CONFIG.ownerNumber
 
