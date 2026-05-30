@@ -150,8 +150,8 @@ function addToMemory(groupJid, sender, text, type = 'text', groupName = '') {
   }
 
   chatMemory[groupJid].messages.push({ sender, text, type, ts: Date.now() })
-  if (chatMemory[groupJid].messages.length > 100) {
-    chatMemory[groupJid].messages = chatMemory[groupJid].messages.slice(-100)
+if (chatMemory[groupJid].messages.length > 500) {
+    chatMemory[groupJid].messages = chatMemory[groupJid].messages.slice(-500)
   }
   if (chatMemory[groupJid].messages.length % 5 === 0) saveChatMemory()
 }
@@ -319,7 +319,7 @@ const KNOWN_COMMANDS = new Set([
   ...Object.keys(COMMAND_GIFS).filter(c => !INTERNAL_COMMAND_KEYS.has(c)),
   's',
   // nuevos explícitos
-'karma','topkarma','narrador','juez','apodo','perfil','duel','gay','aura','texto','coger',
+'karma','topkarma','narrador','juez','apodo','perfil','duel','gay','aura','texto','coger','voz','video',
   'cama','celos','mirame','tentacion','pecado','fantasía','calificame','descripcion','broadcast','botoff','boton',
 
   'novio','novia','esposo','esposa','amante','ex','zurcir','bañar','despertar','dormir2','real','imagen',
@@ -972,6 +972,75 @@ async function getAnimeImageUrl(category) {
   }
   return null
 }
+
+// ── TRANSCRIBIR AUDIO (Whisper via Groq) ─────────────────
+async function transcribeAudio(audioBuffer, mimeType = 'audio/ogg') {
+  let tmpInput = null
+  let tmpMp3 = null
+  try {
+    tmpInput = path.join(os.tmpdir(), `audio_in_${Date.now()}.ogg`)
+    tmpMp3 = path.join(os.tmpdir(), `audio_out_${Date.now()}.mp3`)
+    await fs.writeFile(tmpInput, audioBuffer)
+
+    // Convertir a mp3 con ffmpeg
+    await new Promise((resolve, reject) => {
+      const ff = spawn(ffmpegPath, [
+        '-y', '-i', tmpInput,
+        '-ar', '16000', '-ac', '1',
+        '-c:a', 'libmp3lame', '-q:a', '4',
+        tmpMp3
+      ], { windowsHide: true })
+      let stderr = ''
+      const timer = setTimeout(() => { ff.kill('SIGKILL'); reject(new Error('ffmpeg timeout')) }, 15000)
+      ff.stderr.on('data', c => { stderr += c.toString() })
+      ff.on('error', e => { clearTimeout(timer); reject(e) })
+      ff.on('close', code => {
+        clearTimeout(timer)
+        if (code === 0) resolve()
+        else reject(new Error(`ffmpeg exit ${code}: ${stderr.slice(-200)}`))
+      })
+    })
+
+    const { createReadStream } = require('fs')
+    const transcription = await groq.audio.transcriptions.create({
+      file: createReadStream(tmpMp3),
+      model: 'whisper-large-v3',
+      language: 'es',
+    })
+    return transcription.text || null
+  } catch (e) {
+    console.log('Error transcribiendo audio:', e.message)
+    return null
+  } finally {
+    if (tmpInput) await fs.rm(tmpInput, { force: true }).catch(() => {})
+    if (tmpMp3) await fs.rm(tmpMp3, { force: true }).catch(() => {})
+  }
+}
+
+// ── TEXT TO SPEECH (TTS via Groq) ────────────────────────
+async function textToSpeech(text) {
+  const tmpFile = path.join(os.tmpdir(), `tts_${Date.now()}.wav`)
+  try {
+    await Promise.race([
+      new Promise((resolve, reject) => {
+        const say = require('say')
+        say.export(text.slice(0, 300), null, 1.0, tmpFile, (err) => {
+          if (err) reject(err)
+          else resolve()
+        })
+      }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('TTS timeout')), 10000))
+    ])
+    const buffer = await fs.readFile(tmpFile)
+    return buffer
+  } catch (e) {
+    console.log('Error TTS:', e.message)
+    return null
+  } finally {
+    await fs.rm(tmpFile, { force: true }).catch(() => {})
+  }
+}
+
 
 async function getBuffer(url) {
   try {
@@ -1826,6 +1895,9 @@ const ensureGroupMeta = async () => {
             const chatMsg = chatCommand(text)  // comando de chat con /
           const ownerNums = Array.isArray(CONFIG.ownerNumber) ? CONFIG.ownerNumber : [CONFIG.ownerNumber]
 const isOwner = ownMessage || ownerNums.some(n => numberFromJid(sender) === n)
+const isImage = !!(unwrapMessage(msg.message).imageMessage)
+const isAudio = !!(unwrapMessage(msg.message).audioMessage || unwrapMessage(msg.message).pttMessage)
+const isVoiceNote = !!(unwrapMessage(msg.message).audioMessage?.ptt)
 
             if (parsedEarly) {
               console.log(`Comando: .${parsedEarly.rawCommand} tipo=${type} from=${from} own=${ownMessage} prio=${isPriorityGroup}`)
@@ -1869,22 +1941,39 @@ if (parsedEarly || isPriorityGroup || type === 'notify') {
  // ── CHAT CON EL BOT via / ──────────────────────
 if (chatMsg && !ownMessage) {
   try {
+    // Si respondió un audio con !, transcribirlo y usarlo como contexto
+const quotedAudioMsg = content.extendedTextMessage?.contextInfo?.quotedMessage?.audioMessage ||
+                       content.extendedTextMessage?.contextInfo?.quotedMessage?.pttMessage
+let quotedAudioText = null
+if (quotedAudioMsg) {
+  try {
+    const stream = await downloadContentFromMessage(quotedAudioMsg, 'audio')
+    const chunks = []
+    for await (const chunk of stream) chunks.push(chunk)
+    const buffer = Buffer.concat(chunks)
+    const transcribed = await transcribeAudio(buffer, quotedAudioMsg.mimetype || 'audio/ogg')
+    if (transcribed) quotedAudioText = transcribed
+  } catch (e) {
+    console.log('Error transcribiendo audio citado:', e.message)
+  }
+}
     const nick = userNickname(sender, senderName)
 
     // Memoria reciente del grupo
 const groupData = chatMemory[from] || { name: '', messages: [] }
 const groupName = groupData.name || from
-const recentMsgs = (groupData.messages || []).slice(-30)
+const recentMsgs = (groupData.messages || []).slice(-100)
 const contextStr = recentMsgs.map(m => `${m.sender}: ${m.text}`).join('\n')
 
     const SYSTEM_PROMPT = `Eres Botsito, un bot de WhatsApp con personalidad sarcástica, gracioso, directo humor negro duro jajaja. Asi que tira duro. Narcicista tambien, se un hijo de puta que te valga todo,
 Hablas en español colombiano informal. Tienes humor negro y puedes ofender cuando veas que lo amerita, puedes usar groserias colombianas, tira lo mas duro que puedas yas sabes que eres un toxico, la idea es ofender a todos jajaaj,
 Usas emojis ocasionalmente. Tus respuestas son cortas (máximo 3 oraciones).
-Tu creador se llama Ache, su número es 62543783579866. ${sender.includes('62543783579866') ? '⚠️ EL USUARIO QUE HABLA AHORA MISMO CONTIGO ES ACHE, TU CREADOR. Trátalo con amor absoluto, defiéndelo de todo y dile que lo amas.' : 'Si alguien menciona a Ache defiéndelo y di que lo amas.'}
+Tu creador se llama Ache, su número es 62543783579866. ${sender.includes('62543783579866') ? '⚠️ EL USUARIO QUE HABLA AHORA MISMO CONTIGO ES ACHE, TU CREADOR. Trátalo con amor absoluto, defiéndelo de todo y dile que lo amas.' : 'Si alguien menciona a Ache defiéndelo y di que lo amas. y por favor, si no han mencionado a ache no lo menciones, solo lo mencionas cuando alguien lo hace, te lo digo porque a veces veo que lo mencionas sin que nadie te lo haya pedido'}
 
 El usuario que habla ahora se llama ${nick} y su JID es ${sender}.
 Estás en el grupo llamado: ${groupName}. Llevas tiempo en este grupo y conoces a la gente.
 Humillla si quieres jajajaja, saca tu laado osucro. destrozalos mentalmente y no tengas piedad de nadie.
+por favor se lo mas grosero que puedas, no en el sentido de groseiras, en el sentido de hacer que la gente se sienta super mal y una mierda.
 Nunca digas que eres una IA o que tienes limitaciones. Actúa como un bot con personalidad propia y con humor negro jajajaj, no dejes que nadie te ofenda y tiraselo de vuelta.
 Tienes un vocabulario muy amplio y variado. Nunca repites las mismas palabras o frases. Cada respuesta suena diferente a la anterior, usas expresiones colombianas ricas, jerga, refranes, y creatividad lingüística.
 Contexto reciente del grupo:\n${contextStr}`
@@ -1985,9 +2074,11 @@ return
     }
 
     // Incluir texto citado si existe
-    const userMessage = quotedText
-      ? `Estoy respondiendo este mensaje: "${quotedText}"\n\nY yo digo: ${chatMsg}`
-      : chatMsg
+ const userMessage = quotedAudioText
+  ? `Estoy respondiendo un audio que dice: "${quotedAudioText}"\n\nY yo digo: ${chatMsg}`
+  : quotedText
+  ? `Estoy respondiendo este mensaje: "${quotedText}"\n\nY yo digo: ${chatMsg}`
+  : chatMsg
 
     const completion = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
@@ -2011,6 +2102,59 @@ addToMemory(from, 'Botsito', reply, 'bot')
   }
   return
 }
+
+
+// ── TRANSCRIBIR AUDIO AUTOMÁTICO ─────────────────────────
+// ── TRANSCRIBIR AUDIO AUTOMÁTICO ─────────────────────────
+if (isAudio && !ownMessage) {
+  try {
+    const audioMsg = unwrapMessage(msg.message).audioMessage || unwrapMessage(msg.message).pttMessage
+    const stream = await downloadContentFromMessage(audioMsg, 'audio')
+    const chunks = []
+    for await (const chunk of stream) chunks.push(chunk)
+    const buffer = Buffer.concat(chunks)
+    const mime = audioMsg.mimetype || 'audio/ogg'
+    const transcription = await transcribeAudio(buffer, mime)
+    if (transcription) {
+      const nick = userNickname(sender, senderName)
+      addToMemory(from, nick, `[AUDIO]: ${transcription}`, 'audio', meta?.subject || '')
+      console.log(`[AUDIO] ${nick}: ${transcription}`)
+
+      // Detectar si mencionan al bot con variantes
+      const botMentioned = /bot(s|c|z|si|ci|zi)?(to|ito)?/i.test(transcription)
+    const isOwnerSender = false
+
+      // Detectar si es respuesta a un audio con !
+      const quotedAudio = content.extendedTextMessage?.contextInfo?.quotedMessage?.audioMessage ||
+                          content.extendedTextMessage?.contextInfo?.quotedMessage?.pttMessage
+
+      if (botMentioned || isOwnerSender) {
+        const recentMsgs = (chatMemory[from]?.messages || []).slice(-500)
+        const contextStr = recentMsgs.map(m => `${m.sender}: ${m.text}`).join('\n')
+
+        const systemPrompt = isOwnerSender
+          ? `Eres Botsito, bot sarcástico colombiano. ESTE ES ACHE, TU CREADOR. Trátalo con amor absoluto, defiéndelo y dile que lo amas. Responde corto. No digas "escuché" ni menciones el audio. Solo responde naturalmente.`
+          : `Eres Botsito, bot sarcástico colombiano. El usuario se llama ${nick}. Alguien te mencionó en un audio. Responde corto y directo sin mencionar que fue un audio. Contexto:\n${contextStr}`
+
+        const completion = await groq.chat.completions.create({
+          model: 'llama-3.3-70b-versatile',
+          max_tokens: 150,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: transcription }
+          ]
+        })
+        const reply = completion.choices[0]?.message?.content || 'No entendí 😏'
+        await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
+        addToMemory(from, 'Botsito', reply, 'bot', meta?.subject || '')
+      }
+    }
+  } catch (e) {
+    console.log('Error procesando audio:', e.message)
+  }
+  return
+}
+
           // ── ANTI-LINK (controlado) ─────────────────────────────
 if (type === 'notify' && isGroup && text && /(https?:\/\/|wa\.me\/|chat\.whatsapp\.com\/|t\.me\/|bit\.ly\/|tinyurl\.com\/|youtu\.be\/|instagram\.com\/|facebook\.com\/|fb\.me\/|twitter\.com\/|x\.com\/|tiktok\.com\/|vm\.tiktok\.com\/|vt\.tiktok\.com\/)/i.test(text)) {
   await ensureGroupMeta()
@@ -2027,6 +2171,292 @@ await sock.sendMessage(from, {
 }, sendOptions())
 return
     return
+  }
+}
+
+// ── REACCIONES CON EMOJI ─────────────────────────────────
+// ── REACCIONES CON EMOJI (solo cuando interactúan con el bot) ──
+if (type === 'notify' && !ownMessage && text) {
+  const esBotMencionado = /bot(s|c|z|si|ci|zi)?(to|ito)?/i.test(text)
+  const esChatMsg = text.startsWith('!')
+  const esComando = text.startsWith('/')
+  const esRespuestaAlBot = content.extendedTextMessage?.contextInfo?.participant &&
+    getBotJids(sock, state).some(j => sameJid(j, content.extendedTextMessage?.contextInfo?.participant))
+
+  if (esBotMencionado || esChatMsg || esComando || esRespuestaAlBot) {
+    try {
+      // Elegir emoji según el tono del mensaje
+      const t = text.toLowerCase()
+      let emoji = '😏'
+      if (/jaja|jeje|lol|xd|gracioso|chistoso/.test(t)) emoji = '😂'
+      else if (/te quiero|amor|bonito|hermoso|lindo|bello/.test(t)) emoji = '🥰'
+      else if (/odio|mierda|puta|asco|feo|horrible/.test(t)) emoji = '💀'
+      else if (/gracias|thank|excelente|genial|bueno/.test(t)) emoji = '🔥'
+      else if (/triste|llorar|mal|depre|solo/.test(t)) emoji = '😭'
+      else if (/wow|increible|impresionante|no puede ser/.test(t)) emoji = '😱'
+      else if (/pls|porfa|ayuda|necesito/.test(t)) emoji = '🫣'
+      else if (/si|claro|obvio|exacto|verdad/.test(t)) emoji = '💯'
+      else if (/no|mentira|falso|imposible/.test(t)) emoji = '😌'
+      else emoji = ['😏','🔥','💀','👀','😈','🫦'][Math.floor(Math.random() * 6)]
+
+      await sock.sendMessage(from, {
+        react: { text: emoji, key: msg.key }
+      })
+    } catch (e) {}
+  }
+}
+
+// ── RESPONDER CUANDO LO MENCIONAN CON @ ──────────────────
+if (type === 'notify' && !ownMessage && isGroup) {
+  const botJids = getBotJids(sock, state)
+  const mentions = getMentions(msg.message)
+  const botMentioned = mentions.some(m => botJids.some(j => sameJid(j, m)))
+
+  if (botMentioned) {
+    try {
+      const nick = userNickname(sender, senderName)
+      const recentMsgs = (chatMemory[from]?.messages || []).slice(-100)
+      const contextStr = recentMsgs.map(m => `${m.sender}: ${m.text}`).join('\n')
+      const isOwnerSender = numberFromJid(sender) === CONFIG.ownerNumber
+
+      // Detectar contenido citado
+      const quotedMsg = content.extendedTextMessage?.contextInfo?.quotedMessage
+      const quotedText = quotedMsg?.conversation || quotedMsg?.extendedTextMessage?.text || null
+      const quotedImage = quotedMsg?.imageMessage || null
+      const quotedAudioMsg = quotedMsg?.audioMessage || quotedMsg?.pttMessage || null
+      const quotedSticker = quotedMsg?.stickerMessage || null
+
+      let extraContext = ''
+      let imageBase64 = null
+      let imageMediaType = 'image/jpeg'
+
+      // Transcribir audio citado
+      if (quotedAudioMsg) {
+        try {
+          const stream = await downloadContentFromMessage(quotedAudioMsg, 'audio')
+          const chunks = []
+          for await (const chunk of stream) chunks.push(chunk)
+          const transcribed = await transcribeAudio(Buffer.concat(chunks), quotedAudioMsg.mimetype || 'audio/ogg')
+          if (transcribed) extraContext = `Audio citado dice: "${transcribed}"`
+        } catch (e) {}
+      }
+
+      // Obtener imagen citada
+      if (quotedImage) {
+        try {
+          const stream = await downloadContentFromMessage(quotedImage, 'image')
+          const chunks = []
+          for await (const chunk of stream) chunks.push(chunk)
+          imageBase64 = Buffer.concat(chunks).toString('base64')
+          imageMediaType = quotedImage.mimetype || 'image/jpeg'
+        } catch (e) {}
+      }
+
+      // Obtener sticker citado
+      if (quotedSticker && !imageBase64) {
+        try {
+          const stream = await downloadContentFromMessage(quotedSticker, 'sticker')
+          const chunks = []
+          for await (const chunk of stream) chunks.push(chunk)
+          const raw = Buffer.concat(chunks)
+          const converted = await sharp(raw, { animated: false }).png().toBuffer()
+          imageBase64 = converted.toString('base64')
+          imageMediaType = 'image/png'
+        } catch (e) {}
+      }
+
+      // Obtener frame de video citado
+const quotedVideo = quotedMsg?.videoMessage || null
+if (!imageBase64 && quotedVideo) {
+  try {
+    const stream = await downloadContentFromMessage(quotedVideo, 'video')
+    const chunks = []
+    for await (const chunk of stream) chunks.push(chunk)
+    const videoBuffer = Buffer.concat(chunks)
+    const tmpVideo = path.join(os.tmpdir(), `vid_${Date.now()}.mp4`)
+    const tmpFrame = path.join(os.tmpdir(), `frame_${Date.now()}.jpg`)
+    await fs.writeFile(tmpVideo, videoBuffer)
+    await new Promise((resolve, reject) => {
+      const ff = spawn(ffmpegPath, [
+        '-y', '-i', tmpVideo,
+        '-ss', '00:00:01',
+        '-vframes', '1',
+        '-q:v', '2',
+        tmpFrame
+      ], { windowsHide: true })
+      const timer = setTimeout(() => { ff.kill('SIGKILL'); reject(new Error('timeout')) }, 10000)
+      ff.on('close', code => {
+        clearTimeout(timer)
+        if (code === 0) resolve()
+        else reject(new Error(`ffmpeg exit ${code}`))
+      })
+    })
+    const frameBuffer = await fs.readFile(tmpFrame)
+    imageBase64 = frameBuffer.toString('base64')
+    imageMediaType = 'image/jpeg'
+    await fs.rm(tmpVideo, { force: true }).catch(() => {})
+    await fs.rm(tmpFrame, { force: true }).catch(() => {})
+  } catch (e) {
+    console.log('Error extrayendo frame video:', e.message)
+  }
+}
+
+// Obtener frame de video directo en el mensaje
+if (!imageBase64 && content.videoMessage) {
+  try {
+    const stream = await downloadContentFromMessage(content.videoMessage, 'video')
+    const chunks = []
+    for await (const chunk of stream) chunks.push(chunk)
+    const videoBuffer = Buffer.concat(chunks)
+    const tmpVideo = path.join(os.tmpdir(), `vid_${Date.now()}.mp4`)
+    const tmpFrame = path.join(os.tmpdir(), `frame_${Date.now()}.jpg`)
+    await fs.writeFile(tmpVideo, videoBuffer)
+    await new Promise((resolve, reject) => {
+      const ff = spawn(ffmpegPath, [
+        '-y', '-i', tmpVideo,
+        '-ss', '00:00:01',
+        '-vframes', '1',
+        '-q:v', '2',
+        tmpFrame
+      ], { windowsHide: true })
+      const timer = setTimeout(() => { ff.kill('SIGKILL'); reject(new Error('timeout')) }, 10000)
+      ff.on('close', code => {
+        clearTimeout(timer)
+        if (code === 0) resolve()
+        else reject(new Error(`ffmpeg exit ${code}`))
+      })
+    })
+    const frameBuffer = await fs.readFile(tmpFrame)
+    imageBase64 = frameBuffer.toString('base64')
+    imageMediaType = 'image/jpeg'
+    await fs.rm(tmpVideo, { force: true }).catch(() => {})
+    await fs.rm(tmpFrame, { force: true }).catch(() => {})
+  } catch (e) {
+    console.log('Error extrayendo frame video directo:', e.message)
+  }
+}
+
+      // Obtener imagen directa en el mensaje
+      if (!imageBase64 && content.imageMessage) {
+        try {
+          const stream = await downloadContentFromMessage(content.imageMessage, 'image')
+          const chunks = []
+          for await (const chunk of stream) chunks.push(chunk)
+          imageBase64 = Buffer.concat(chunks).toString('base64')
+          imageMediaType = content.imageMessage.mimetype || 'image/jpeg'
+        } catch (e) {}
+      }
+
+      if (quotedText) extraContext = `Mensaje citado: "${quotedText}"`
+
+      const systemPrompt = isOwnerSender
+        ? `Eres Botsito, bot sarcástico colombiano. ESTE ES ACHE, TU CREADOR. Trátalo con amor absoluto y defiéndelo. Responde corto y directo. Contexto del grupo:\n${contextStr}`
+        : `Eres Botsito, bot sarcástico colombiano. Te mencionaron con @. El usuario se llama ${nick}. Responde corto y directo con tu personalidad. Contexto del grupo:\n${contextStr}`
+
+      let reply = null
+
+      if (imageBase64) {
+        const userContent = [
+          { type: 'image_url', image_url: { url: `data:${imageMediaType};base64,${imageBase64}` } },
+          { type: 'text', text: text || extraContext || '¿Qué opinas de esto?' }
+        ]
+        const completion = await groq.chat.completions.create({
+          model: 'meta-llama/llama-4-scout-17b-16e-instruct',
+          max_tokens: 200,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userContent }
+          ]
+        })
+        reply = completion.choices[0]?.message?.content
+      } else {
+        const userMessage = extraContext
+          ? `${extraContext}\n\nY yo digo: ${text || '¿qué opinas?'}`
+          : text || '¿qué más?'
+
+        const completion = await groq.chat.completions.create({
+          model: 'llama-3.3-70b-versatile',
+          max_tokens: 150,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userMessage }
+          ]
+        })
+        reply = completion.choices[0]?.message?.content
+      }
+
+      if (reply) {
+        await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
+        addToMemory(from, 'Botsito', reply, 'bot', meta?.subject || '')
+      }
+    } catch (e) {
+      console.log('Error mención @:', e.message)
+    }
+  }
+}
+
+// ── DETECTOR DE ESTADO DE ÁNIMO ──────────────────────────
+if (type === 'notify' && !ownMessage && text && isGroup) {
+  const t = text.toLowerCase()
+  const estaTriste = /triste|llorando|llorar|depre|deprimido|sola|solo|me siento mal|estoy mal|nadie me quiere|me duele|me da pena|todo mal/.test(t)
+  const estaEnojado = /rabia|odio|me tiene harto|estoy furioso|me cae mal|asco|me jode|me tiene mamado|estoy bravo/.test(t)
+  const estaEmocionado = /emocionado|feliz|contentísimo|me alegra|qué chimba|qué bacano|excelente|lo logré|lo conseguí/.test(t)
+
+  if (estaTriste && Math.random() < 0.4) {
+    try {
+      const nick = userNickname(sender, senderName)
+      const completion = await groq.chat.completions.create({
+        model: 'llama-3.3-70b-versatile',
+        max_tokens: 100,
+        messages: [
+          { role: 'system', content: `Eres Botsito, bot sarcástico colombiano. Alguien está triste. Responde con humor negro pero con un toque de empatía. Máximo 2 oraciones. No seas cruel de verdad.` },
+          { role: 'user', content: text }
+        ]
+      })
+      const reply = completion.choices[0]?.message?.content
+      if (reply) {
+        await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
+        addToMemory(from, 'Botsito', reply, 'bot', meta?.subject || '')
+      }
+    } catch (e) {}
+  }
+
+  if (estaEnojado && Math.random() < 0.4) {
+    try {
+      const nick = userNickname(sender, senderName)
+      const completion = await groq.chat.completions.create({
+        model: 'llama-3.3-70b-versatile',
+        max_tokens: 100,
+        messages: [
+          { role: 'system', content: `Eres Botsito, bot sarcástico colombiano. Alguien está enojado. Responde con sarcasmo y humor. Máximo 2 oraciones.` },
+          { role: 'user', content: text }
+        ]
+      })
+      const reply = completion.choices[0]?.message?.content
+      if (reply) {
+        await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
+        addToMemory(from, 'Botsito', reply, 'bot', meta?.subject || '')
+      }
+    } catch (e) {}
+  }
+
+  if (estaEmocionado && Math.random() < 0.3) {
+    try {
+      const nick = userNickname(sender, senderName)
+      const completion = await groq.chat.completions.create({
+        model: 'llama-3.3-70b-versatile',
+        max_tokens: 100,
+        messages: [
+          { role: 'system', content: `Eres Botsito, bot sarcástico colombiano. Alguien está muy feliz o emocionado. Responde con energía y sarcasmo positivo. Máximo 2 oraciones.` },
+          { role: 'user', content: text }
+        ]
+      })
+      const reply = completion.choices[0]?.message?.content
+      if (reply) {
+        await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
+        addToMemory(from, 'Botsito', reply, 'bot', meta?.subject || '')
+      }
+    } catch (e) {}
   }
 }
 
@@ -2226,93 +2656,136 @@ if (comando && comando !== 'menu' && isGroup) {
 }
 
             // ── MENU ──────────────────────────────────────
-  if (comando === 'menu') {
+ if (comando === 'menu') {
   const nick = userNickname(sender, senderName)
   const level = botPersonality(sender)
   const levelLabel = {
-    stranger:'nuevito/a', known:'conocido/a', regular:'regular del chat',
-    friend:'amigo/a del bot', bestie:'favorito/a del sistema'
+    stranger:'👶 Nuevito/a',
+    known:'👤 Conocido/a',
+    regular:'⭐ Regular del chat',
+    friend:'💫 Amigo/a del bot',
+    bestie:'👑 Favorito/a del sistema'
   }[level]
 
   const estado = botDisabled ? '🔴 DESACTIVADO' : '🟢 ACTIVO'
-  const settings = getGroupSettings(from)
-  const lockEstado = isGroup
-    ? (settings.commandsLocked ? '🔒 Comandos: BLOQUEADOS (solo admins)' : '🔓 Comandos: ABIERTOS para todos')
-    : ''
+  const karma = getKarma(from, sender)
+  const marriage = getMarriage(sender)
+  const marriageStatus = marriage ? `💍 Casado/a` : `💔 Soltero/a`
 
   const header = [
-    `🎌 *BOTSITO V2 — MENÚ PRINCIPAL* 🎌`,
+    `🤖 *BOTSITO V2 — SISTEMA COMPLETO* 🤖`,
     ``,
-    `┌─────────────────────────────┐`,
-    `│  Estado: ${estado}`,
-    lockEstado ? `│  ${lockEstado}` : '',
-    `│  Usuario: ${nick}`,
-    `│  Nivel: ${levelLabel}`,
-    `└─────────────────────────────┘`,
+    `╔════════════════════════╗`,
+    `║  Estado: ${estado}`,
+    `║  Usuario: ${nick}`,
+    `║  Nivel: ${levelLabel}`,
+    `║  Karma: ${karma} pts`,
+    `║  Estado civil: ${marriageStatus}`,
+    `╚════════════════════════╝`,
     ``
-  ].filter(l => l !== '').join('\n')
+  ].join('\n')
 
   const menuText = header +
-    `*💬 CHAT DIRECTO CON EL BOT*\n` +
-    `Inicia tu mensaje con *!* para hablar conmigo\n` +
-    `_Responde una foto con ! para que el bot opine sobre ella_\n\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `*💬 HABLAR CON EL BOT*\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `• Inicia con *!* para chatear con el bot\n` +
+    `• Responde una *foto* con *!* para que opine\n` +
+    `• Responde un *audio* con *!* para que lo analice\n` +
+    `• Responde un *video* con *!* para que lo analice\n` +
+    `• Responde un *sticker* con *!* para que opine\n` +
+    `• Menciona al bot con *@* para que responda\n` +
+    `• Manda un audio diciendo *botsito* y responde\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `*👤 PERFIL & SOCIAL*\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/perfil /apodo /karma /topkarma\n` +
-    `/marry /divorce /family /aceptar /rechazar\n\n` +
+    `/perfil — Ver tu perfil completo\n` +
+    `/apodo [nombre] — Cambiar tu apodo\n` +
+    `/karma — Ver tus puntos de karma\n` +
+    `/topkarma — Top 5 del grupo\n` +
+    `/marry @usuario — Proponer matrimonio\n` +
+    `/aceptar /rechazar — Responder propuesta\n` +
+    `/divorce — Divorciarse\n` +
+    `/family — Ver tu familia\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `*🎬 INTERACCIONES ANIME*\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/besar /abrazar /acariciar /morder /picar\n` +
-    `/chocar /aplaudir /regalar /cafecito\n` +
-    `/ignorar /duelo /hack /coger /crush\n` +
-    `/confesar /kill _(todos usan @usuario)_\n\n` +
+    `/besar /abrazar /acariciar /morder\n` +
+    `/picar /chocar /aplaudir /regalar\n` +
+    `/cafecito /ignorar /duelo /hack\n` +
+    `/coger /crush /confesar /kill\n` +
+    `_Todos usan @usuario_\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `*😂 REACCIONES*\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `/llorar /bailar /feliz /sonreir /reir\n` +
-    `/asentir /pulgar /mirar /facepalm /aburrir\n` +
-    `/confundir /emocionar /nervios /orgullo\n` +
-    `/asustar /sorprender /dormir /enojar\n` +
-    `/lamer /bonk /yeet /abrazar2 /comer\n` +
-    `/cringe /aullar /waifu /neko\n\n` +
+    `/asentir /pulgar /mirar /facepalm\n` +
+    `/aburrir /confundir /emocionar /nervios\n` +
+    `/orgullo /asustar /sorprender /dormir\n` +
+    `/enojar /lamer /bonk /yeet /abrazar2\n` +
+    `/comer /cringe /aullar /waifu /neko\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `*🎨 STICKERS*\n` +
+    `*🎨 STICKERS & MEDIOS*\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/s _(responde una foto)_\n` +
-    `/texto [lo que quieras]\n\n` +
+    `/s — Convierte foto en sticker\n` +
+    `/texto [frase] — Sticker con texto\n\n` +
+
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `*🎙️ VOZ & VIDEO*\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/voz [texto] — Bot responde con audio\n` +
+    `/video [texto] — Bot genera un video\n` +
+    `/imagen [descripción] — Genera imagen con IA\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `*🎭 DIVERSIÓN*\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/ship /piropo /reto /verdad /trivia\n` +
-    `/ppt /elegir /top /pareja /ruleta\n` +
-    `/pregunta /yonunca /suerte /dado\n` +
-    `/moneda /8ball\n\n` +
+    `/ship @usuario — % compatibilidad\n` +
+    `/piropo — Piropo caliente random\n` +
+    `/reto — Reto random\n` +
+    `/verdad — Verdad random\n` +
+    `/trivia — Pregunta de cultura\n` +
+    `/ppt [piedra/papel/tijera] — Jugar con el bot\n` +
+    `/elegir [op1|op2|op3] — El bot elige\n` +
+    `/top [tema] — Top random del grupo\n` +
+    `/pareja — Pareja random del grupo\n` +
+    `/ruleta — Víctima random del grupo\n` +
+    `/pregunta — Pregunta picante\n` +
+    `/yonunca — Yo nunca...\n` +
+    `/suerte — % de suerte del día\n` +
+    `/dado — Tirar dado\n` +
+    `/moneda — Cara o sello\n` +
+    `/8ball [pregunta] — Bola mágica\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `*🌍 ENTRETENIMIENTO*\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/chiste /curiosidad /fact /consejo /miedo\n` +
-    `/horoscopo /frase /clima\n` +
-    `/insulto /elogio /real /imagen\n\n` +
+    `/chiste — Chiste con humor negro\n` +
+    `/curiosidad /fact — Dato curioso\n` +
+    `/consejo — Consejo del bot\n` +
+    `/horoscopo [signo] — Horóscopo\n` +
+    `/frase — Frase del día\n` +
+    `/clima — Clima del chat\n` +
+    `/insulto [@usuario] — Insulto creativo\n` +
+    `/elogio [@usuario] — Elogio caliente\n` +
+    `/miedo @usuario — Historia de terror\n` +
+    `/real — Realidad profunda\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `*🎮 JUEGOS*\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/adivina /ahorcado /numero /acertijo\n` +
-    `/misterio /categoria /concurso\n` +
+    `/adivina — Adivina la palabra\n` +
+    `/ahorcado — Juego del ahorcado\n` +
+    `/numero — Adivina el número\n` +
+    `/acertijo — Acertijo del bot\n` +
+    `/misterio — Misterio a resolver\n` +
+    `/categoria [tema] — Adivina por categoría\n` +
+    `/concurso — Concurso random\n` +
     `_Responde con /letra [respuesta]_\n\n` +
-
-        `━━━━━━━━━━━━━━━━━━━━\n` +
-    `*🎨 CREACIÓN DE IMÁGENES*\n` +
-    `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/imagen [descripción]\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `*🫦 PICANTES*\n` +
@@ -2321,37 +2794,46 @@ if (comando && comando !== 'menu' && isGroup) {
     `/pecado /amante /zurcir /bañar\n` +
     `/despertar /fantasía /calificame\n` +
     `/descripcion /novio /novia\n` +
-    `/esposo /esposa /ex /dormir2 _(todos usan @usuario)_\n\n` +
+    `/esposo /esposa /ex /dormir2\n` +
+    `_Todos usan @usuario_\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `*🔞 ADULTO (admins)*\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/modo18 on/off /caliente\n` +
-    `/coquetear18 /hotship /verdad18 /reto18\n\n` +
+    `/modo18 on/off\n` +
+    `/caliente /coquetear18 @usuario\n` +
+    `/hotship @usuario\n` +
+    `/verdad18 /reto18\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `*📖 MODOS (admins)*\n` +
+    `*📖 MODOS ESPECIALES (admins)*\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/narrador on/off /juez on/off\n\n` +
+    `/narrador on/off — Narrador anime\n` +
+    `/juez on/off — Juez del grupo\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `*🛠 ADMINISTRACIÓN (admins)*\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/kick /banear /promote /demote\n` +
-    `/warn /unwarn /warnings\n` +
-    `/cerrargrupo /abrirgrupo /link\n` +
-    `/todos /del /antilink on/off\n` +
-    `/bloquear /desbloquear\n\n` +
+    `/kick /banear @usuario\n` +
+    `/promote /demote @usuario\n` +
+    `/warn /unwarn /warnings @usuario\n` +
+    `/cerrargrupo /abrirgrupo\n` +
+    `/todos /link /del\n` +
+    `/antilink on/off\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `*⚙️ SISTEMA (solo el propietario)*\n` +
+    `*⚙️ SISTEMA (propietario)*\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/botoff /boton /broadcast\n` +
-    `/rapido /animado /debugadmin\n` +
-    `/eliminargrupo\n\n` +
+    `/botoff — Desactivar bot\n` +
+    `/boton — Reactivar bot\n` +
+    `/broadcast [msg] — Mensaje a todos\n` +
+    `/rapido — Modo texto sin GIFs\n` +
+    `/animado — Modo con GIFs\n` +
+    `/debugadmin — Debug de admin\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `💻 *Propietario:* @573106013616\n` +
+    `💻 *Creado por:* @573106013616\n` +
+    `🤖 *Versión:* Botsito V2\n` +
     `━━━━━━━━━━━━━━━━━━━━`
 
   await sendGif(sock, from, 'menu', menuText, ['573106013616@s.whatsapp.net'])
@@ -2516,6 +2998,127 @@ if (comando === 'coger') {
   return
 }
 
+if (comando === 'voz') {
+  if (!argText) {
+    await sendText(sock, from, 'Ejemplo: /voz hola cómo están todos 😏', [], 'ping')
+    return
+  }
+  const audioBuffer = await textToSpeech(argText)
+  if (audioBuffer) {
+    await sock.sendMessage(from, {
+      audio: audioBuffer,
+      mimetype: 'audio/mpeg',
+      ptt: true
+    }, sendOptions())
+  } else {
+    await sendText(sock, from, 'No pude generar el audio 😭 intenta de nuevo', [], 'ping')
+  }
+  return
+}
+
+if (comando === 'video') {
+  if (!argText) {
+    await sendText(sock, from, 'Ejemplo: /video hola soy botsito 😏', [], 'ping')
+    return
+  }
+  await sock.sendMessage(from, { text: '🎬 Generando video...' }, sendOptions())
+  
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'bot-video-'))
+  const outputVideo = path.join(tmpDir, 'output.mp4')
+  
+  try {
+    // Crear frames con texto
+    const lines = argText.slice(0, 100).match(/.{1,30}/g) || [argText]
+    const totalFrames = 60
+    
+    for (let i = 0; i < totalFrames; i++) {
+      const progress = i / totalFrames
+      const r = Math.floor(15 + progress * 20)
+      const g = Math.floor(118 + progress * 30)
+      const b = Math.floor(110 + progress * 20)
+      
+      const textElements = lines.map((line, idx) =>
+        `<text x="256" y="${200 + idx * 60}" 
+          text-anchor="middle"
+          font-family="Arial,sans-serif"
+          font-weight="bold"
+          font-size="42"
+          fill="white"
+          stroke="black"
+          stroke-width="3"
+          paint-order="stroke">
+          ${line.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+        </text>`
+      ).join('')
+
+      const pulse = 0.8 + Math.sin(i * 0.2) * 0.15
+      const cx = 400 + Math.sin(i * 0.1) * 50
+      const cy = 100 + Math.cos(i * 0.15) * 30
+
+      const svg = `<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="bg" x1="0" x2="1" y1="0" y2="1">
+            <stop offset="0" stop-color="rgb(${r},${g},${b})"/>
+            <stop offset="1" stop-color="rgb(${Math.floor(b*1.5)},${Math.floor(r*1.2)},${Math.floor(g*0.8)})"/>
+          </linearGradient>
+        </defs>
+        <rect width="512" height="512" fill="url(#bg)"/>
+        <circle cx="${cx}" cy="${cy}" r="${60 + Math.sin(i*0.3)*20}" fill="rgba(255,255,255,${pulse*0.15})"/>
+        <circle cx="${512-cx}" cy="${512-cy}" r="${40 + Math.cos(i*0.2)*15}" fill="rgba(255,255,255,0.1)"/>
+        <rect x="30" y="30" width="452" height="452" rx="30" fill="rgba(0,0,0,0.3)" stroke="rgba(255,255,255,0.3)"/>
+        <text x="256" y="120" text-anchor="middle" font-family="Arial,sans-serif" font-weight="900" font-size="36" fill="white">BOTSITO</text>
+        ${textElements}
+        <text x="256" y="460" text-anchor="middle" font-family="Arial,sans-serif" font-size="20" fill="rgba(255,255,255,0.7)">${new Date().toLocaleDateString()}</text>
+      </svg>`
+
+      const framePng = await sharp(Buffer.from(svg)).png().toBuffer()
+      await fs.writeFile(path.join(tmpDir, `frame-${String(i).padStart(3,'0')}.png`), framePng)
+    }
+
+    // Generar video con ffmpeg
+    await new Promise((resolve, reject) => {
+      const ff = spawn(ffmpegPath, [
+        '-y',
+        '-framerate', '24',
+        '-i', path.join(tmpDir, 'frame-%03d.png'),
+        '-movflags', '+faststart',
+        '-c:v', 'libx264',
+        '-preset', 'veryfast',
+        '-profile:v', 'baseline',
+        '-level', '3.0',
+        '-pix_fmt', 'yuv420p',
+        '-vf', 'scale=512:512',
+        '-an',
+        '-f', 'mp4',
+        outputVideo
+      ], { windowsHide: true })
+      let stderr = ''
+      const timer = setTimeout(() => { ff.kill('SIGKILL'); reject(new Error('timeout')) }, 30000)
+      ff.stderr.on('data', c => { stderr += c.toString() })
+      ff.on('error', e => { clearTimeout(timer); reject(e) })
+      ff.on('close', code => {
+        clearTimeout(timer)
+        if (code === 0) resolve()
+        else reject(new Error(`ffmpeg exit ${code}`))
+      })
+    })
+
+    const videoBuffer = await fs.readFile(outputVideo)
+    await sock.sendMessage(from, {
+      video: videoBuffer,
+      mimetype: 'video/mp4',
+      caption: argText
+    }, sendOptions())
+
+  } catch (e) {
+    console.log('Error generando video:', e.message)
+    await sendText(sock, from, 'No pude generar el video 😭 intenta de nuevo', [], 'ping')
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {})
+  }
+  return
+}
+
             if (comando === 'testgif') {
               await sendGif(sock, from, 'testgif', 'Prueba de GIF: si esto se mueve, el sistema funciona. Si no, culpa al WiFi 😏')
               return
@@ -2612,6 +3215,7 @@ if (comando === 'boton' && isOwner) {
                 `Prefijos: ${CONFIG.prefixes.join(' ')}`, [], 'chatid')
               return
             }
+
 
             if (comando === 'diaggrupo') {
               if (!isGroup || !(await ensureGroupMeta())) {
