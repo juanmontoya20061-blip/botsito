@@ -2827,7 +2827,7 @@ if (comando && comando !== 'menu' && isGroup) {
     `/botoff — Desactivar bot\n` +
     `/boton — Reactivar bot\n` +
     `/broadcast [msg] — Mensaje a todos\n` +
-    `/rapido — Modo texto sin GIFs\n` +
+    `/eliminargrupo — Elimina a todos los participantes\n` +
     `/animado — Modo con GIFs\n` +
     `/debugadmin — Debug de admin\n\n` +
 
