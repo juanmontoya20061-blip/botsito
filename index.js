@@ -2670,7 +2670,7 @@ if (comando && comando !== 'menu' && isGroup) {
   const estado = botDisabled ? '🔴 DESACTIVADO' : '🟢 ACTIVO'
   const karma = getKarma(from, sender)
   const marriage = getMarriage(sender)
-  const marriageStatus = marriage ? `💍 Casado/a` : `💔 Soltero/a`
+  const marriageStatus = marriage ? `💍 Casado/a` : `Soltero/a`
 
   const header = [
     `🤖 *BOTSITO V2 — SISTEMA COMPLETO* 🤖`,
