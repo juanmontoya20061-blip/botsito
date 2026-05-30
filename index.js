@@ -2673,7 +2673,7 @@ if (comando && comando !== 'menu' && isGroup) {
   const marriageStatus = marriage ? `💍 Casado/a` : `Soltero/a`
 
   const header = [
-    `🤖 *BOTSITO V2 — SISTEMA COMPLETO* 🤖`,
+    `🤖 *BOTSITO V3 — SISTEMA COMPLETO* 🤖`,
     ``,
     `╔════════════════════════╗`,
     `║  Estado: ${estado}`,
@@ -2833,7 +2833,7 @@ if (comando && comando !== 'menu' && isGroup) {
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `💻 *Creado por:* @573106013616\n` +
-    `🤖 *Versión:* Botsito V2\n` +
+    `🤖 *Versión:* Botsito V3\n` +
     `━━━━━━━━━━━━━━━━━━━━`
 
   await sendGif(sock, from, 'menu', menuText, ['573106013616@s.whatsapp.net'])
