@@ -2396,7 +2396,8 @@ if (!imageBase64 && content.videoMessage) {
 }
 
 // ── DETECTOR DE ESTADO DE ÁNIMO ──────────────────────────
-if (type === 'notify' && !ownMessage && text && isGroup) {
+const groupNameForMood = groupMetaCache.get(from)?.meta?.subject || ''
+if (type === 'notify' && !ownMessage && text && isGroup && !groupNameForMood.toLowerCase().includes('general')) {
   const t = text.toLowerCase()
   const estaTriste = /triste|llorando|llorar|depre|deprimido|sola|solo|me siento mal|estoy mal|nadie me quiere|me duele|me da pena|todo mal/.test(t)
   const estaEnojado = /rabia|odio|me tiene harto|estoy furioso|me cae mal|asco|me jode|me tiene mamado|estoy bravo/.test(t)
