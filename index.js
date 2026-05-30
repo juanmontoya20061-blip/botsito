@@ -2417,72 +2417,6 @@ if (!imageBase64 && content.videoMessage) {
   }
 }
 
-// ── DETECTOR DE ESTADO DE ÁNIMO ──────────────────────────
-const groupNameForMood = groupMetaCache.get(from)?.meta?.subject || ''
-if (type === 'notify' && !ownMessage && text && isGroup && !groupNameForMood.toLowerCase().includes('general')) {
-  const t = text.toLowerCase()
-  const estaTriste = /triste|llorando|llorar|depre|deprimido|sola|solo|me siento mal|estoy mal|nadie me quiere|me duele|me da pena|todo mal/.test(t)
-  const estaEnojado = /rabia|odio|me tiene harto|estoy furioso|me cae mal|asco|me jode|me tiene mamado|estoy bravo/.test(t)
-  const estaEmocionado = /emocionado|feliz|contentísimo|me alegra|qué chimba|qué bacano|excelente|lo logré|lo conseguí/.test(t)
-
-  if (estaTriste && Math.random() < 0.4) {
-    try {
-      const nick = userNickname(sender, senderName)
-      const completion = await groq.chat.completions.create({
-        model: 'llama-3.3-70b-versatile',
-        max_tokens: 100,
-        messages: [
-          { role: 'system', content: `Eres Botsito, bot sarcástico colombiano. Alguien está triste. Responde con humor negro pero con un toque de empatía. Máximo 2 oraciones. No seas cruel de verdad.` },
-          { role: 'user', content: text }
-        ]
-      })
-      const reply = completion.choices[0]?.message?.content
-      if (reply) {
-        await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
-        addToMemory(from, 'Botsito', reply, 'bot', meta?.subject || '')
-      }
-    } catch (e) {}
-  }
-
-  if (estaEnojado && Math.random() < 0.4) {
-    try {
-      const nick = userNickname(sender, senderName)
-      const completion = await groq.chat.completions.create({
-        model: 'llama-3.3-70b-versatile',
-        max_tokens: 100,
-        messages: [
-          { role: 'system', content: `Eres Botsito, bot sarcástico colombiano. Alguien está enojado. Responde con sarcasmo y humor. Máximo 2 oraciones.` },
-          { role: 'user', content: text }
-        ]
-      })
-      const reply = completion.choices[0]?.message?.content
-      if (reply) {
-        await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
-        addToMemory(from, 'Botsito', reply, 'bot', meta?.subject || '')
-      }
-    } catch (e) {}
-  }
-
-  if (estaEmocionado && Math.random() < 0.3) {
-    try {
-      const nick = userNickname(sender, senderName)
-      const completion = await groq.chat.completions.create({
-        model: 'llama-3.3-70b-versatile',
-        max_tokens: 100,
-        messages: [
-          { role: 'system', content: `Eres Botsito, bot sarcástico colombiano. Alguien está muy feliz o emocionado. Responde con energía y sarcasmo positivo. Máximo 2 oraciones.` },
-          { role: 'user', content: text }
-        ]
-      })
-      const reply = completion.choices[0]?.message?.content
-      if (reply) {
-        await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
-        addToMemory(from, 'Botsito', reply, 'bot', meta?.subject || '')
-      }
-    } catch (e) {}
-  }
-}
-
             // ── NARRADOR ANIME (todos los mensajes) ────────
             if (type === 'notify' && isGroup && CONFIG.narratorEnabled.get(from) && text && !parsedEarly && !ownMessage) {
               // solo narra 1 de cada 5 mensajes para no ser invasivo
@@ -2845,7 +2779,7 @@ if (comando && comando !== 'menu' && isGroup) {
     `/antilink on/off\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `*⚙️ SISTEMA (propietario)*\n` +
+    `*⚙️ SISTEMA (Creador)*\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `/botoff — Desactivar bot\n` +
     `/boton — Reactivar bot\n` +
@@ -3045,92 +2979,95 @@ if (comando === 'video') {
     return
   }
 
-  
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'bot-video-'))
   const outputVideo = path.join(tmpDir, 'output.mp4')
-  
+
   try {
-    // Crear frames con texto
-    const lines = argText.slice(0, 100).match(/.{1,30}/g) || [argText]
-    const totalFrames = 60
-    
+    const lines = argText.slice(0, 80).match(/.{1,25}/g) || [argText]
+    const totalFrames = 72 // 3 segundos a 24fps
+
     for (let i = 0; i < totalFrames; i++) {
-      const progress = i / totalFrames
-      const r = Math.floor(15 + progress * 20)
-      const g = Math.floor(118 + progress * 30)
-      const b = Math.floor(110 + progress * 20)
-      
-      const textElements = lines.map((line, idx) =>
-        `<text x="256" y="${200 + idx * 60}" 
-          text-anchor="middle"
-          font-family="Arial,sans-serif"
-          font-weight="bold"
-          font-size="42"
-          fill="white"
-          stroke="black"
-          stroke-width="3"
-          paint-order="stroke">
-          ${line.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
-        </text>`
+      const t = i / totalFrames
+      const pulse = 0.85 + Math.sin(i * 0.25) * 0.15
+
+      // Estrellas generadas determinísticamente
+      let stars = ''
+      for (let s = 0; s < 120; s++) {
+        const sx = (Math.sin(s * 123.7 + i * 0.15) * 256 + 256 + Math.cos(s * 77.3) * 100) % 512
+        const sy = (Math.cos(s * 89.1 + i * 0.1) * 256 + 256 + Math.sin(s * 55.9) * 100) % 512
+        const sb = (0.4 + 0.6 * Math.abs(Math.sin(i * 0.15 + s))).toFixed(2)
+        const sr = s % 20 === 0 ? 2.5 : 0.9
+        stars += `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="${sr}" fill="rgba(255,255,255,${sb})"/>`
+      }
+
+      // Nebulosa que se mueve
+      const nx = 256 + Math.sin(i * 0.08) * 60
+      const ny = 256 + Math.cos(i * 0.06) * 40
+      const na = (0.18 + 0.08 * Math.sin(i * 0.12)).toFixed(3)
+
+      // Texto con glow
+      const safeText = (t) => t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+      const textEls = lines.map((line, idx) =>
+        `<text x="256" y="${210 + idx * 55}" text-anchor="middle"
+          font-family="Arial,sans-serif" font-weight="900" font-size="44"
+          fill="white" filter="url(#glow)">${safeText(line)}</text>`
       ).join('')
 
-      const pulse = 0.8 + Math.sin(i * 0.2) * 0.15
-      const cx = 400 + Math.sin(i * 0.1) * 50
-      const cy = 100 + Math.cos(i * 0.15) * 30
-
-      const svg = `<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+      const svg = `<svg width="512" height="512" xmlns="http://www.w3.org/2000/svg">
         <defs>
-          <linearGradient id="bg" x1="0" x2="1" y1="0" y2="1">
-            <stop offset="0" stop-color="rgb(${r},${g},${b})"/>
-            <stop offset="1" stop-color="rgb(${Math.floor(b*1.5)},${Math.floor(r*1.2)},${Math.floor(g*0.8)})"/>
-          </linearGradient>
+          <radialGradient id="bg" cx="50%" cy="50%" r="70%">
+            <stop offset="0%" stop-color="#0d0030"/>
+            <stop offset="100%" stop-color="#000000"/>
+          </radialGradient>
+          <radialGradient id="nebula" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="rgba(120,60,255,${na})"/>
+            <stop offset="50%" stop-color="rgba(60,0,180,0.06)"/>
+            <stop offset="100%" stop-color="rgba(0,0,0,0)"/>
+          </radialGradient>
+          <filter id="glow">
+            <feGaussianBlur stdDeviation="4" result="blur"/>
+            <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
         </defs>
         <rect width="512" height="512" fill="url(#bg)"/>
-        <circle cx="${cx}" cy="${cy}" r="${60 + Math.sin(i*0.3)*20}" fill="rgba(255,255,255,${pulse*0.15})"/>
-        <circle cx="${512-cx}" cy="${512-cy}" r="${40 + Math.cos(i*0.2)*15}" fill="rgba(255,255,255,0.1)"/>
-        <rect x="30" y="30" width="452" height="452" rx="30" fill="rgba(0,0,0,0.3)" stroke="rgba(255,255,255,0.3)"/>
-        <text x="256" y="120" text-anchor="middle" font-family="Arial,sans-serif" font-weight="900" font-size="36" fill="white">BOTSITO</text>
-        ${textElements}
-        <text x="256" y="460" text-anchor="middle" font-family="Arial,sans-serif" font-size="20" fill="rgba(255,255,255,0.7)">${new Date().toLocaleDateString()}</text>
+        ${stars}
+        <ellipse cx="${nx}" cy="${ny}" rx="160" ry="120" fill="url(#nebula)"/>
+        <text x="256" y="120" text-anchor="middle"
+          font-family="Arial,sans-serif" font-weight="900" font-size="28"
+          fill="rgba(180,140,255,${(0.6 + 0.3 * Math.sin(i * 0.2)).toFixed(2)})"
+          letter-spacing="8">BOTSITO</text>
+        ${textEls}
+        <text x="256" y="470" text-anchor="middle"
+          font-family="monospace" font-size="18"
+          fill="rgba(180,140,255,0.5)">${new Date().toLocaleDateString()}</text>
       </svg>`
 
       const framePng = await sharp(Buffer.from(svg)).png().toBuffer()
       await fs.writeFile(path.join(tmpDir, `frame-${String(i).padStart(3,'0')}.png`), framePng)
     }
 
-    // Generar video con ffmpeg
     await new Promise((resolve, reject) => {
       const ff = spawn(ffmpegPath, [
-        '-y',
-        '-framerate', '24',
+        '-y', '-framerate', '24',
         '-i', path.join(tmpDir, 'frame-%03d.png'),
         '-movflags', '+faststart',
-        '-c:v', 'libx264',
-        '-preset', 'veryfast',
-        '-profile:v', 'baseline',
-        '-level', '3.0',
-        '-pix_fmt', 'yuv420p',
-        '-vf', 'scale=512:512',
-        '-an',
-        '-f', 'mp4',
-        outputVideo
+        '-c:v', 'libx264', '-preset', 'veryfast',
+        '-profile:v', 'baseline', '-level', '3.0',
+        '-pix_fmt', 'yuv420p', '-vf', 'scale=512:512',
+        '-an', '-f', 'mp4', outputVideo
       ], { windowsHide: true })
       let stderr = ''
-      const timer = setTimeout(() => { ff.kill('SIGKILL'); reject(new Error('timeout')) }, 30000)
+      const timer = setTimeout(() => { ff.kill('SIGKILL'); reject(new Error('timeout')) }, 45000)
       ff.stderr.on('data', c => { stderr += c.toString() })
       ff.on('error', e => { clearTimeout(timer); reject(e) })
-      ff.on('close', code => {
-        clearTimeout(timer)
-        if (code === 0) resolve()
-        else reject(new Error(`ffmpeg exit ${code}`))
-      })
+      ff.on('close', code => { clearTimeout(timer); code === 0 ? resolve() : reject(new Error(`ffmpeg exit ${code}\n${stderr}`)) })
     })
 
     const videoBuffer = await fs.readFile(outputVideo)
     await sock.sendMessage(from, {
       video: videoBuffer,
       mimetype: 'video/mp4',
-      caption: argText
+      caption: `🌌 ${argText}`
     }, sendOptions())
 
   } catch (e) {
@@ -3141,7 +3078,6 @@ if (comando === 'video') {
   }
   return
 }
-
             if (comando === 'testgif') {
               await sendGif(sock, from, 'testgif', 'Prueba de GIF: si esto se mueve, el sistema funciona. Si no, culpa al WiFi 😏')
               return
