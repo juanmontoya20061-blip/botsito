@@ -1021,8 +1021,8 @@ async function transcribeAudio(audioBuffer, mimeType = 'audio/ogg') {
 async function textToSpeech(text) {
   try {
     const response = await groq.audio.speech.create({
-      model: 'playai-tts',
-      voice: 'Fritz-PlayAI',
+     model: 'playai-tts-arabic',
+      voice: 'Celeste-PlayAI',
       input: text.slice(0, 300),
       response_format: 'wav',
     })
