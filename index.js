@@ -1019,18 +1019,48 @@ async function transcribeAudio(audioBuffer, mimeType = 'audio/ogg') {
 
 // ── TEXT TO SPEECH (TTS via Groq) ────────────────────────
 async function textToSpeech(text) {
+  let tmpWav = null
+  let tmpOgg = null
   try {
     const response = await groq.audio.speech.create({
-model: 'canopylabs/orpheus-arabic-saudi',
+      model: 'canopylabs/orpheus-arabic-saudi',
       voice: 'abdullah',
       input: text.slice(0, 300),
       response_format: 'wav',
     })
     const arrayBuffer = await response.arrayBuffer()
-    return Buffer.from(arrayBuffer)
+    const wavBuffer = Buffer.from(arrayBuffer)
+
+    tmpWav = path.join(os.tmpdir(), `tts_${Date.now()}.wav`)
+    tmpOgg = path.join(os.tmpdir(), `tts_${Date.now()}.ogg`)
+    await fs.writeFile(tmpWav, wavBuffer)
+
+    await new Promise((resolve, reject) => {
+      const ff = spawn(ffmpegPath, [
+        '-y', '-i', tmpWav,
+        '-c:a', 'libopus',
+        '-b:a', '64k',
+        '-ar', '48000',
+        tmpOgg
+      ], { windowsHide: true })
+      let stderr = ''
+      const timer = setTimeout(() => { ff.kill('SIGKILL'); reject(new Error('ffmpeg tts timeout')) }, 15000)
+      ff.stderr.on('data', c => { stderr += c.toString() })
+      ff.on('error', e => { clearTimeout(timer); reject(e) })
+      ff.on('close', code => {
+        clearTimeout(timer)
+        if (code === 0) resolve()
+        else reject(new Error(`ffmpeg exit ${code}: ${stderr.slice(-200)}`))
+      })
+    })
+
+    return await fs.readFile(tmpOgg)
   } catch (e) {
     console.log('Error TTS Groq:', e.message)
     return null
+  } finally {
+    if (tmpWav) await fs.rm(tmpWav, { force: true }).catch(() => {})
+    if (tmpOgg) await fs.rm(tmpOgg, { force: true }).catch(() => {})
   }
 }
 
@@ -3000,7 +3030,7 @@ if (comando === 'voz') {
   if (audioBuffer) {
     await sock.sendMessage(from, {
       audio: audioBuffer,
-      mimetype: 'audio/mpeg',
+   mimetype: 'audio/ogg; codecs=opus',
       ptt: true
     }, sendOptions())
   } else {
