@@ -1019,25 +1019,18 @@ async function transcribeAudio(audioBuffer, mimeType = 'audio/ogg') {
 
 // ── TEXT TO SPEECH (TTS via Groq) ────────────────────────
 async function textToSpeech(text) {
-  const tmpFile = path.join(os.tmpdir(), `tts_${Date.now()}.wav`)
   try {
-    await Promise.race([
-      new Promise((resolve, reject) => {
-        const say = require('say')
-        say.export(text.slice(0, 300), null, 1.0, tmpFile, (err) => {
-          if (err) reject(err)
-          else resolve()
-        })
-      }),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('TTS timeout')), 10000))
-    ])
-    const buffer = await fs.readFile(tmpFile)
-    return buffer
+    const response = await groq.audio.speech.create({
+      model: 'playai-tts',
+      voice: 'Fritz-PlayAI',
+      input: text.slice(0, 300),
+      response_format: 'wav',
+    })
+    const arrayBuffer = await response.arrayBuffer()
+    return Buffer.from(arrayBuffer)
   } catch (e) {
-    console.log('Error TTS:', e.message)
+    console.log('Error TTS Groq:', e.message)
     return null
-  } finally {
-    await fs.rm(tmpFile, { force: true }).catch(() => {})
   }
 }
 
@@ -3022,7 +3015,7 @@ if (comando === 'video') {
     await sendText(sock, from, 'Ejemplo: /video hola soy botsito 😏', [], 'ping')
     return
   }
-  await sock.sendMessage(from, { text: '🎬 Generando video...' }, sendOptions())
+
   
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'bot-video-'))
   const outputVideo = path.join(tmpDir, 'output.mp4')
