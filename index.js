@@ -92,6 +92,7 @@ const DATA_DIR = path.join(__dirname, '.data')
 const KARMA_FILE = path.join(DATA_DIR, 'karma.json')
 const MARRIAGES_FILE = path.join(DATA_DIR, 'marriages.json')
 const USER_MEMORY_FILE = path.join(DATA_DIR, 'users.json')
+const GROUP_STATE_FILE = path.join(DATA_DIR, 'group_state.json')
 
 // ── CONSTANTES ──────────────────────────────────────────────
 const WARN_LIMIT = 3
@@ -110,12 +111,15 @@ const messageContext = new AsyncLocalStorage()
 const recentNarratorPhrases = new Map()   // groupJid -> string[]
 const recentJudgePhrases = new Map()      // groupJid -> string[]
 const recentBotReplies = new Map()        // jid -> string[]
+const floodMemory = new Map()             // group:user -> timestamps
+const slowModeMemory = new Map()          // group:user -> last ts
 const gameState = new Map()  // groupJid -> { type, word, hint, attempts, category }
 const CHAT_MEMORY_FILE = path.join(DATA_DIR, 'chat_memory.json')
 let chatMemory = {} // { groupJid: [ {sender, text, type, ts} ] }
 let karmaData = {}      // { groupJid: { userJid: number } }
 let marriagesData = {} // { userJid: { spouse: userJid, date: timestamp } }
 let userMemory = {}     // { userJid: { name, interactions, lastSeen, mood, nickname } }
+let groupStateData = {} // ajustes, stats, tienda, apuestas y moderacion persistente
 let ytDlpReady = null
 let reconnectTimer = null
 let keepAliveTimer = null
@@ -142,6 +146,50 @@ async function loadChatMemory() {
 async function saveChatMemory() {
   await ensureDataDir()
   await fs.writeFile(CHAT_MEMORY_FILE, JSON.stringify(chatMemory)).catch(() => {})
+}
+async function loadGroupState() {
+  try {
+    const raw = await fs.readFile(GROUP_STATE_FILE, 'utf8')
+    groupStateData = JSON.parse(raw)
+  } catch { groupStateData = {} }
+}
+async function saveGroupState() {
+  await ensureDataDir()
+  await fs.writeFile(GROUP_STATE_FILE, JSON.stringify(groupStateData, null, 2)).catch(() => {})
+}
+function defaultGroupState() {
+  return {
+    settings: {
+      adult: false,
+      commandsLocked: false,
+      antilink: false,
+      antiflood: { enabled: false, max: 5, windowMs: 8000, action: 'delete' },
+      antitroyanos: false,
+      slowModeSeconds: 0,
+    },
+    stats: { users: {}, totals: { messages: 0, commands: 0, audio: 0, images: 0, stickers: 0, documents: 0, words: 0 }, days: {} },
+    shop: { items: {} },
+    bets: { active: null, history: [] },
+    tempBans: {},
+    backups: [],
+  }
+}
+function getGroupState(groupJid) {
+  if (!groupStateData[groupJid]) groupStateData[groupJid] = defaultGroupState()
+  const state = groupStateData[groupJid]
+  const defaults = defaultGroupState()
+  state.settings = { ...defaults.settings, ...(state.settings || {}) }
+  state.settings.antiflood = { ...defaults.settings.antiflood, ...(state.settings.antiflood || {}) }
+  state.stats = state.stats || defaults.stats
+  state.stats.users = state.stats.users || {}
+  state.stats.totals = { ...defaults.stats.totals, ...(state.stats.totals || {}) }
+  state.stats.days = state.stats.days || {}
+  state.shop = state.shop || defaults.shop
+  state.shop.items = state.shop.items || {}
+  state.bets = state.bets || defaults.bets
+  state.tempBans = state.tempBans || {}
+  state.backups = state.backups || []
+  return state
 }
 function addToMemory(groupJid, sender, text, type = 'text', groupName = '') {
   if (!chatMemory[groupJid]) chatMemory[groupJid] = { name: '', messages: [] }
@@ -247,6 +295,106 @@ function userNickname(jid, fallback) {
   return p.nickname || p.name || fallback
 }
 
+function todayKey() {
+  return new Date().toISOString().slice(0, 10)
+}
+
+function parseDurationMs(input = '', fallbackMs = 10 * 60 * 1000) {
+  const m = String(input).trim().toLowerCase().match(/^(\d+)(s|seg|m|min|h|d)?$/)
+  if (!m) return fallbackMs
+  const n = Math.max(1, Number(m[1]) || 1)
+  const unit = m[2] || 'm'
+  if (unit === 's' || unit === 'seg') return n * 1000
+  if (unit === 'h') return n * 60 * 60 * 1000
+  if (unit === 'd') return n * 24 * 60 * 60 * 1000
+  return n * 60 * 1000
+}
+
+function recordGroupActivity(groupJid, userJid, text = '', kind = 'text', isCommand = false) {
+  if (!groupJid || !userJid || !isGroupJid(groupJid)) return
+  const state = getGroupState(groupJid)
+  const key = safeNormalizeJid(userJid)
+  const user = state.stats.users[key] || { messages: 0, commands: 0, audio: 0, images: 0, stickers: 0, documents: 0, words: 0, lastSeen: 0 }
+  const words = String(text || '').trim() ? String(text).trim().split(/\s+/).length : 0
+  user.messages += 1
+  user.words += words
+  user.lastSeen = Date.now()
+  state.stats.totals.messages += 1
+  state.stats.totals.words += words
+  if (isCommand) { user.commands += 1; state.stats.totals.commands += 1 }
+  if (kind === 'audio') { user.audio += 1; state.stats.totals.audio += 1 }
+  if (kind === 'image') { user.images += 1; state.stats.totals.images += 1 }
+  if (kind === 'sticker') { user.stickers += 1; state.stats.totals.stickers += 1 }
+  if (kind === 'document') { user.documents += 1; state.stats.totals.documents += 1 }
+  state.stats.users[key] = user
+
+  const day = todayKey()
+  const dayData = state.stats.days[day] || { messages: 0, users: {} }
+  dayData.messages += 1
+  dayData.users[key] = (dayData.users[key] || 0) + 1
+  state.stats.days[day] = dayData
+  if (Object.keys(state.stats.days).length > 45) {
+    for (const oldDay of Object.keys(state.stats.days).sort().slice(0, -45)) delete state.stats.days[oldDay]
+  }
+  if (state.stats.totals.messages % 10 === 0 || isCommand) saveGroupState()
+}
+
+function topActiveUsers(groupJid, limit = 10) {
+  const users = getGroupState(groupJid).stats.users || {}
+  return Object.entries(users)
+    .sort(([, a], [, b]) => (b.messages || 0) - (a.messages || 0))
+    .slice(0, limit)
+}
+
+const DEFAULT_SHOP_ITEMS = {
+  perfilvip: { price: 30, title: 'Perfil VIP', description: 'Insignia visual en tu inventario del bot' },
+  inmunidad1: { price: 45, title: 'Inmunidad x1', description: 'Coleccionable para negociar con admins' },
+  corona: { price: 80, title: 'Corona del chat', description: 'Presume que el bot te registro como realeza' },
+}
+
+function getShopItems(groupJid) {
+  const custom = getGroupState(groupJid).shop.items || {}
+  return { ...DEFAULT_SHOP_ITEMS, ...custom }
+}
+
+function addInventoryItem(userJid, itemId) {
+  const p = getUserProfile(userJid)
+  if (!Array.isArray(p.inventory)) p.inventory = []
+  p.inventory.push({ id: itemId, ts: Date.now() })
+  saveUserMemory()
+}
+
+function isDangerousDocument(doc = {}) {
+  const name = String(doc.fileName || '').toLowerCase()
+  const mime = String(doc.mimetype || '').toLowerCase()
+  const dangerousExt = /\.(exe|scr|bat|cmd|com|pif|vbs|vbe|js|jse|wsf|wsh|msi|apk|jar|ps1|reg|dll|lnk|iso|img)$/i
+  const suspiciousMime = /(application\/x-msdownload|application\/x-msdos-program|application\/vnd\.android\.package-archive|application\/x-sh|application\/x-ms-installer)/i
+  return dangerousExt.test(name) || suspiciousMime.test(mime)
+}
+
+function ffmpegArgsForVoiceEffect(effect, input, output) {
+  const common = ['-y', '-i', input]
+  const effects = {
+    grave: ['-af', 'asetrate=44100*0.82,aresample=44100,atempo=1.08'],
+    agudo: ['-af', 'asetrate=44100*1.22,aresample=44100,atempo=0.92'],
+    robot: ['-af', 'afftfilt=real=re*0.85:imag=im*0.15,aresample=44100'],
+    eco: ['-af', 'aecho=0.8:0.88:60:0.35'],
+    rapido: ['-filter:a', 'atempo=1.35'],
+    lento: ['-filter:a', 'atempo=0.75'],
+  }
+  return [...common, ...(effects[effect] || effects.robot), '-c:a', 'libopus', output]
+}
+
+async function quotedAudioBuffer(content = {}) {
+  const quoted = content.extendedTextMessage?.contextInfo?.quotedMessage
+  const audioMsg = quoted?.audioMessage || quoted?.pttMessage || content.audioMessage || content.pttMessage
+  if (!audioMsg) return null
+  const stream = await downloadContentFromMessage(audioMsg, 'audio')
+  const chunks = []
+  for await (const chunk of stream) chunks.push(chunk)
+  return { buffer: Buffer.concat(chunks), mime: audioMsg.mimetype || 'audio/ogg' }
+}
+
 // ── CATEGORÍAS DE GIF ────────────────────────────────────────
 const GIF_CATEGORIES = {
   kiss:'kiss', hug:'hug', slap:'slap', kick:'kick', cry:'cry',
@@ -289,6 +437,11 @@ const COMMAND_GIFS = {
   concurso:'happy', acertijo:'smug', misterio:'smug', categoria:'smug',
   clima:'wave', chiste:'laugh', curiosidad:'smug', fact:'smug',
   consejo:'pat', horoscopo:'smug', frase:'smug', insulto:'slap', elogio:'happy',
+  stats:'smug', topactivos:'happy', antiflood:'smug', antibinarios:'slap',
+  antitroyanos:'slap', tempban:'kick', tienda:'happy', comprar:'happy',
+  inventario:'smug', apuesta:'smug', apostar:'smug', cerrarapuesta:'happy',
+  transcribir:'smug', efectovoz:'happy', encuesta:'smug', modolento:'smug',
+  backupgrupo:'smug',
  cama:'cuddle', celos:'angry', mirame:'stare', tentacion:'blush',
   pecado:'smug', fantasía:'blush', calificame:'smug', descripcion:'smug',
   novio:'cuddle', novia:'cuddle', esposo:'cuddle', esposa:'cuddle',
@@ -310,6 +463,11 @@ const COMMAND_ALIASES = {
   beso:'besar', besarle:'besar', abrazo:'abrazar', abrazarle:'abrazar',
   golpe:'golpear', patada:'patear', baile:'bailar',
   musica:'play', cancion:'play',
+  ranking:'topactivos', activos:'topactivos', actividad:'stats',
+  antitroyano:'antitroyanos', antibinario:'antibinarios',
+  antifloods:'antiflood', slowmode:'modolento', slow:'modolento',
+  backup:'backupgrupo', backups:'backupgrupo', poll:'encuesta',
+  vozfx:'efectovoz',
 }
 
 const INTERNAL_COMMAND_KEYS = new Set([
@@ -323,6 +481,8 @@ const KNOWN_COMMANDS = new Set([
   // nuevos explícitos
 'karma','topkarma','narrador','juez','apodo','perfil','duel','gay','aura','texto','coger','voz','video',
   'cama','celos','mirame','tentacion','pecado','fantasía','calificame','descripcion','broadcast','botoff','boton',
+  'stats','topactivos','antiflood','antibinarios','antitroyanos','tempban','tienda','comprar','inventario',
+  'apuesta','apostar','cerrarapuesta','transcribir','efectovoz','encuesta','modolento','backupgrupo',
 
   'novio','novia','esposo','esposa','amante','ex','zurcir','bañar','despertar','dormir2','real','imagen','resumen', 'roast', 'analizar', 'prediccion', 'historia', 'terapia', 'confesar',
 'adivina','ahorcado','letra','numero','concurso','acertijo','misterio','categoria','miedo','bloquear','desbloquear',
@@ -714,7 +874,9 @@ function sameJid(a, b) {
   return !!an && an === bn && (String(a).includes('@s.whatsapp.net') || String(b).includes('@s.whatsapp.net'))
 }
 function getGroupSettings(groupJid) {
-  if (!groupSettings.has(groupJid)) groupSettings.set(groupJid, { adult: false, commandsLocked: false })
+  const persisted = getGroupState(groupJid).settings
+  if (!groupSettings.has(groupJid)) groupSettings.set(groupJid, persisted)
+  else Object.assign(groupSettings.get(groupJid), persisted)
   return groupSettings.get(groupJid)
 }
 function commandParts(text = '') {
@@ -1516,6 +1678,10 @@ async function sendMessageWithTimeout(sock, from, payload, options, timeoutMs = 
 
 // ── ENVÍO DE GIF (anti-repetición mejorado) ──────────────────
 async function sendGif(sock, from, category, caption, mentions = []) {
+if (!caption || !String(caption).trim()) {
+    console.log(`Envio omitido: caption vacio (${category})`)
+    return false
+  }
 if (CONFIG.fastMode) {
     console.log('FASTMODE enviando:', caption?.slice(0, 30))
     try {
@@ -1611,10 +1777,6 @@ async function getWelcomeImage(sock, jid) {
 }
 
 // sendText envía con GIF
-async function sendText(sock, from, text, mentions = [], commandKey = 'desconocido') {
-  await sendGif(sock, from, commandKey, text, mentions)
-}
-
 // ── HELPERS ADMIN ────────────────────────────────────────────
 function warningKey(groupJid, userJid) {
   return `${groupJid}:${safeNormalizeJid(userJid)}`
@@ -1645,6 +1807,7 @@ await loadKarma()
 await loadUserMemory()
 await loadMarriages()
 await loadChatMemory()
+await loadGroupState()
 await prepareAnimeImages()
 
   const { state, saveCreds } = await useMultiFileAuthState('auth_info')
@@ -2001,6 +2164,14 @@ const isVoiceNote = !!(unwrapMessage(msg.message).audioMessage?.ptt)
 
         // Actualizar memoria de usuario
 if (!ownMessage) touchUser(sender, senderName)
+if (!ownMessage && isGroup) {
+  const kind = content.audioMessage || content.pttMessage ? 'audio'
+    : content.imageMessage ? 'image'
+    : content.stickerMessage ? 'sticker'
+    : content.documentMessage ? 'document'
+    : 'text'
+  recordGroupActivity(from, sender, text, kind, !!parsedEarly)
+}
 if (!ownMessage && text) {
   const groupNameForMemory = meta?.subject || groupMetaCache.get(from)?.meta?.subject || ''
   addToMemory(from, senderNumber, text, 'text', groupNameForMemory)
@@ -2254,6 +2425,53 @@ return
 
 // ── REACCIONES CON EMOJI ─────────────────────────────────
 // ── REACCIONES CON EMOJI (solo cuando interactúan con el bot) ──
+// Moderacion automatica: antitroyanos, antiflood y modo lento
+if (type === 'notify' && isGroup && !ownMessage) {
+  const settings = getGroupSettings(from)
+  if (settings.antitroyanos && content.documentMessage && isDangerousDocument(content.documentMessage)) {
+    await ensureGroupMeta()
+    if (!isAdmin && !isOwner && isBotAdmin) {
+      await sock.sendMessage(from, { delete: msg.key }).catch(() => {})
+      await sendText(sock, from, `Archivo bloqueado: @${senderNumber}, ese documento parece ejecutable o riesgoso.`, [sender], 'antitroyanos')
+      return
+    }
+  }
+
+  if (settings.slowModeSeconds > 0 && !parsedEarly) {
+    await ensureGroupMeta()
+    if (!isAdmin && !isOwner) {
+      const key = `${from}:${safeNormalizeJid(sender)}`
+      const now = Date.now()
+      const last = slowModeMemory.get(key) || 0
+      const waitMs = settings.slowModeSeconds * 1000 - (now - last)
+      if (waitMs > 0) {
+        if (isBotAdmin) await sock.sendMessage(from, { delete: msg.key }).catch(() => {})
+        await sendText(sock, from, `Modo lento activo: @${senderNumber}, espera ${Math.ceil(waitMs / 1000)}s antes de escribir otra vez.`, [sender], 'modolento')
+        return
+      }
+      slowModeMemory.set(key, now)
+    }
+  }
+
+  if (settings.antiflood?.enabled && !parsedEarly) {
+    await ensureGroupMeta()
+    if (!isAdmin && !isOwner) {
+      const key = `${from}:${safeNormalizeJid(sender)}`
+      const now = Date.now()
+      const windowMs = settings.antiflood.windowMs || 8000
+      const hits = (floodMemory.get(key) || []).filter(ts => now - ts <= windowMs)
+      hits.push(now)
+      floodMemory.set(key, hits)
+      if (hits.length > (settings.antiflood.max || 5)) {
+        if (isBotAdmin) await sock.sendMessage(from, { delete: msg.key }).catch(() => {})
+        addKarma(from, sender, -2)
+        await sendText(sock, from, `Antiflood: @${senderNumber}, baja el ritmo. Max ${settings.antiflood.max || 5} mensajes cada ${Math.round(windowMs / 1000)}s.`, [sender], 'antiflood')
+        return
+      }
+    }
+  }
+}
+
 if (type === 'notify' && !ownMessage && text) {
   const esBotMencionado = /bot(s|c|z|si|ci|zi)?(to|ito)?/i.test(text)
   const esChatMsg = text.startsWith('!')
@@ -2950,6 +3168,8 @@ if (comando && comando !== 'menu' && isGroup) {
     `/apodo [nombre] — Cambiar tu apodo\n` +
     `/karma — Ver tus puntos de karma\n` +
     `/topkarma — Top 5 del grupo\n` +
+    `/stats — Estadisticas completas del grupo\n` +
+    `/topactivos — Ranking de usuarios activos\n` +
     `/marry @usuario — Proponer matrimonio\n` +
     `/aceptar /rechazar — Responder propuesta\n` +
     `/divorce — Divorciarse\n` +
@@ -2981,9 +3201,22 @@ if (comando && comando !== 'menu' && isGroup) {
     `/texto [frase] — Sticker con texto\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
+    `*🛒 ECONOMIA & APUESTAS*\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/tienda — Ver items del bot\n` +
+    `/comprar [item] — Comprar con karma\n` +
+    `/inventario — Ver tus compras\n` +
+    `/apuesta — Ver apuesta activa\n` +
+    `/apuesta crear pregunta | op1 | op2 — Crear apuesta (admin)\n` +
+    `/apostar [karma] [opcion] — Apostar karma\n` +
+    `/cerrarapuesta [opcion] — Cerrar apuesta (admin)\n\n` +
+
+    `━━━━━━━━━━━━━━━━━━━━\n` +
     `*🎙️ VOZ & VIDEO*\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `/voz [texto] — Bot responde con audio\n` +
+    `/transcribir — Audio a texto respondiendo audio\n` +
+    `/efectovoz [grave/agudo/robot/eco/rapido/lento] — Efecto a audio\n` +
     `/video [texto] — Bot genera un video\n` +
     `/imagen [descripción] — Genera imagen con IA\n\n` +
 
@@ -3016,7 +3249,8 @@ if (comando && comando !== 'menu' && isGroup) {
     `/suerte — % de suerte del día\n` +
     `/dado — Tirar dado\n` +
     `/moneda — Cara o sello\n` +
-    `/8ball [pregunta] — Bola mágica\n\n` +
+    `/8ball [pregunta] — Bola mágica\n` +
+    `/encuesta pregunta | op1 | op2 — Encuesta rapida\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `*🌍 ENTRETENIMIENTO*\n` +
@@ -3076,7 +3310,11 @@ if (comando && comando !== 'menu' && isGroup) {
     `/warn /unwarn /warnings @usuario\n` +
     `/cerrargrupo /abrirgrupo\n` +
     `/todos /link /del\n` +
-    `/antilink on/off\n\n` +
+    `/antilink on/off\n` +
+    `/antiflood on/off [max] [seg]\n` +
+    `/modolento [10s/off]\n` +
+    `/tempban @usuario [10m]\n` +
+    `/backupgrupo crear/listar/restaurar\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `*⚙️ SISTEMA (Creador)*\n` +
@@ -3168,7 +3406,287 @@ if (comando === 'karma') {
             }
 
             // ── NARRADOR ON/OFF ────────────────────────────
-           if (comando === 'narrador') {
+if (comando === 'stats') {
+  if (!isGroup) { await sendText(sock, from, 'Stats solo funciona en grupos.', [], 'stats'); return }
+  const state = getGroupState(from)
+  const totals = state.stats.totals
+  const today = state.stats.days[todayKey()] || { messages: 0, users: {} }
+  const top = topActiveUsers(from, 5)
+  const topLines = top.length
+    ? top.map(([jid, s], i) => `${i + 1}. @${displayNumber(jid)} - ${s.messages} msgs, ${s.commands || 0} cmds`).join('\n')
+    : 'Aun no hay suficiente actividad registrada.'
+  await sendGif(sock, from, 'stats',
+    `*Stats del grupo*\n\nMensajes: *${totals.messages || 0}*\nHoy: *${today.messages || 0}*\nComandos: *${totals.commands || 0}*\nAudios: *${totals.audio || 0}*\nImagenes: *${totals.images || 0}*\nStickers: *${totals.stickers || 0}*\nDocumentos: *${totals.documents || 0}*\nPalabras: *${totals.words || 0}*\n\n*Top activos:*\n${topLines}`,
+    top.map(([jid]) => jid)
+  )
+  return
+}
+
+if (comando === 'topactivos') {
+  if (!isGroup) { await sendText(sock, from, 'El ranking de actividad solo funciona en grupos.', [], 'topactivos'); return }
+  const limit = Math.min(15, Math.max(3, Number(args[0]) || 10))
+  const top = topActiveUsers(from, limit)
+  if (!top.length) { await sendText(sock, from, 'Todavia no tengo actividad suficiente para rankear.', [], 'topactivos'); return }
+  const lines = top.map(([jid, s], i) => `${i + 1}. @${displayNumber(jid)} - ${s.messages} mensajes (${s.words || 0} palabras)`)
+  await sendGif(sock, from, 'topactivos', `*Top usuarios mas activos*\n\n${lines.join('\n')}`, top.map(([jid]) => jid))
+  return
+}
+
+if (comando === 'antiflood') {
+  if (!isGroup || !(await ensureGroupMeta())) return
+  if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
+  const settings = getGroupSettings(from)
+  const val = (args[0] || '').toLowerCase()
+  if (!['on', 'off'].includes(val)) {
+    const f = settings.antiflood || { enabled: false, max: 5, windowMs: 8000 }
+    await sendText(sock, from, `Antiflood: *${f.enabled ? 'ON' : 'OFF'}*\nUso: /antiflood on [max] [segundos]\nEjemplo: /antiflood on 5 8`, [], 'antiflood')
+    return
+  }
+  settings.antiflood = {
+    enabled: val === 'on',
+    max: Math.min(20, Math.max(3, Number(args[1]) || settings.antiflood?.max || 5)),
+    windowMs: Math.min(60000, Math.max(3000, (Number(args[2]) || Math.round((settings.antiflood?.windowMs || 8000) / 1000)) * 1000)),
+    action: 'delete',
+  }
+  saveGroupState()
+  await sendText(sock, from, val === 'on'
+    ? `Antiflood activado: max ${settings.antiflood.max} mensajes cada ${Math.round(settings.antiflood.windowMs / 1000)}s.`
+    : 'Antiflood desactivado.',
+    [], 'antiflood')
+  return
+}
+
+if (comando === 'antibinarios' || comando === 'antitroyanos') {
+  if (!isGroup || !(await ensureGroupMeta())) return
+  if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
+  const settings = getGroupSettings(from)
+  const val = (args[0] || '').toLowerCase()
+  if (!['on', 'off'].includes(val)) {
+    await sendText(sock, from, `Anti troyanos/binarios: *${settings.antitroyanos ? 'ON' : 'OFF'}*\nUso: /antitroyanos on/off`, [], 'antitroyanos')
+    return
+  }
+  settings.antitroyanos = val === 'on'
+  saveGroupState()
+  await sendText(sock, from, settings.antitroyanos
+    ? 'Anti troyanos activado. Bloqueare ejecutables y archivos sospechosos si soy admin.'
+    : 'Anti troyanos desactivado.',
+    [], 'antitroyanos')
+  return
+}
+
+if (comando === 'modolento') {
+  if (!isGroup || !(await ensureGroupMeta())) return
+  if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
+  const settings = getGroupSettings(from)
+  const val = (args[0] || '').toLowerCase()
+  if (!val) {
+    await sendText(sock, from, `Modo lento actual: *${settings.slowModeSeconds || 0}s*\nUso: /modolento 10s | /modolento off`, [], 'modolento')
+    return
+  }
+  settings.slowModeSeconds = val === 'off' ? 0 : Math.min(300, Math.max(3, Math.round(parseDurationMs(val, 10000) / 1000)))
+  saveGroupState()
+  await sendText(sock, from, settings.slowModeSeconds
+    ? `Modo lento activado: ${settings.slowModeSeconds}s entre mensajes por usuario.`
+    : 'Modo lento desactivado.',
+    [], 'modolento')
+  return
+}
+
+if (comando === 'tempban') {
+  if (!isGroup || !(await ensureGroupMeta())) return
+  if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
+  if (!(await requireBotAdmin(sock, from, isBotAdmin))) return
+  if (!target) { await sendText(sock, from, 'Ejemplo: /tempban @usuario 10m razon opcional', [], 'tempban'); return }
+  const durationMs = parseDurationMs(args.find(a => /^\d+(s|seg|m|min|h|d)?$/i.test(a)) || '10m')
+  getGroupState(from).tempBans[safeNormalizeJid(target)] = { until: Date.now() + durationMs, by: sender, reason: argText || 'sin razon' }
+  saveGroupState()
+  const targetP = findParticipant(meta, target)
+  await updateParticipant(sock, from, participantActionJid(targetP, target), 'remove')
+  await sendGif(sock, from, 'tempban', `@${displayNumber(target)} fue baneado temporalmente por ${Math.ceil(durationMs / 60000)} min.`, [target])
+  setTimeout(() => sock.groupParticipantsUpdate(from, [target], 'add').catch(() => {}), Math.min(durationMs, 24 * 60 * 60 * 1000))
+  return
+}
+
+if (comando === 'tienda') {
+  const items = getShopItems(from)
+  const lines = Object.entries(items).map(([id, item]) => `/${id} - ${item.title}: ${item.price} karma\n${item.description}`)
+  await sendGif(sock, from, 'tienda', `*Tienda de Botsito*\n\nCompra con karma usando /comprar [item]\n\n${lines.join('\n\n')}`, [])
+  return
+}
+
+if (comando === 'comprar') {
+  const itemId = (args[0] || '').toLowerCase()
+  const item = getShopItems(from)[itemId]
+  if (!item) { await sendText(sock, from, 'Ese item no existe. Mira /tienda.', [], 'comprar'); return }
+  const balance = getKarma(from, sender)
+  if (balance < item.price) { await sendText(sock, from, `Te faltan ${item.price - balance} puntos de karma para comprar ${item.title}.`, [], 'comprar'); return }
+  addKarma(from, sender, -item.price)
+  addInventoryItem(sender, itemId)
+  await sendGif(sock, from, 'comprar', `Compra realizada: *${item.title}*.\nSaldo restante: ${getKarma(from, sender)} karma.`, [sender])
+  return
+}
+
+if (comando === 'inventario') {
+  const p = getUserProfile(target || sender)
+  const inv = Array.isArray(p.inventory) ? p.inventory : []
+  const lines = inv.length ? inv.slice(-20).map((x, i) => `${i + 1}. ${x.id}`).join('\n') : 'Inventario vacio.'
+  await sendGif(sock, from, 'inventario', `*Inventario de @${displayNumber(target || sender)}*\n\n${lines}`, [target || sender])
+  return
+}
+
+if (comando === 'apuesta') {
+  if (!isGroup) { await sendText(sock, from, 'Las apuestas funcionan en grupos.', [], 'apuesta'); return }
+  const state = getGroupState(from)
+  if ((args[0] || '').toLowerCase() === 'crear') {
+    if (!(await ensureGroupMeta())) return
+    if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
+    const parts = argText.replace(/^crear\s+/i, '').split('|').map(x => x.trim()).filter(Boolean)
+    if (parts.length < 3) { await sendText(sock, from, 'Ejemplo: /apuesta crear Quien gana? | rojo | azul', [], 'apuesta'); return }
+    state.bets.active = { question: parts[0], options: parts.slice(1).map(x => x.toLowerCase()), bets: {}, pot: 0, createdBy: sender, ts: Date.now() }
+    saveGroupState()
+    await sendGif(sock, from, 'apuesta', `Apuesta creada: *${parts[0]}*\nOpciones: ${parts.slice(1).join(', ')}\nUsa /apostar [karma] [opcion]`, [])
+    return
+  }
+  if (!state.bets.active) { await sendText(sock, from, 'No hay apuesta activa. Admin: /apuesta crear pregunta | opcion1 | opcion2', [], 'apuesta'); return }
+  const bet = state.bets.active
+  await sendGif(sock, from, 'apuesta', `*Apuesta activa*\n${bet.question}\nOpciones: ${bet.options.join(', ')}\nPozo: ${bet.pot} karma\nUsa /apostar [cantidad] [opcion]`, [])
+  return
+}
+
+if (comando === 'apostar') {
+  if (!isGroup) return
+  const bet = getGroupState(from).bets.active
+  const amount = Math.max(1, Number(args[0]) || 0)
+  const option = (args[1] || '').toLowerCase()
+  if (!bet) { await sendText(sock, from, 'No hay apuesta activa.', [], 'apostar'); return }
+  if (!amount || !bet.options.includes(option)) { await sendText(sock, from, `Uso: /apostar [karma] [opcion]\nOpciones: ${bet.options.join(', ')}`, [], 'apostar'); return }
+  if (getKarma(from, sender) < amount) { await sendText(sock, from, 'No tienes suficiente karma para apostar eso.', [], 'apostar'); return }
+  addKarma(from, sender, -amount)
+  const key = safeNormalizeJid(sender)
+  bet.bets[key] = bet.bets[key] || { option, amount: 0 }
+  bet.bets[key].option = option
+  bet.bets[key].amount += amount
+  bet.pot += amount
+  saveGroupState()
+  await sendText(sock, from, `Apuesta registrada: @${senderNumber} puso ${amount} karma a *${option}*. Pozo: ${bet.pot}.`, [sender], 'apostar')
+  return
+}
+
+if (comando === 'cerrarapuesta') {
+  if (!isGroup || !(await ensureGroupMeta())) return
+  if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
+  const state = getGroupState(from)
+  const bet = state.bets.active
+  const winner = (args[0] || '').toLowerCase()
+  if (!bet) { await sendText(sock, from, 'No hay apuesta activa.', [], 'cerrarapuesta'); return }
+  if (!bet.options.includes(winner)) { await sendText(sock, from, `Indica opcion ganadora: ${bet.options.join(', ')}`, [], 'cerrarapuesta'); return }
+  const winners = Object.entries(bet.bets).filter(([, b]) => b.option === winner)
+  const totalWinnerStake = winners.reduce((a, [, b]) => a + b.amount, 0)
+  const mentions = winners.map(([jid]) => jid)
+  let lines = []
+  if (winners.length && totalWinnerStake) {
+    for (const [jid, b] of winners) {
+      const prize = Math.max(1, Math.floor((b.amount / totalWinnerStake) * bet.pot))
+      addKarma(from, jid, prize)
+      lines.push(`@${displayNumber(jid)} gana ${prize} karma`)
+    }
+  } else {
+    lines = ['Nadie gano. El pozo se lo queda el caos.']
+  }
+  state.bets.history.unshift({ ...bet, winner, closedAt: Date.now() })
+  state.bets.history = state.bets.history.slice(0, 20)
+  state.bets.active = null
+  saveGroupState()
+  await sendGif(sock, from, 'cerrarapuesta', `Apuesta cerrada. Gano: *${winner}*\n\n${lines.join('\n')}`, mentions)
+  return
+}
+
+if (comando === 'transcribir') {
+  try {
+    const audio = await quotedAudioBuffer(content)
+    if (!audio) { await sendText(sock, from, 'Responde un audio con /transcribir.', [], 'transcribir'); return }
+    const result = await transcribeAudio(audio.buffer, audio.mime)
+    await sendGif(sock, from, 'transcribir', result ? `*Transcripcion:*\n\n${result}` : 'No pude transcribir ese audio.', [])
+  } catch (e) {
+    await sendText(sock, from, `No pude transcribir: ${e.message}`, [], 'transcribir')
+  }
+  return
+}
+
+if (comando === 'efectovoz') {
+  const effect = (args[0] || 'robot').toLowerCase()
+  if (!['grave','agudo','robot','eco','rapido','lento'].includes(effect)) {
+    await sendText(sock, from, 'Efectos: grave, agudo, robot, eco, rapido, lento. Responde un audio con /efectovoz robot.', [], 'efectovoz')
+    return
+  }
+  try {
+    const audio = await quotedAudioBuffer(content)
+    if (!audio) { await sendText(sock, from, 'Responde un audio con /efectovoz [efecto].', [], 'efectovoz'); return }
+    const input = path.join(os.tmpdir(), `voice_in_${Date.now()}.ogg`)
+    const output = path.join(os.tmpdir(), `voice_fx_${Date.now()}.ogg`)
+    await fs.writeFile(input, audio.buffer)
+    await new Promise((resolve, reject) => {
+      const ff = spawn(ffmpegPath, ffmpegArgsForVoiceEffect(effect, input, output), { windowsHide: true })
+      const timer = setTimeout(() => { ff.kill('SIGKILL'); reject(new Error('timeout ffmpeg')) }, 30000)
+      ff.on('close', code => { clearTimeout(timer); code === 0 ? resolve() : reject(new Error(`ffmpeg ${code}`)) })
+      ff.on('error', reject)
+    })
+    const out = await fs.readFile(output)
+    await sock.sendMessage(from, { audio: out, mimetype: 'audio/ogg; codecs=opus', ptt: true }, sendOptions())
+    fs.unlink(input).catch(() => {})
+    fs.unlink(output).catch(() => {})
+  } catch (e) {
+    await sendText(sock, from, `No pude aplicar el efecto: ${e.message}`, [], 'efectovoz')
+  }
+  return
+}
+
+if (comando === 'encuesta') {
+  const parts = argText.split('|').map(x => x.trim()).filter(Boolean)
+  if (parts.length < 3) {
+    await sendText(sock, from, 'Ejemplo: /encuesta Que comemos? | pizza | hamburguesa | nada', [], 'encuesta')
+    return
+  }
+  await sock.sendMessage(from, {
+    poll: { name: parts[0], values: parts.slice(1, 13), selectableCount: 1 }
+  }, sendOptions())
+  return
+}
+
+if (comando === 'backupgrupo') {
+  if (!isGroup || !(await ensureGroupMeta())) return
+  if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
+  const state = getGroupState(from)
+  const action = (args[0] || 'crear').toLowerCase()
+  if (action === 'listar') {
+    const lines = state.backups.length ? state.backups.map((b, i) => `${i + 1}. ${new Date(b.ts).toLocaleString()} - ${b.subject}`).join('\n') : 'No hay backups.'
+    await sendText(sock, from, `*Backups del grupo*\n\n${lines}`, [], 'backupgrupo')
+    return
+  }
+  if (action === 'restaurar') {
+    const backup = state.backups[Number(args[1] || 1) - 1]
+    if (!backup) { await sendText(sock, from, 'No existe ese backup. Usa /backupgrupo listar.', [], 'backupgrupo'); return }
+    getGroupState(from).settings = { ...getGroupState(from).settings, ...backup.settings }
+    saveGroupState()
+    await sendText(sock, from, 'Configuracion del bot restaurada desde backup.', [], 'backupgrupo')
+    return
+  }
+  state.backups.unshift({
+    ts: Date.now(),
+    subject: meta.subject || from,
+    desc: meta.desc || '',
+    announce: meta.announce,
+    restrict: meta.restrict,
+    settings: { ...getGroupSettings(from) },
+    participants: meta.participants?.length || 0,
+  })
+  state.backups = state.backups.slice(0, 10)
+  saveGroupState()
+  await sendText(sock, from, `Backup creado: ${meta.subject || 'grupo'} (${state.backups[0].participants} miembros).`, [], 'backupgrupo')
+  return
+}
+
+if (comando === 'narrador') {
   if (!isGroup || !(await ensureGroupMeta())) return
   if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
   const val = (args[0]||'').toLowerCase()
