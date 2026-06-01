@@ -2747,6 +2747,28 @@ if (type === 'notify' && isGroup && isReplyToAche && !ownMessage) {
 }
 
 
+
+            // ── PARSEAR COMANDO ────────────────────────────
+            const parsed = parsedEarly
+            if (!parsed) return
+
+            const args = parsed.args
+            const comando = parsed.command
+            const argText = args.join(' ')
+            console.log(`COMANDO: .${comando} en ${from} por ${senderNumber}`)
+            const target = getTargetJid(msg.message, args)
+          const targetNumber = target ? userNickname(target, displayNumber(target)) : null
+
+
+            if (!KNOWN_COMMANDS.has(comando)) {
+              console.log(`Comando no reconocido: .${parsed.rawCommand}`)
+              if (!isGroup) {
+                await sendText(sock, from, `No conozco el comando .${parsed.rawCommand}. Usa /menu para ver la lista.\n${softInsult(sender, senderName)}`, [], 'desconocido')
+              }
+              return
+            }
+
+            
 // ── RESUMEN ───────────────────────────────────────────────
 if (comando === 'resumen') {
   if (!isGroup) return
@@ -2968,26 +2990,6 @@ if (stickerSource) {
 }
             if (text === '/s') {
              await sock.sendMessage(from, { text: 'Envía una foto con /s como caption o responde una foto con /s 😏' }, sendOptions())
-              return
-            }
-
-            // ── PARSEAR COMANDO ────────────────────────────
-            const parsed = parsedEarly
-            if (!parsed) return
-
-            const args = parsed.args
-            const comando = parsed.command
-            const argText = args.join(' ')
-            console.log(`COMANDO: .${comando} en ${from} por ${senderNumber}`)
-            const target = getTargetJid(msg.message, args)
-          const targetNumber = target ? userNickname(target, displayNumber(target)) : null
-
-
-            if (!KNOWN_COMMANDS.has(comando)) {
-              console.log(`Comando no reconocido: .${parsed.rawCommand}`)
-              if (!isGroup) {
-                await sendText(sock, from, `No conozco el comando .${parsed.rawCommand}. Usa /menu para ver la lista.\n${softInsult(sender, senderName)}`, [], 'desconocido')
-              }
               return
             }
 
