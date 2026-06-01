@@ -2064,7 +2064,7 @@ if (msg.messageStubType) {
 }
 
 // ── PROMOTE / DEMOTE ──────────────────────────────────────
-if (msg.messageStubType === 28 || msg.messageStubType === 29) {
+if (msg.messageStubType === 29 || msg.messageStubType === 30) {
   const from = chatJidFromMessage(msg)
   const esPromote = msg.messageStubType === 29
   const quien = displayNumber(msg.key.participant || '')
