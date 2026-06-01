@@ -66,8 +66,8 @@ const CONFIG = {
   botName: 'Botsito',
 ownerNumber: '62543783579866',
   fastMode: false,
-  processOldMessages: true,
-  processAppendCommands: true,
+  processOldMessages: false,
+  processAppendCommands: false,
   allowedGroupJids: ['120363428932271880@g.us', '120363408911410896@g.us','120363426224779563@g.us','120363426386164722@g.us','120363426039529201@g.us','120363325088052013@g.us','120363049304053172@g.us','120363427937244740@g.us','120363408584058648@g.us','120363406268924439@g.us','120363424802370930@g.us','120363410483212715@g.us','120363426724214053@g.us','120363408277704672@g.us'],
   priorityGroupNames: ['Prueba', 'Hh','Herederos de espeit 🤑','⚜️ 『 𝐕𝐀𝐍𝐓𝐀 𝐄𝐋𝐈𝐓𝐄 』⚜️','Anexó','Mucho cuck 🗣️','Matemáticas 11-4','Chismesito','⚜️✦ 𝐈𝐍𝐆 𝐱 𝐈𝐍𝐆 ✦⚜️','Grupo para hacer amistades','𝐄𝐳𝐢𝐨 𝐀𝐮𝐝𝐢𝐭𝐨𝐫𝐞 𝐇𝐲𝐩𝐞','★Amigos ★','General','♡ঔ꧁amistades y más꧂ঔ'],
   onlyPriorityGroups: true,
@@ -1587,6 +1587,14 @@ async function sendCachedGifOnly(sock, from, category, mentions = []) {
   }
 }
 
+async function sendText(sock, from, text, mentions = [], commandKey = 'desconocido') {
+  if (!text || !text.trim()) {
+    console.log('⚠️ sendText llamado con texto vacío, ignorando')
+    return
+  }
+  await sendGif(sock, from, commandKey, text, mentions)
+}
+
 async function getWelcomeImage(sock, jid) {
   // Solo usa imagen local, sin llamar a WhatsApp
   try {
@@ -1649,8 +1657,8 @@ await prepareAnimeImages()
     emitOwnEvents: true,
     fireInitQueries: true,
     markOnlineOnConnect: true,
-    syncFullHistory: true,
-    shouldSyncHistoryMessage: () => true,
+    syncFullHistory: false,
+    shouldSyncHistoryMessage: () => false,
     getMessage: async () => ({ conversation: '' }),
   })
   activeSock = sock
@@ -1864,6 +1872,31 @@ if (action === 'demote') {
       void (async () => {
         try {
           if (!msg?.message) return
+          // Filtrar tipos de mensaje que no son texto real
+const msgType = Object.keys(msg.message)[0]
+const ignoredTypes = [
+  'reactionMessage',
+  'protocolMessage', 
+  'senderKeyDistributionMessage',
+  'messageContextInfo',
+  'pollUpdateMessage',
+  'encReactionMessage',
+]
+if (ignoredTypes.includes(msgType)) return
+
+// Filtrar mensajes vacíos (sin texto, sin media, sin audio)
+const content = unwrapMessage(msg.message)
+const hasText = !!(
+  content.conversation ||
+  content.extendedTextMessage?.text ||
+  content.imageMessage?.caption ||
+  content.videoMessage?.caption ||
+  content.audioMessage ||
+  content.pttMessage ||
+  content.stickerMessage ||
+  content.documentMessage
+)
+if (!hasText && !content.imageMessage && !content.videoMessage && !content.stickerMessage) return
           await messageContext.run({ quoted: msg }, async () => {
 
             const content = unwrapMessage(msg.message)
