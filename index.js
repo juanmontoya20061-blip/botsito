@@ -2064,8 +2064,9 @@ if (msg.messageStubType) {
 }
 
 // ── PROMOTE / DEMOTE ──────────────────────────────────────
-if (msg.messageStubType === 29) {
+if (msg.messageStubType === 28 || msg.messageStubType === 29) {
   const from = chatJidFromMessage(msg)
+  const esPromote = msg.messageStubType === 28
   const quien = displayNumber(msg.key.participant || '')
   const quienJid = msg.key.participant || ''
   const params = msg.messageStubParameters || []
@@ -2075,8 +2076,6 @@ if (msg.messageStubType === 29) {
       const param = typeof paramStr === 'string' ? JSON.parse(paramStr) : paramStr
       const aQuienJid = param.phoneNumber || param.id || ''
       const aQuien = displayNumber(aQuienJid)
-      const esAdmin = param.admin === 'admin' || param.admin === 'superadmin'
-      const esPromote = esAdmin
 
       await sock.sendMessage(from, {
         text: esPromote
@@ -2085,7 +2084,7 @@ if (msg.messageStubType === 29) {
         mentions: [quienJid, aQuienJid]
       }, sendOptions()).catch(() => {})
     } catch (e) {
-      console.log('Error parseando stub 29:', e.message)
+      console.log('Error parseando stub:', e.message)
     }
   }
   return
