@@ -2064,19 +2064,30 @@ if (msg.messageStubType) {
 }
 
 // ── PROMOTE / DEMOTE ──────────────────────────────────────
-if (msg.messageStubType === 73 || msg.messageStubType === 74) {
-  const esPromote = msg.messageStubType === 73
+if (msg.messageStubType === 29) {
   const from = chatJidFromMessage(msg)
   const quien = displayNumber(msg.key.participant || '')
-  const aQuien = displayNumber((msg.messageStubParameters || [])[0] || '')
-  const aQuienJid = (msg.messageStubParameters || [])[0] || ''
   const quienJid = msg.key.participant || ''
-  await sock.sendMessage(from, {
-    text: esPromote
-      ? `⭐ *@${quien}* le dio admin a *@${aQuien}*\nEl poder corrompe... veremos cómo lo usa 😏`
-      : `💀 *@${quien}* le quitó el admin a *@${aQuien}*\nEl trono fue arrebatado. La caída siempre duele 😈`,
-    mentions: [quienJid, aQuienJid]
-  }, sendOptions()).catch(() => {})
+  const params = msg.messageStubParameters || []
+
+  for (const paramStr of params) {
+    try {
+      const param = typeof paramStr === 'string' ? JSON.parse(paramStr) : paramStr
+      const aQuienJid = param.phoneNumber || param.id || ''
+      const aQuien = displayNumber(aQuienJid)
+      const esAdmin = param.admin === 'admin' || param.admin === 'superadmin'
+      const esPromote = esAdmin
+
+      await sock.sendMessage(from, {
+        text: esPromote
+          ? `⭐ *@${quien}* le dio admin a *@${aQuien}*\nEl poder corrompe... veremos cómo lo usa 😏`
+          : `💀 *@${quien}* le quitó el admin a *@${aQuien}*\nEl trono fue arrebatado. La caída siempre duele 😈`,
+        mentions: [quienJid, aQuienJid]
+      }, sendOptions()).catch(() => {})
+    } catch (e) {
+      console.log('Error parseando stub 29:', e.message)
+    }
+  }
   return
 }
           // Filtrar tipos de mensaje que no son texto real
