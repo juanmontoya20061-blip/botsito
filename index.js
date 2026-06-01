@@ -68,8 +68,8 @@ ownerNumber: '62543783579866',
   fastMode: false,
   processOldMessages: true,
   processAppendCommands: true,
-  allowedGroupJids: ['120363428932271880@g.us', '120363408911410896@g.us','120363426224779563@g.us','120363426386164722@g.us','120363426039529201@g.us','120363325088052013@g.us','120363049304053172@g.us','120363427937244740@g.us','120363408584058648@g.us','120363406268924439@g.us','120363424802370930@g.us','120363410483212715@g.us','120363426724214053@g.us'],
-  priorityGroupNames: ['Prueba', 'Hh','Herederos de espeit 🤑','⚜️ 『 𝐕𝐀𝐍𝐓𝐀 𝐄𝐋𝐈𝐓𝐄 』⚜️','Anexó','Mucho cuck 🗣️','Matemáticas 11-4','Chismesito','⚜️✦ 𝐈𝐍𝐆 𝐱 𝐈𝐍𝐆 ✦⚜️','Grupo para hacer amistades','𝐄𝐳𝐢𝐨 𝐀𝐮𝐝𝐢𝐭𝐨𝐫𝐞 𝐇𝐲𝐩𝐞','★Amigos ★','General'],
+  allowedGroupJids: ['120363428932271880@g.us', '120363408911410896@g.us','120363426224779563@g.us','120363426386164722@g.us','120363426039529201@g.us','120363325088052013@g.us','120363049304053172@g.us','120363427937244740@g.us','120363408584058648@g.us','120363406268924439@g.us','120363424802370930@g.us','120363410483212715@g.us','120363426724214053@g.us','120363408277704672@g.us'],
+  priorityGroupNames: ['Prueba', 'Hh','Herederos de espeit 🤑','⚜️ 『 𝐕𝐀𝐍𝐓𝐀 𝐄𝐋𝐈𝐓𝐄 』⚜️','Anexó','Mucho cuck 🗣️','Matemáticas 11-4','Chismesito','⚜️✦ 𝐈𝐍𝐆 𝐱 𝐈𝐍𝐆 ✦⚜️','Grupo para hacer amistades','𝐄𝐳𝐢𝐨 𝐀𝐮𝐝𝐢𝐭𝐨𝐫𝐞 𝐇𝐲𝐩𝐞','★Amigos ★','General','♡ঔ꧁amistades y más꧂ঔ'],
   onlyPriorityGroups: true,
   debugMessageEvents: false,
   maxMessageAgeMs: 10 * 60 * 1000,
@@ -3575,6 +3575,8 @@ if (comando === 'boton' && isOwner) {
         `@${senderNumber} está sorprendido... seguro porque alguien le respondió, cosa rara en su vida de rechazado`,
         `Sorpresa detectada en @${senderNumber}. Este cornudo vive tan solo que hasta un "hola" le parece un milagro`,
     ],
+
+
 
     dormir: [
         `@${senderNumber} se quedó dormido en el chat. Mejor decisión que ha tomado en su miserable vida 😭`,
