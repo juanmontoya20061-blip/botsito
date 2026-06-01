@@ -2057,7 +2057,11 @@ if (action === 'demote') {
     for (const msg of messages||[]) {
       void (async () => {
         try {
-       if (!msg?.message && !msg?.messageStubType) return
+     if (!msg?.message && !msg?.messageStubType) return
+
+if (msg.messageStubType) {
+  console.log('STUB:', msg.messageStubType, JSON.stringify(msg.messageStubParameters))
+}
 
 // ── PROMOTE / DEMOTE ──────────────────────────────────────
 if (msg.messageStubType === 73 || msg.messageStubType === 74) {
@@ -2076,6 +2080,7 @@ if (msg.messageStubType === 73 || msg.messageStubType === 74) {
   return
 }
           // Filtrar tipos de mensaje que no son texto real
+if (!msg.message) return
 const msgType = Object.keys(msg.message)[0]
 const ignoredTypes = [
   'reactionMessage',
