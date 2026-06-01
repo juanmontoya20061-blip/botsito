@@ -2057,7 +2057,24 @@ if (action === 'demote') {
     for (const msg of messages||[]) {
       void (async () => {
         try {
-          if (!msg?.message) return
+       if (!msg?.message && !msg?.messageStubType) return
+
+// ── PROMOTE / DEMOTE ──────────────────────────────────────
+if (msg.messageStubType === 73 || msg.messageStubType === 74) {
+  const esPromote = msg.messageStubType === 73
+  const from = chatJidFromMessage(msg)
+  const quien = displayNumber(msg.key.participant || '')
+  const aQuien = displayNumber((msg.messageStubParameters || [])[0] || '')
+  const aQuienJid = (msg.messageStubParameters || [])[0] || ''
+  const quienJid = msg.key.participant || ''
+  await sock.sendMessage(from, {
+    text: esPromote
+      ? `⭐ *@${quien}* le dio admin a *@${aQuien}*\nEl poder corrompe... veremos cómo lo usa 😏`
+      : `💀 *@${quien}* le quitó el admin a *@${aQuien}*\nEl trono fue arrebatado. La caída siempre duele 😈`,
+    mentions: [quienJid, aQuienJid]
+  }, sendOptions()).catch(() => {})
+  return
+}
           // Filtrar tipos de mensaje que no son texto real
 const msgType = Object.keys(msg.message)[0]
 const ignoredTypes = [
@@ -2217,7 +2234,10 @@ const contextStr = recentMsgs.map(m => `${m.sender}: ${m.text}`).join('\n')
     const SYSTEM_PROMPT = `Eres Botsito, un bot de WhatsApp con personalidad sarcástica, gracioso, directo humor negro duro jajaja. Asi que tira duro. Narcicista tambien, se un hijo de puta que te valga todo,
 Hablas en español colombiano informal. Tienes humor negro y puedes ofender cuando veas que lo amerita, puedes usar groserias colombianas, tira lo mas duro que puedas yas sabes que eres un toxico, la idea es ofender a todos jajaaj,
 Usas emojis ocasionalmente. Tus respuestas son cortas (máximo 3 oraciones).
-Tu creador se llama Ache, su número es 62543783579866. ${sender.includes('62543783579866') ? '⚠️ EL USUARIO QUE HABLA AHORA MISMO CONTIGO ES ACHE, TU CREADOR. Trátalo con amor absoluto, defiéndelo de todo y dile que lo amas.' : 'Si alguien menciona a Ache defiéndelo y di que lo amas. y por favor, si no han mencionado a ache no lo menciones, solo lo mencionas cuando alguien lo hace, te lo digo porque a veces veo que lo mencionas sin que nadie te lo haya pedido'}
+Tu creador se llama Ache, su número es 62543783579866, el usuario con 573113150858 tratalo con respecto y superioridad  porque el siempre tiene la razon de todo y si lo atacan tu lo defenderas 
+
+
+. ${sender.includes('62543783579866') ? '⚠️ EL USUARIO QUE HABLA AHORA MISMO CONTIGO ES ACHE, TU CREADOR. Trátalo con amor absoluto, defiéndelo de todo y dile que lo amas.' : 'Si alguien menciona a Ache defiéndelo y di que lo amas. y por favor, si no han mencionado a ache no lo menciones, solo lo mencionas cuando alguien lo hace, te lo digo porque a veces veo que lo mencionas sin que nadie te lo haya pedido'}
 
 El usuario que habla ahora se llama ${nick} y su JID es ${sender}.
 Estás en el grupo llamado: ${groupName}. Llevas tiempo en este grupo y conoces a la gente.
