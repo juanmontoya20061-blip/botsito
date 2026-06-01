@@ -100,6 +100,8 @@ const GROUP_CACHE_TTL = 10 * 60 * 1000
 // ── ESTADOS EN MEMORIA ──────────────────────────────────────
 const warnings = new Map()
 const recentlyKicked = new Set()
+const recentKickActors = new Map()
+const ACHE_NUMBER = '62543783579866'
 const groupSettings = new Map()
 const groupMetaCache = new Map()
 const gifMemoryCache = new Map()
@@ -322,7 +324,7 @@ const KNOWN_COMMANDS = new Set([
 'karma','topkarma','narrador','juez','apodo','perfil','duel','gay','aura','texto','coger','voz','video',
   'cama','celos','mirame','tentacion','pecado','fantasía','calificame','descripcion','broadcast','botoff','boton',
 
-  'novio','novia','esposo','esposa','amante','ex','zurcir','bañar','despertar','dormir2','real','imagen',
+  'novio','novia','esposo','esposa','amante','ex','zurcir','bañar','despertar','dormir2','real','imagen','resumen', 'roast', 'analizar', 'prediccion', 'historia', 'terapia', 'confesar',
 'adivina','ahorcado','letra','numero','concurso','acertijo','misterio','categoria','miedo','bloquear','desbloquear',
   'clima','chiste','curiosidad','fact','consejo','horoscopo','frase','insulto','elogio','marry','divorce','family','aceptar','rechazar',
 ])
@@ -1777,13 +1779,33 @@ try {
         if (CONFIG.narratorEnabled.get(id)) {
           const tmpl = pick(NARRATOR_TEMPLATES.join)
           await delay(1500)
-          await sock.sendMessage(id, { text: tmpl.replace('{sender}', number) }).catch(() => {})
+       if (narration && narration.trim()) {
+  await sock.sendMessage(from, { text: narration }).catch(() => {})
+}
         }
       }))
     }
 
 
       if (action === 'remove') {
+         // Anti-kick: proteger a Ache
+  const ACHE_NUMBER = '573106013616' // pon el número real de Ache sin +
+  const kickedAche = (participants || []).some(p => {
+    const pid = typeof p === 'string' ? p : p?.id || ''
+    return numberFromJid(pid) === ACHE_NUMBER
+  })
+  
+if (kickedAche) {
+  const actor = recentKickActors.get(ACHE_NUMBER)
+  await sock.groupParticipantsUpdate(id, [`${ACHE_NUMBER}@s.whatsapp.net`], 'add').catch(() => {})
+  if (actor) {
+    await sock.groupParticipantsUpdate(id, [`${actor}@s.whatsapp.net`], 'remove').catch(() => {})
+    await sock.sendMessage(id, {
+      text: `⚠️ e. os ⚠️ `
+    }).catch(() => {})
+    recentKickActors.delete(ACHE_NUMBER)
+  }
+}
   await Promise.allSettled((participants || []).map(async p => {
     const pid = typeof p === 'string' ? p : p?.id || p?.phoneNumber || p?.lid || ''
     if (!pid) return
@@ -1817,11 +1839,12 @@ const number = profile.nickname || profile.name || displayNumber(pid)
 
     // Narrador
     if (CONFIG.narratorEnabled.get(id)) {
-      const tmpl = pick(NARRATOR_TEMPLATES.leave)
-      await delay(1500)
-      await sock.sendMessage(id, { 
-        text: tmpl.replace('{sender}', number) 
-      }).catch(() => {})
+   const tmpl = pick(NARRATOR_TEMPLATES.leave)
+const narrLeave = tmpl.replace('{sender}', number)
+if (narrLeave && narrLeave.trim()) {
+  await delay(1500)
+  await sock.sendMessage(id, { text: narrLeave }).catch(() => {})
+}
     }
   }))
 }
@@ -2294,6 +2317,7 @@ if (type === 'notify' && !ownMessage && isGroup) {
           const transcribed = await transcribeAudio(Buffer.concat(chunks), quotedAudioMsg.mimetype || 'audio/ogg')
           if (transcribed) extraContext = `Audio citado dice: "${transcribed}"`
         } catch (e) {}
+        
       }
 
       // Obtener imagen citada
@@ -2448,6 +2472,238 @@ if (!imageBase64 && content.videoMessage) {
       console.log('Error mención @:', e.message)
     }
   }
+}
+
+// ── GUARDAESPALDAS DE ACHE ─────────────────────────
+const ACHE_NUMBER = '573106013616' // número real de Ache
+
+const isReplyToAche = getQuotedParticipant(msg.message) &&
+  numberFromJid(getQuotedParticipant(msg.message)) === ACHE_NUMBER
+
+if (type === 'notify' && isGroup && isReplyToAche && !ownMessage) {
+  const aggressivePattern = /mierda|idiota|pendejo|imbécil|estúpido|cállate|calla|odio|asco|feo|inútil|basura|animal|shut up|callate/i
+  
+  if (aggressivePattern.test(text)) {
+    const defensas = [
+      `@${senderNumber}, ¿quién te dio permiso de abrir esa boca llena de mierda para hablarle a Ache, gonorrea?`,
+
+      `Ey @${senderNumber}, le hablaste así a Ache... Qué hijo de la gran puta tan valiente detrás de la pantalla, maricón de mierda`,
+
+      `@${senderNumber}, te voy a meter la verga por la garganta hasta que aprendas a respetar a Ache, malparido`,
+
+      `Ache es intocable, hijueputa. @${senderNumber} viene a ladrar y se va a ir con el culo reventado`,
+
+      `@${senderNumber}, baja esa jeta de puta barata que tienes, no te mereces ni respirar el mismo aire que Ache`,
+
+      `¿Le dijiste eso a Ache? Te voy a coger por el culo tan duro que vas a cagar sangre, perra asquerosa`,
+
+      `@${senderNumber}, eres tan poca cosa que ni tu mamá te quiere, y vienes a hablarle mierda a Ache, animal`,
+
+      `El sistema activó modo verga: @${senderNumber}, te voy a partir la madre y la dignidad al mismo tiempo, hijueputa`,
+
+      `@${senderNumber}, habla mierda de Ache otra vez y te voy a hacer mamarle la verga a todos los del grupo`,
+
+      `Qué valiente @${senderNumber}... cuando te tenga enfrente vas a estar mamando huevos pidiendo perdón, maricón`,
+
+      `@${senderNumber}, eres un fracaso tan grande que hasta tu puta familia se avergüenza de ti por venir a joder a Ache`,
+
+      `Te voy a llenar la boca de verga hasta que te ahogues por hablarle así a Ache, basura humana`,
+
+      `@${senderNumber}, tu mamá debió haberte abortado, así no andarías jodiendo a la gente que sí vale la pena`,
+
+      `Ache te da hasta asco defender, pero igual @${senderNumber} se va a ir con la reputación hecha mierda hoy 😈`,
+
+      `@${senderNumber}, eres más inútil que condón con hueco, y vienes a ladrarle a Ache, gonorrea`,
+
+      `Te voy a coger tan duro verbalmente que vas a necesitar terapia después de hablarle mierda a Ache, hija de puta`,
+
+      `@${senderNumber}, tu existencia es un error y todavía tienes el descaro de venir a ofender a Ache`,
+
+      `Cállate la boca, pedazo de mierda seca. Ache está muy por encima de un insecto como tú`
+    ]
+    
+    await sendGif(sock, from, 'angry', pick(defensas), [sender])
+    addKarma(from, sender, -5)
+    return
+  }
+}
+
+
+// ── RESUMEN ───────────────────────────────────────────────
+if (comando === 'resumen') {
+  if (!isGroup) return
+  const msgs = (chatMemory[from]?.messages || []).slice(-50)
+  if (msgs.length < 5) {
+    await sock.sendMessage(from, { text: 'No hay suficientes mensajes para resumir 😏' }, sendOptions())
+    return
+  }
+  const contexto = msgs.map(m => `${m.sender}: ${m.text}`).join('\n')
+  await sock.sendMessage(from, { text: '📋 Analizando el caos del grupo...' }, sendOptions())
+  try {
+    const res = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
+      max_tokens: 250,
+      messages: [
+        { role: 'system', content: 'Eres Botsito, bot sarcástico colombiano. Resume los últimos mensajes del grupo de forma graciosa y con humor negro. Máximo 5 puntos clave. En español colombiano informal.' },
+        { role: 'user', content: `Resume esto:\n${contexto}` }
+      ]
+    })
+    const reply = res.choices[0]?.message?.content || 'No pude resumir nada 😭'
+    await sock.sendMessage(from, { text: `📋 *RESUMEN DEL GRUPO*\n\n${reply}` }, sendOptions())
+  } catch (e) {
+    await sock.sendMessage(from, { text: 'No pude resumir el grupo 😭' }, sendOptions())
+  }
+  return
+}
+
+// ── ROAST ─────────────────────────────────────────────────
+if (comando === 'roast') {
+  if (!target) {
+    await sock.sendMessage(from, { text: 'Ejemplo: /roast @usuario 😏' }, sendOptions())
+    return
+  }
+  const targetNum = displayNumber(target)
+  const msgs = (chatMemory[from]?.messages || []).filter(m => m.sender === targetNum).slice(-20)
+  const contexto = msgs.length ? msgs.map(m => m.text).join('\n') : 'No hay mensajes de este usuario'
+  await sock.sendMessage(from, { text: `🔥 Preparando el roast de @${targetNum}...`, mentions: [target] }, sendOptions())
+  try {
+    const res = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
+      max_tokens: 250,
+      messages: [
+        { role: 'system', content: 'Eres Botsito, bot sarcástico colombiano con humor negro. Destrózalo mentalmente basándote en sus mensajes. Sin piedad. En español colombiano.' },
+        { role: 'user', content: `Haz un roast brutal de ${targetNum} basado en estos mensajes suyos:\n${contexto}` }
+      ]
+    })
+    const reply = res.choices[0]?.message?.content || 'No pude destruirlo 😭'
+    await sock.sendMessage(from, { text: `🔥 *ROAST DE @${targetNum}*\n\n${reply}`, mentions: [target] }, sendOptions())
+  } catch (e) {
+    await sock.sendMessage(from, { text: 'Error en el roast 😭' }, sendOptions())
+  }
+  return
+}
+
+// ── ANALIZAR ──────────────────────────────────────────────
+if (comando === 'analizar') {
+  if (!target) {
+    await sock.sendMessage(from, { text: 'Ejemplo: /analizar @usuario 😏' }, sendOptions())
+    return
+  }
+  const targetNum = displayNumber(target)
+  const msgs = (chatMemory[from]?.messages || []).filter(m => m.sender === targetNum).slice(-30)
+  const contexto = msgs.length ? msgs.map(m => m.text).join('\n') : 'No hay mensajes de este usuario'
+  await sock.sendMessage(from, { text: `🧠 Analizando a @${targetNum}...`, mentions: [target] }, sendOptions())
+  try {
+    const res = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
+      max_tokens: 250,
+      messages: [
+        { role: 'system', content: 'Eres Botsito, psicólogo sarcástico colombiano. Analiza la personalidad del usuario basándote en sus mensajes. Con humor negro pero con algo de verdad. En español colombiano.' },
+        { role: 'user', content: `Analiza la personalidad de ${targetNum} basándote en estos mensajes:\n${contexto}` }
+      ]
+    })
+    const reply = res.choices[0]?.message?.content || 'No pude analizarlo 😭'
+    await sock.sendMessage(from, { text: `🧠 *ANÁLISIS DE @${targetNum}*\n\n${reply}`, mentions: [target] }, sendOptions())
+  } catch (e) {
+    await sock.sendMessage(from, { text: 'Error en el análisis 😭' }, sendOptions())
+  }
+  return
+}
+
+// ── PREDICCION ────────────────────────────────────────────
+if (comando === 'prediccion') {
+  if (!isGroup) return
+  const msgs = (chatMemory[from]?.messages || []).slice(-40)
+  const contexto = msgs.map(m => `${m.sender}: ${m.text}`).join('\n')
+  await sock.sendMessage(from, { text: '🔮 Consultando el futuro del grupo...' }, sendOptions())
+  try {
+    const res = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
+      max_tokens: 250,
+      messages: [
+        { role: 'system', content: 'Eres Botsito, adivino sarcástico colombiano. Predice qué va a pasar en el grupo basándote en los mensajes recientes. Con humor negro y drama. En español colombiano.' },
+        { role: 'user', content: `Predice el futuro de este grupo basándote en:\n${contexto}` }
+      ]
+    })
+    const reply = res.choices[0]?.message?.content || 'El futuro está muy oscuro para verlo 😭'
+    await sock.sendMessage(from, { text: `🔮 *PREDICCIÓN DEL GRUPO*\n\n${reply}` }, sendOptions())
+  } catch (e) {
+    await sock.sendMessage(from, { text: 'No pude ver el futuro 😭' }, sendOptions())
+  }
+  return
+}
+
+// ── HISTORIA ──────────────────────────────────────────────
+if (comando === 'historia') {
+  if (!isGroup) return
+  if (!(await ensureGroupMeta())) return
+  const miembros = meta.participants.slice(0, 6).map(p => displayNumber(p.id)).join(', ')
+  const msgs = (chatMemory[from]?.messages || []).slice(-30)
+  const contexto = msgs.map(m => `${m.sender}: ${m.text}`).join('\n')
+  await sock.sendMessage(from, { text: '📖 Escribiendo la historia del grupo...' }, sendOptions())
+  try {
+    const res = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
+      max_tokens: 300,
+      messages: [
+        { role: 'system', content: 'Eres Botsito, escritor sarcástico colombiano. Escribe una historia corta y dramática con los miembros del grupo como personajes. Con humor negro. En español colombiano.' },
+        { role: 'user', content: `Escribe una historia con estos personajes: ${miembros}\nBasándote en este contexto:\n${contexto}` }
+      ]
+    })
+    const reply = res.choices[0]?.message?.content || 'No pude escribir la historia 😭'
+    await sock.sendMessage(from, { text: `📖 *HISTORIA DEL GRUPO*\n\n${reply}` }, sendOptions())
+  } catch (e) {
+    await sock.sendMessage(from, { text: 'No pude escribir la historia 😭' }, sendOptions())
+  }
+  return
+}
+
+// ── TERAPIA ───────────────────────────────────────────────
+if (comando === 'terapia') {
+  if (!isGroup) return
+  const msgs = (chatMemory[from]?.messages || []).slice(-40)
+  const contexto = msgs.map(m => `${m.sender}: ${m.text}`).join('\n')
+  await sock.sendMessage(from, { text: '🛋️ El doctor Botsito abre su consultorio...' }, sendOptions())
+  try {
+    const res = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
+      max_tokens: 250,
+      messages: [
+        { role: 'system', content: 'Eres Botsito, psicólogo loco y sarcástico colombiano. Analiza el grupo como terapeuta, diagnostica los problemas colectivos y da consejos absurdos con humor negro. En español colombiano.' },
+        { role: 'user', content: `Analiza este grupo como psicólogo:\n${contexto}` }
+      ]
+    })
+    const reply = res.choices[0]?.message?.content || 'Este grupo está más allá de la terapia 😭'
+    await sock.sendMessage(from, { text: `🛋️ *SESIÓN DE TERAPIA GRUPAL*\n\n${reply}` }, sendOptions())
+  } catch (e) {
+    await sock.sendMessage(from, { text: 'Error en la terapia 😭' }, sendOptions())
+  }
+  return
+}
+
+// ── CONFESAR ──────────────────────────────────────────────
+if (comando === 'confesar') {
+  if (!isGroup) return
+  if (!(await ensureGroupMeta())) return
+  const miembros = meta.participants.map(p => displayNumber(p.id))
+  const msgs = (chatMemory[from]?.messages || []).slice(-30)
+  const contexto = msgs.map(m => `${m.sender}: ${m.text}`).join('\n')
+  const personaje = miembros[Math.floor(Math.random() * miembros.length)]
+  try {
+    const res = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
+      max_tokens: 200,
+      messages: [
+        { role: 'system', content: 'Eres Botsito, bot sarcástico colombiano. Inventa un secreto gracioso y vergonzoso de un miembro del grupo basándote en el contexto. Con humor negro. En español colombiano.' },
+        { role: 'user', content: `Inventa un secreto gracioso de ${personaje} basándote en:\n${contexto}` }
+      ]
+    })
+    const reply = res.choices[0]?.message?.content || 'Los secretos de este grupo son inconfesables 😭'
+    await sock.sendMessage(from, { text: `🤫 *CONFESIÓN ANÓNIMA*\n\n${reply}` }, sendOptions())
+  } catch (e) {
+    await sock.sendMessage(from, { text: 'No pude confesar nada 😭' }, sendOptions())
+  }
+  return
 }
 
             // ── NARRADOR ANIME (todos los mensajes) ────────
@@ -2732,6 +2988,17 @@ if (comando && comando !== 'menu' && isGroup) {
     `/imagen [descripción] — Genera imagen con IA\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
+    `*🧠 IA & ANÁLISIS DEL GRUPO*\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/resumen — Resume los últimos mensajes\n` +
+    `/prediccion — Predice el futuro del grupo\n` +
+    `/terapia — Sesión de terapia grupal\n` +
+    `/historia — Historia con los del grupo\n` +
+    `/confesar — Revela secretos inventados\n` +
+    `/roast @usuario — Botsito opina del usuario en base a sus mensajes\n` +
+    `/analizar @usuario — Analiza su personalidad\n\n` +
+
+    `━━━━━━━━━━━━━━━━━━━━\n` +
     `*🎭 DIVERSIÓN*\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `/ship @usuario — % compatibilidad\n` +
@@ -2814,11 +3081,10 @@ if (comando && comando !== 'menu' && isGroup) {
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `*⚙️ SISTEMA (Creador)*\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/boton — Activar bot\n` +
     `/botoff — Desactivar bot\n` +
-    `/boton — Reactivar bot\n` +
-    `/broadcast [msg] — Mensaje a todos\n` +
+    `/broadcast [msg] — Mensaje a todos los grupos\n` +
     `/eliminargrupo — Elimina a todos los participantes\n` +
-    `/animado — Modo con GIFs\n` +
     `/debugadmin — Debug de admin\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
@@ -4703,7 +4969,9 @@ try {
               ]
 
               try {
-              recentlyKicked.add(jidToRemove)
+            recentlyKicked.add(jidToRemove)
+recentKickActors.set(numberFromJid(jidToRemove), numberFromJid(sender))
+setTimeout(() => recentKickActors.delete(numberFromJid(jidToRemove)), 10000)
 await updateParticipant(sock, from, jidToRemove, 'remove')
                 
                 await sendGif(sock, from, comando, 
