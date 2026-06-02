@@ -2073,8 +2073,10 @@ if (msg.messageStubType === 29 || msg.messageStubType === 30) {
 
   for (const paramStr of params) {
     try {
-      const param = typeof paramStr === 'string' ? JSON.parse(paramStr) : paramStr
-      const aQuienJid = param.phoneNumber || param.id || ''
+    // DESPUÉS
+const aQuienJid = typeof paramRaw === 'string'
+  ? (paramRaw.includes('@') ? paramRaw : `${paramRaw}@s.whatsapp.net`)
+  : ''
       const aQuien = displayNumber(aQuienJid)
 
       await sock.sendMessage(from, {
