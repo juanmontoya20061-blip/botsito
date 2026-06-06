@@ -67,7 +67,7 @@ const CONFIG = {
 ownerNumber: '62543783579866',
   fastMode: false,
   processOldMessages: false,
-  processAppendCommands: false,
+  processAppendCommands: true,
   allowedGroupJids: ['120363428932271880@g.us', '120363408911410896@g.us','120363426224779563@g.us','120363426386164722@g.us','120363426039529201@g.us','120363325088052013@g.us','120363049304053172@g.us','120363427937244740@g.us','120363408584058648@g.us','120363406268924439@g.us','120363424802370930@g.us','120363410483212715@g.us','120363426724214053@g.us','120363408277704672@g.us','120363410002438781@g.us','120363407924096297@g.us','120363406493762111@g.us','120363428742232363@g.us','120363406975398936@g.us','120363418607928286@g.us','120363425192343628@g.us'],
   priorityGroupNames: ['Prueba', 'Hh','Herederos de espeit 🤑','⚜️ 『 𝐕𝐀𝐍𝐓𝐀 𝐄𝐋𝐈𝐓𝐄 』⚜️','Anexó','Mucho cuck 🗣️','Matemáticas 11-4','Chismesito','⚜️✦ 𝐈𝐍𝐆 𝐱 𝐈𝐍𝐆 ✦⚜️','Grupo para hacer amistades','𝐄𝐳𝐢𝐨 𝐀𝐮𝐝𝐢𝐭𝐨𝐫𝐞 𝐇𝐲𝐩𝐞','★Amigos ★','General','♡ঔ꧁amistades y más꧂ঔ','𓆩⟡🔮⟡𓆪 ʜʏᴘᴇ『 ᴍʏsᴛɪᴄ ʏᴏᴋᴀɪ 』 𓆩⟡🔮⟡𓆪','ʜʏᴘᴇ✦ ──『 ᴛᴏᴋʏᴏ ᴇᴄʟɪᴘsᴇ』── ✦','『🌸』ʜʏᴘᴇ༒ 𝕾𝖆𝖐𝖚𝖗𝖆 𝕽𝖊𝖎𝖌𝖓 ༒『🌸』','𓆩☾🦊☽𓆪 ʜʏᴘᴇ『 ɴɪɴᴇ ᴛᴀɪʟs ᴏʀᴅᴇʀ 』 𓆩🌙🦊🌙𓆪','𖥸ʜʏᴘᴇ『 ⚔️ ᴀᴋᴀᴛsᴜᴋɪ ʀᴇʙᴏʀɴ 』𖥸','Arkal Army 👁️🔪','Recepción 𝗍һᥱ ოαɾíαs agency ˚₊‧꒰🌫️꒱ ‧'],
   onlyPriorityGroups: true,
@@ -115,6 +115,24 @@ const floodMemory = new Map()             // group:user -> timestamps
 const slowModeMemory = new Map()          // group:user -> last ts
 const gameState = new Map()  // groupJid -> { type, word, hint, attempts, category }
 const CHAT_MEMORY_FILE = path.join(DATA_DIR, 'chat_memory.json')
+
+// Dedupe de mensajes: evita procesar el mismo msg.key.id dos veces
+// cuando llega como 'notify' y 'append' a la vez.
+const processedMessages = new Map() // msgId -> timestamp
+const PROCESSED_TTL_MS = 60 * 1000
+function alreadyProcessed(msgId) {
+  if (!msgId) return false
+  const now = Date.now()
+  // limpieza oportunista
+  if (processedMessages.size > 500) {
+    for (const [k, ts] of processedMessages) {
+      if (now - ts > PROCESSED_TTL_MS) processedMessages.delete(k)
+    }
+  }
+  if (processedMessages.has(msgId)) return true
+  processedMessages.set(msgId, now)
+  return false
+}
 let chatMemory = {} // { groupJid: [ {sender, text, type, ts} ] }
 let karmaData = {}      // { groupJid: { userJid: number } }
 let marriagesData = {} // { userJid: { spouse: userJid, date: timestamp } }
@@ -426,7 +444,7 @@ const COMMAND_GIFS = {
   play:'dance', play_error:'cry', ship:'cuddle', kill:'kick',
   piropo:'kiss', reto:'tickle', verdad:'smug', trivia:'smug',
   ppt:'highfive', elegir:'wink', top:'happy', pareja:'cuddle',
-  modo18:'smug', caliente:'kiss', coquetear18:'wink', hotship:'cuddle',
+  modo18:'smug', modo18on:'smug', modo18off:'smug', caliente:'kiss', coquetear18:'wink', hotship:'cuddle',
   verdad18:'smug', reto18:'tickle', dado:'happy', moneda:'wink', '8ball':'smug',
   kick:'kick', banear:'kick', promote:'wave', demote:'slap',
   warn:'slap', unwarn:'pat', warnings:'smug', cerrargrupo:'smug',
@@ -487,6 +505,7 @@ const KNOWN_COMMANDS = new Set([
   'novio','novia','esposo','esposa','amante','ex','zurcir','bañar','despertar','dormir2','real','imagen','resumen', 'roast', 'analizar', 'prediccion', 'historia', 'terapia', 'confesar',
 'adivina','ahorcado','letra','numero','concurso','acertijo','misterio','categoria','miedo','bloquear','desbloquear',
   'clima','chiste','curiosidad','fact','consejo','horoscopo','frase','insulto','elogio','marry','divorce','family','aceptar','rechazar',
+  'modo18on','modo18off',
 ])
 
 const FALLBACK_GIF_CATEGORIES = [
@@ -1826,6 +1845,21 @@ await prepareAnimeImages()
     shouldSyncHistoryMessage: () => false,
     getMessage: async () => ({ conversation: '' }),
   })
+
+  // Guard global: si alguien intenta enviar un mensaje con texto vacío, lo silenciamos.
+  // Bug recurrente: groq/pollinations/etc devuelven '' y el bot mandaba burbuja vacía.
+  const _origSendMessage = sock.sendMessage.bind(sock)
+  sock.sendMessage = function (jid, content, options) {
+    if (content && typeof content === 'object' && 'text' in content) {
+      const t = content.text
+      if (t == null || (typeof t === 'string' && !t.trim())) {
+        console.log('⚠️ sendMessage bloqueado: text vacío')
+        return Promise.resolve(null)
+      }
+    }
+    return _origSendMessage(jid, content, options)
+  }
+
   activeSock = sock
 
   sock.ev.on('connection.update', ({ connection, lastDisconnect, qr }) => {
@@ -2104,6 +2138,12 @@ const ignoredTypes = [
 ]
 if (ignoredTypes.includes(msgType)) return
 
+// Dedupe: si ya procesamos este msg.key.id, lo ignoramos
+// (evita doble ejecución cuando llega como notify + append)
+if (alreadyProcessed(msg.key?.id)) {
+  return
+}
+
 // Filtrar mensajes vacíos (sin texto, sin media, sin audio)
 const content = unwrapMessage(msg.message)
 const hasText = !!(
@@ -2134,12 +2174,10 @@ const ensureGroupMeta = async () => {
   try {
     meta = await sock.groupMetadata(from)
     const botJids = getBotJids(sock, state)
-    isAdmin = meta.participants.some(p =>
-      areJidsSameUser(p.id, sender) && (p.admin === 'admin' || p.admin === 'superadmin')
-    )
-    isBotAdmin = meta.participants.some(p =>
-      botJids.some(b => areJidsSameUser(p.id, b)) && (p.admin === 'admin' || p.admin === 'superadmin')
-    )
+    // Usamos findParticipant + isParticipantAdmin (que ya conocen LIDs)
+    // en vez de areJidsSameUser directo que no resuelve LID -> phone.
+    isAdmin = isParticipantAdmin(findParticipant(meta, sender))
+    isBotAdmin = botJids.some(b => isParticipantAdmin(findParticipant(meta, b)))
     return true
   } catch (e) {
     console.log('Error obteniendo meta:', e.message)
@@ -2846,10 +2884,10 @@ if (comando === 'roast') {
   try {
     const res = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
-      max_tokens: 250,
+      max_tokens: 600,
       messages: [
-        { role: 'system', content: 'Eres Botsito, bot sarcástico colombiano con humor negro. Destrózalo mentalmente basándote en sus mensajes. Sin piedad. En español colombiano.' },
-        { role: 'user', content: `Haz un roast brutal de ${targetNum} basado en estos mensajes suyos:\n${contexto}` }
+        { role: 'system', content: 'Eres Botsito, bot sarcástico colombiano con humor negro. Destrózalo mentalmente basándote en sus mensajes. Sin piedad. En español colombiano. IMPORTANTE: termina tu roast de forma completa, no lo dejes a la mitad. Cierra con un golpe final fuerte.' },
+        { role: 'user', content: `Haz un roast brutal de ${targetNum} basado en estos mensajes suyos:\n${contexto}\n\nQue sea un párrafo cerrado, con golpe final.` }
       ]
     })
     const reply = res.choices[0]?.message?.content || 'No pude destruirlo 😭'
@@ -2984,9 +3022,9 @@ if (comando === 'confesar') {
 }
 
             // ── NARRADOR ANIME (todos los mensajes) ────────
-            if (type === 'notify' && isGroup && CONFIG.narratorEnabled.get(from) && text && !parsedEarly && !ownMessage) {
-              // solo narra 1 de cada 5 mensajes para no ser invasivo
-              if (Math.random() < 0.20) {
+            if ((type === 'notify' || type === 'append') && isGroup && CONFIG.narratorEnabled.get(from) && text && !parsedEarly && !ownMessage) {
+              // narra 1 de cada 3 mensajes cuando está ON
+              if (Math.random() < 0.33) {
                 const tmpl = pickFresh(NARRATOR_TEMPLATES.message, `narr:${from}`, recentNarratorPhrases, 4)
               const narration = tmpl
   .replace('{sender}', userNickname(sender, senderName))
@@ -2997,8 +3035,8 @@ if (comando === 'confesar') {
             }
 
             // ── JUEZ DEL GRUPO (todos los mensajes) ────────
-            if (type === 'notify' && isGroup && CONFIG.judgeEnabled.get(from) && text && !parsedEarly && !ownMessage) {
-              if (Math.random() < 0.20) {
+            if ((type === 'notify' || type === 'append') && isGroup && CONFIG.judgeEnabled.get(from) && text && !parsedEarly && !ownMessage) {
+              if (Math.random() < 0.30) {
                 const tmpl = pickFresh(JUDGE_COMMENTS.message, `judge:${from}`, recentJudgePhrases, 4)
              const comment = tmpl
   .replace(/{sender}/g, userNickname(sender, senderName))
@@ -3052,18 +3090,34 @@ if (comando === 'imagen') {
 
     const prompt = encodeURIComponent(argText)
     const seed = Math.floor(Math.random() * 99999)
-    const url = `https://image.pollinations.ai/prompt/${prompt}?width=512&height=512&nologo=true&seed=${seed}`
+    // Pollinations a veces tarda 30-50s en generar; le damos 90s.
+    // Reintenta con modelo flux si el default falla.
+    const urls = [
+      `https://image.pollinations.ai/prompt/${prompt}?width=768&height=768&nologo=true&seed=${seed}`,
+      `https://image.pollinations.ai/prompt/${prompt}?width=512&height=512&nologo=true&seed=${seed}&model=flux`,
+    ]
 
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), 60000)
-    const res = await fetch(url, {
-      signal: controller.signal,
-      headers: { 'User-Agent': 'Mozilla/5.0' }
-    })
-    clearTimeout(timer)
-
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    const buffer = Buffer.from(await res.arrayBuffer())
+    let buffer = null
+    let lastErr = null
+    for (const url of urls) {
+      try {
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), 90000)
+        const res = await fetch(url, {
+          signal: controller.signal,
+          headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' }
+        }).catch(err => { throw err })
+        clearTimeout(timer)
+        if (!res.ok) { lastErr = new Error(`HTTP ${res.status}`); continue }
+        const buf = Buffer.from(await res.arrayBuffer())
+        if (buf.length < 1024) { lastErr = new Error('imagen vacía'); continue }
+        buffer = buf
+        break
+      } catch (err) {
+        lastErr = err
+      }
+    }
+    if (!buffer) throw lastErr || new Error('sin respuesta')
 
     await sock.sendMessage(from, {
       image: buffer,
@@ -3072,7 +3126,8 @@ if (comando === 'imagen') {
     }, sendOptions())
   } catch (e) {
     console.log('Error generando imagen:', e.message)
-    await sendText(sock, from, 'No pude generar la imagen 😭 intenta con otro prompt', [], 'imagen')
+    ultimaImagen = 0 // permitir reintento inmediato si falló
+    await sendText(sock, from, `No pude generar la imagen 😭 (${e.message || 'error'}). Intenta con otro prompt o más simple.`, [], 'imagen')
   }
   return
 }
@@ -3251,8 +3306,9 @@ if (comando && comando !== 'menu' && isGroup) {
     `/cerrarapuesta [opcion] — Cerrar apuesta (admin)\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `*🎙️ VOZ & VIDEO*\n` +
+    `*🎙️ VOZ, VIDEO & MÚSICA*\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/play [canción] — Reproduce música 🎵\n` +
     `/voz [texto] — Bot responde con audio\n` +
     `/transcribir — Audio a texto respondiendo audio\n` +
     `/efectovoz [grave/agudo/robot/eco/rapido/lento] — Efecto a audio\n` +
@@ -3330,7 +3386,7 @@ if (comando && comando !== 'menu' && isGroup) {
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `*🔞 ADULTO (admins)*\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/modo18 on/off\n` +
+    `/modo18 on/off  (también /modo18on  /modo18off)\n` +
     `/caliente /coquetear18 @usuario\n` +
     `/hotship @usuario\n` +
     `/verdad18 /reto18\n\n` +
@@ -5471,19 +5527,21 @@ try {
   if (!(await requireBotAdmin(sock, from, isBotAdmin))) return
 
   const close = comando === 'cerrargrupo'
+  let ok = false
   try {
-   await sock.groupSettingUpdate(from, close ? 'announcement' : 'not_announcement')
-    .catch(async () => {
-      await sock.sendMessage(from, { text: '❌ No pude cambiar la configuración del grupo. Verifica que sea admin.' }, sendOptions())
-    })
-  } catch {
+    await sock.groupSettingUpdate(from, close ? 'announcement' : 'not_announcement')
+    ok = true
+  } catch (e1) {
+    // fallback con la API alterna
     try {
       await sock.groupSettingUpdate(from, close ? 'locked' : 'unlocked')
-    } catch (e) {
-      await sendText(sock, from, `No pude ${close ? 'cerrar' : 'abrir'} el grupo. ${e.message}`, [], comando)
+      ok = true
+    } catch (e2) {
+      await sendText(sock, from, `No pude ${close ? 'cerrar' : 'abrir'} el grupo. ${e2.message || e1.message}`, [], comando)
       return
     }
   }
+  if (!ok) return
 
   const message = close ? pick([
     '🔒 *GRUPO CERRADO*\n\nSolo los admins pueden hablar ahora. El resto: a callar 😌',
@@ -5711,13 +5769,16 @@ if (comando === 'todos') {
             }
 
             // ── MODO18 ────────────────────────────────────
-           if (comando === 'modo18') {
+           if (comando === 'modo18' || comando === 'modo18on' || comando === 'modo18off') {
     if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
 
-    const value = (args[0] || '').toLowerCase()
+    // /modo18on y /modo18off son atajos sin argumentos
+    let value = (args[0] || '').toLowerCase()
+    if (comando === 'modo18on') value = 'on'
+    else if (comando === 'modo18off') value = 'off'
 
     if (!['on', 'off'].includes(value)) {
-        await sendText(sock, from, `Modo +18 actual: ${getGroupSettings(from).adult ? 'on' : 'off'}\nUsa /modo18 on o /modo18 off`, [], 'modo18')
+        await sendText(sock, from, `Modo +18 actual: ${getGroupSettings(from).adult ? 'on' : 'off'}\nUsa /modo18 on, /modo18 off, /modo18on o /modo18off`, [], 'modo18')
         return
     }
 
