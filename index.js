@@ -242,8 +242,8 @@ function bufferDeleted(groupJid, originalMsg, deleterJid) {
 async function announceDeletedMessage(sock, groupJid, originalMsg, deleterJid) {
   bufferDeleted(groupJid, originalMsg, deleterJid)
   const authorJid = originalMsg.key?.participant || originalMsg.key?.remoteJid || ''
-  const authorNum = displayNumber(authorJid)
-  const deleterNum = displayNumber(deleterJid)
+  const authorNum = dn(authorJid)
+  const deleterNum = dn(deleterJid)
   const content = unwrapMessage(originalMsg.message || {})
   const text = getText(originalMsg.message) || ''
   const hasImage = !!content.imageMessage
@@ -329,7 +329,7 @@ async function lanzarRondaPicante(sock, groupJid, session) {
   const prompt = esReto ? pick(PICANTE_RETOS) : pick(PICANTE_VERDADES)
   const tipo = esReto ? '🎯 *RETO*' : '🎤 *VERDAD*'
   await sock.sendMessage(groupJid, {
-    text: `🔞 *RONDA ${session.round}/${session.maxRounds}*\n\n${tipo} para @${chosen}:\n\n${prompt}\n\n_Cuando responda: /picante siguiente para pasar._`,
+    text: `🔞 *RONDA ${session.round}/${session.maxRounds}*\n\n${tipo} para @${dn(`${chosen}@s.whatsapp.net`)}:\n\n${prompt}\n\n_Cuando responda: /picante siguiente para pasar._`,
     mentions: [`${chosen}@s.whatsapp.net`]
   }).catch(() => {})
 }
@@ -341,7 +341,7 @@ const CHAT_MEMORY_FILE = path.join(DATA_DIR, 'chat_memory.json')
 
 // ── MÓDULOS EXTRAÍDOS A src/ ─────────────────────────────────
 const { applyStealth, alreadyProcessed, STEALTH } = require('./src/stealth')
-const { indexParticipants: indexLidParticipants, addMapping: addLidMapping } = require('./src/utils/lidResolver')
+const { indexParticipants: indexLidParticipants, addMapping: addLidMapping, resolvePhoneJid } = require('./src/utils/lidResolver')
 const elevenlabs = require('./src/voice/elevenlabs')
 const storage = require('./src/data/storage')
 const { ACHE_NUMBER, ACHE_NUMBERS, isAcheJid, ACHE_HOSTILE_COMMANDS } = require('./src/constants/ache')
@@ -442,7 +442,7 @@ async function runWeeklyEventTick(sock) {
             if (wp.badges.length > 30) wp.badges = wp.badges.slice(-30)
             await saveUserMemory()
             await sock.sendMessage(groupJid, {
-              text: `🏆 *EVENTO SEMANAL CERRADO — ${event.label}*\n\nGanador/a: @${displayNumber(winnerJid)}\nScore: ${score}\nBadge otorgado: *${tipo.badge}*\n\n_Gracias por jugar. Empieza otro evento ahora._`,
+              text: `🏆 *EVENTO SEMANAL CERRADO — ${event.label}*\n\nGanador/a: @${dn(winnerJid)}\nScore: ${score}\nBadge otorgado: *${tipo.badge}*\n\n_Gracias por jugar. Empieza otro evento ahora._`,
               mentions: [winnerJid]
             }).catch(() => {})
             addKarma(groupJid, winnerJid, 15)
@@ -616,6 +616,12 @@ function touchUser(jid, name) {
 function userNickname(jid, fallback) {
   const p = getUserProfile(jid)
   return p.nickname || p.name || fallback
+}
+function dn(jid) {
+  if (!jid) return ''
+  const raw = String(jid).includes('@') ? jid : `${jid}@s.whatsapp.net`
+  const normalized = resolvePhoneJid(raw) || raw
+  return userNickname(normalized, displayNumber(normalized))
 }
 
 function todayKey() {
@@ -813,6 +819,7 @@ const COMMAND_ALIASES = {
   antifloods:'antiflood', slowmode:'modolento', slow:'modolento',
   backup:'backupgrupo', backups:'backupgrupo', poll:'encuesta',
   vozfx:'efectovoz',
+  web:'ayudaweb', comandosweb:'ayudaweb',
 }
 
 // Keys de COMMAND_GIFS que NO son comandos reales (solo categorías para sendGif)
@@ -850,6 +857,7 @@ const KNOWN_COMMANDS = new Set([
   'antidelete','borrados','vo','viewonce','revelar',
   'autorizargrupo','desautorizargrupo','grupos',
   'gifson','gifsoff',
+  'ayudaweb','web','comandosweb',
   // OCULTO del menú a propósito:
   'removeme','sacame','salirme',
 ])
@@ -1265,7 +1273,7 @@ async function readdTempbannedUser(sock, groupJid, userJid) {
     const failed = res?.find?.(r => r.status && !['200','207'].includes(String(r.status)))
     if (!failed) {
       await sock.sendMessage(groupJid, {
-        text: `🔓 @${displayNumber(userJid)}, tu tempban expiró. Bienvenido de vuelta.`,
+        text: `🔓 @${dn(userJid)}, tu tempban expiró. Bienvenido de vuelta.`,
         mentions: [userJid]
       }).catch(() => {})
       return
@@ -1282,7 +1290,7 @@ async function readdTempbannedUser(sock, groupJid, userJid) {
     }).catch(() => {})
     // anuncio en grupo
     await sock.sendMessage(groupJid, {
-      text: `🔓 @${displayNumber(userJid)}, tu tempban expiró. Te mandé el link al privado.`,
+      text: `🔓 @${dn(userJid)}, tu tempban expiró. Te mandé el link al privado.`,
       mentions: [userJid]
     }).catch(() => {})
   } catch (e) {
@@ -1314,7 +1322,7 @@ const BOREDOM_TRIGGERS = [
       const reply = res.choices[0]?.message?.content?.trim()
       if (reply) {
         await sock.sendMessage(groupJid, {
-          text: `💀 *AUTO-ROAST DEL SILENCIO*\n\n@${num}: ${reply}`,
+          text: `💀 *AUTO-ROAST DEL SILENCIO*\n\n@${dn(`${num}@s.whatsapp.net`)}: ${reply}`,
           mentions: [`${num}@s.whatsapp.net`]
         }).catch(() => {})
       }
@@ -1338,11 +1346,12 @@ const BOREDOM_TRIGGERS = [
     if (!activeUsers.length) return
     const victim = pick(activeUsers)
     const num = victim.num
+    const nombre = dn(`${num}@s.whatsapp.net`)
     const lineas = [
-      `${pick(['😏','💀','🔥','🫦'])} @${num}, llevamos ${30}+ min en silencio porque hasta el grupo se aburre de ti.`,
-      `🪦 RIP grupo. Causa de muerte: @${num} dejó de hablar y nadie tiene material para los demás.`,
-      `💭 ¿Por qué tan callados? @${num} está pensando en alguien, se le nota.`,
-      `🎤 Micrófono abierto. @${num}, te toca decir algo, el silencio te está delatando.`,
+      `${pick(['😏','💀','🔥','🫦'])} @${nombre}, llevamos ${30}+ min en silencio porque hasta el grupo se aburre de ti.`,
+      `🪦 RIP grupo. Causa de muerte: @${nombre} dejó de hablar y nadie tiene material para los demás.`,
+      `💭 ¿Por qué tan callados? @${nombre} está pensando en alguien, se le nota.`,
+      `🎤 Micrófono abierto. @${nombre}, te toca decir algo, el silencio te está delatando.`,
     ]
     await sock.sendMessage(groupJid, {
       text: pick(lineas),
@@ -1764,6 +1773,7 @@ async function pathExists(p) {
 }
 
 // ── YT-DLP ──────────────────────────────────────────────────
+let ytDlpLastUpdate = 0
 async function ensureYtDlp() {
   if (!ytDlpReady) {
     ytDlpReady = (async () => {
@@ -1771,24 +1781,36 @@ async function ensureYtDlp() {
         await fs.mkdir(path.dirname(YTDLP_PATH), { recursive: true })
         console.log('Descargando yt-dlp...')
         await YTDlpWrap.downloadFromGithub(YTDLP_PATH, undefined, process.platform)
+        ytDlpLastUpdate = Date.now()
       }
       return new YTDlpWrap(YTDLP_PATH)
     })()
   }
-  return ytDlpReady
+  // Auto-actualizar cada 24h para evitar bloqueos de YouTube
+  const ytDlp = await ytDlpReady
+  if (Date.now() - ytDlpLastUpdate > 24 * 60 * 60 * 1000) {
+    ytDlpLastUpdate = Date.now()
+    try {
+      await ytDlp.execPromise(['-U'], { windowsHide: true, maxBuffer: 1024 * 512 })
+      console.log('yt-dlp actualizado')
+    } catch { /* silenciar si no puede actualizar */ }
+  }
+  return ytDlp
 }
+
 
 async function downloadYoutubeAudio(query) {
   const ytDlp = await ensureYtDlp()
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bot-play-'))
   const output = path.join(dir, '%(title).80s.%(ext)s')
   const search = `ytsearch1:${query}`
+  const baseFlags = ['--no-check-certificates', '--no-playlist', '--no-warnings', '--socket-timeout', '30']
 
   try {
     let title = query
     try {
       const raw = await ytDlp.execPromise([
-        search, '--print', '%(title)s', '--skip-download', '--no-playlist', '--no-warnings'
+        search, '--print', '%(title)s', '--skip-download', ...baseFlags
       ], { windowsHide: true, maxBuffer: 1024 * 512 })
       title = raw.trim().split('\n').filter(Boolean).pop() || title
     } catch {}
@@ -1801,9 +1823,9 @@ async function downloadYoutubeAudio(query) {
         '--format', 'bestaudio[filesize<18M]/bestaudio',
         '--extract-audio', '--audio-format', 'mp3', '--audio-quality', '5',
         '--ffmpeg-location', ffmpegPath,
-        '--no-playlist', '--no-warnings',
         '--max-filesize', '18M',
         '-o', output,
+        ...baseFlags,
       ], { windowsHide: true, maxBuffer: 1024 * 1024 * 16 })
       converted = true
     } catch (e) {
@@ -1815,15 +1837,15 @@ async function downloadYoutubeAudio(query) {
       await ytDlp.execPromise([
         search,
         '--format', 'bestaudio[filesize<18M]/bestaudio',
-        '--no-playlist', '--no-warnings',
         '--max-filesize', '18M',
         '-o', output,
+        ...baseFlags,
       ], { windowsHide: true, maxBuffer: 1024 * 1024 * 16 })
     }
 
     const files = await fs.readdir(dir)
     const audioFile = files.find(f => /\.(mp3|m4a|webm|opus|ogg)$/i.test(f))
-    if (!audioFile) throw new Error('yt-dlp no generó audio')
+    if (!audioFile) throw new Error('NO_AUDIO_FILE')
 
     const filePath = path.join(dir, audioFile)
     const audio = await fs.readFile(filePath)
@@ -2203,7 +2225,7 @@ async function sendText(sock, from, text, mentions = [], commandKey = 'desconoci
 }
 
 async function getWelcomeImage(sock, jid) {
-  const num = displayNumber(jid)
+  const num = dn(jid)
   // 1) Intentar foto de perfil del usuario, redimensionada compacta (300x300)
   let ppUrl = null
   try {
@@ -2454,7 +2476,7 @@ if (groupNameTemp.toLowerCase().includes('general')) return
   ? `${p.phoneNumber}@s.whatsapp.net` 
   : p?.id || p?.lid || ''
 if (!pid) return
-        const number = displayNumber(pid)
+        const number = dn(pid)
         const nick = userNickname(pid, number)
 
     let groupName = 'el grupo'
@@ -2506,7 +2528,7 @@ try {
       caption: welcomeText,
       mentions: [pid],
     }, sendOptions())
-    console.log(`Bienvenida con foto (${welcomeImg.source}) para @${displayNumber(pid)}`)
+    console.log(`Bienvenida con foto (${welcomeImg.source}) para @${dn(pid)}`)
   } else {
     await sock.sendMessage(id, {
       text: welcomeText,
@@ -2557,7 +2579,7 @@ if (kickedAche) {
 }
     
 const profile = getUserProfile(pid)
-const number = profile.nickname || profile.name || displayNumber(pid)
+const number = profile.nickname || profile.name || dn(pid)
 
 
     
@@ -2594,7 +2616,7 @@ if (narrLeave && narrLeave.trim()) {
   await Promise.allSettled((participants || []).map(async p => {
     const pid = typeof p === 'string' ? p : p?.id || p?.phoneNumber || p?.lid || ''
     if (!pid) return
-    const number = displayNumber(pid)
+    const number = dn(pid)
     await sock.sendMessage(id, {
       text: `⭐ *@${number} ahora es administrador del grupo.*\nEl poder corrompe... veremos cómo lo usa 😏`,
       mentions: [pid]
@@ -2606,7 +2628,7 @@ if (action === 'demote') {
   await Promise.allSettled((participants || []).map(async p => {
     const pid = typeof p === 'string' ? p : p?.id || p?.phoneNumber || p?.lid || ''
     if (!pid) return
-    const number = displayNumber(pid)
+    const number = dn(pid)
     await sock.sendMessage(id, {
       text: `💀 *@${number} ya no es administrador.*\nEl trono fue arrebatado. La caída siempre duele 😈`,
       mentions: [pid]
@@ -2645,7 +2667,7 @@ if (msg.messageStubType) {
 if (msg.messageStubType === 29 || msg.messageStubType === 30) {
   const from = chatJidFromMessage(msg)
   const esPromote = msg.messageStubType === 29
-  const quien = displayNumber(msg.key.participant || '')
+  const quien = dn(msg.key.participant || '')
   const quienJid = msg.key.participant || ''
   const params = msg.messageStubParameters || []
 
@@ -2654,7 +2676,7 @@ if (msg.messageStubType === 29 || msg.messageStubType === 30) {
 const aQuienJid = typeof paramStr === 'string'
   ? (paramStr.includes('@') ? paramStr : `${paramStr}@s.whatsapp.net`)
   : ''
-      const aQuien = displayNumber(aQuienJid)
+      const aQuien = dn(aQuienJid)
 
       await sock.sendMessage(from, {
         text: esPromote
@@ -2789,8 +2811,9 @@ const ensureGroupMeta = async () => {
             const sender = ownMessage
               ? (getBotJids(sock, state)[0] || senderFromMessage(msg, isGroup))
               : senderFromMessage(msg, isGroup)
-            const senderName = msg.pushName || displayNumber(sender)
-            const senderNumber = displayNumber(sender)
+            const senderName = msg.pushName || dn(sender)
+            const senderNumber = dn(sender)
+            const senderRawNumber = displayNumber(sender)
             const text = getText(msg.message)
             const parsedEarly = commandParts(text)
             const chatMsg = chatCommand(text)  // comando de chat con /
@@ -2838,7 +2861,7 @@ if (!ownMessage && isGroup) {
 }
 if (!ownMessage && text) {
   const groupNameForMemory = meta?.subject || groupMetaCache.get(from)?.meta?.subject || ''
-  addToMemory(from, senderNumber, text, 'text', groupNameForMemory)
+  addToMemory(from, senderRawNumber, text, 'text', groupNameForMemory)
 }
 
 // Recolectar samples de voz si el usuario está en modo /clonarvoz iniciar
@@ -2853,7 +2876,7 @@ if (!ownMessage && (content.audioMessage || content.pttMessage)) {
       const buf = Buffer.concat(chunks)
       const dir = path.join(__dirname, '.data', 'voice_samples')
       await fs.mkdir(dir, { recursive: true })
-      const file = path.join(dir, `${senderNumber}_${Date.now()}.ogg`)
+      const file = path.join(dir, `${senderRawNumber}_${Date.now()}.ogg`)
       await fs.writeFile(file, buf)
       if (!Array.isArray(p.voiceSamples)) p.voiceSamples = []
       p.voiceSamples.push(file)
@@ -2917,8 +2940,8 @@ if (isGroup && getGroupSettings(from).botDisabledHere && !isOwner && !isAcheSend
  // ── DETECCIÓN DE INTENCIÓN EN ! ─────────────────
 // Si el mensaje con ! suena como un pedido de comando, se ejecuta directamente
 // si no es peligroso y tiene args claros. Si es peligroso o sin args, pide confirmación.
-if (chatMsg && !ownMessage && chatMsg.length >= 8) {
-  const rawIntent = detectCommandIntent(chatMsg)
+if (chatMsg && !ownMessage && chatMsg.length >= 4) {
+  const rawIntent = detectCommandIntent(chatMsg, KNOWN_COMMANDS)
   const intent = validateIntent(rawIntent, KNOWN_COMMANDS)
   if (intent) {
     const dangerCommands = new Set(['kick','banear','tempban','cerrargrupo','promote','demote','eliminargrupo'])
@@ -2973,7 +2996,7 @@ if (quotedAudioMsg) {
 const groupData = chatMemory[from] || { name: '', messages: [] }
 const groupName = groupData.name || from
 const recentMsgs = (groupData.messages || []).slice(-20)
-const contextStr = recentMsgs.map(m => `${m.sender}: ${m.text}`).join('\n')
+const contextStr = recentMsgs.map(m => `${dn(m.sender)}: ${m.text}`).join('\n')
 
     const SYSTEM_PROMPT = buildBotSystemPrompt({
       nick, sender, groupName, contextStr,
@@ -3132,7 +3155,7 @@ if (isAudio && !ownMessage) {
 
       if (botMentioned || isOwnerSender) {
         const recentMsgs = (chatMemory[from]?.messages || []).slice(-500)
-        const contextStr = recentMsgs.map(m => `${m.sender}: ${m.text}`).join('\n')
+        const contextStr = recentMsgs.map(m => `${dn(m.sender)}: ${m.text}`).join('\n')
 
         const systemPrompt = isOwnerSender
           ? `Eres Botsito, bot sarcástico colombiano. ESTE ES ACHE, TU CREADOR. Trátalo con amor absoluto, defiéndelo y dile que lo amas. Responde corto. No digas "escuché" ni menciones el audio. Solo responde naturalmente.`
@@ -3305,7 +3328,7 @@ if (type === 'notify' && !ownMessage && isGroup && !text.startsWith('/')) {
     try {
       const nick = userNickname(sender, senderName)
       const recentMsgs = (chatMemory[from]?.messages || []).slice(-20)
-      const contextStr = recentMsgs.map(m => `${m.sender}: ${m.text}`).join('\n')
+      const contextStr = recentMsgs.map(m => `${dn(m.sender)}: ${m.text}`).join('\n')
       const isOwnerSender = numberFromJid(sender) === CONFIG.ownerNumber
 
       // Detectar contenido citado
@@ -3550,13 +3573,16 @@ if (type === 'notify' && isGroup && isReplyToAche && !ownMessage) {
             const argText = args.join(' ')
             console.log(`COMANDO: .${comando} en ${from} por ${senderNumber}`)
             const target = getTargetJid(msg.message, args)
-          const targetNumber = target ? userNickname(target, displayNumber(target)) : null
+          const targetNumber = target ? userNickname(target, dn(target)) : null
 
 
             if (!KNOWN_COMMANDS.has(comando)) {
               console.log(`Comando no reconocido: /${parsed.rawCommand}`)
-              // Reacción ❌ silenciosa al mensaje original (sin texto extra)
               await sock.sendMessage(from, { react: { text: '❌', key: msg.key } }).catch(() => {})
+              // Sugerir comando similar si existe uno parecido
+              const similar = [...KNOWN_COMMANDS].find(c => c.startsWith(comando.slice(0, 3)) && c !== comando)
+              const sugerencia = similar ? `\n💡 ¿Quisiste decir */${similar}*?` : '\n💡 Escribe */menu* para ver los comandos.'
+              await sock.sendMessage(from, { text: `❌ El comando */${parsed.rawCommand}* no existe.${sugerencia}` }, sendOptions())
               return
             }
 
@@ -3606,7 +3632,7 @@ if (comando === 'resumen') {
     return
   }
 
-  const contexto = msgs.map(m => `${m.sender}: ${m.text}`).join('\n').slice(-12000)
+  const contexto = msgs.map(m => `${dn(m.sender)}: ${m.text}`).join('\n').slice(-12000)
   const horas = Math.round(rangoMs / 3600000)
 
   await sock.sendMessage(from, {
@@ -3648,11 +3674,12 @@ if (comando === 'roast') {
   const targetP = getUserProfile(target)
   if (targetP.shieldUntil && targetP.shieldUntil > Date.now()) {
     const mins = Math.ceil((targetP.shieldUntil - Date.now()) / 60000)
-    await sock.sendMessage(from, { text: `🛡️ @${displayNumber(target)} tiene escudo activo (${mins} min). Intocable por ahora.`, mentions: [target] }, sendOptions())
+    await sock.sendMessage(from, { text: `🛡️ @${dn(target)} tiene escudo activo (${mins} min). Intocable por ahora.`, mentions: [target] }, sendOptions())
     return
   }
-  const targetNum = displayNumber(target)
-  const msgs = (chatMemory[from]?.messages || []).filter(m => m.sender === targetNum).slice(-20)
+  const targetNum = dn(target)
+  const targetRaw = displayNumber(target)
+  const msgs = (chatMemory[from]?.messages || []).filter(m => m.sender === targetRaw).slice(-20)
   const contexto = msgs.length ? msgs.map(m => m.text).join('\n') : 'No hay mensajes de este usuario'
   await sock.sendMessage(from, { text: `🔥 Preparando el roast de @${targetNum}...`, mentions: [target] }, sendOptions())
   try {
@@ -3682,7 +3709,7 @@ if (comando === 'deeproast') {
   const targetPDR = getUserProfile(target)
   if (targetPDR.shieldUntil && targetPDR.shieldUntil > Date.now()) {
     const mins = Math.ceil((targetPDR.shieldUntil - Date.now()) / 60000)
-    await sock.sendMessage(from, { text: `🛡️ @${displayNumber(target)} tiene escudo activo (${mins} min). Intocable.`, mentions: [target] }, sendOptions())
+    await sock.sendMessage(from, { text: `🛡️ @${dn(target)} tiene escudo activo (${mins} min). Intocable.`, mentions: [target] }, sendOptions())
     return
   }
   // Determinar nivel
@@ -3702,9 +3729,10 @@ if (comando === 'deeproast') {
       return
     }
   }
-  const targetNum = displayNumber(target)
+  const targetNum = dn(target)
+  const targetRaw = displayNumber(target)
   // Historial extendido: hasta 60 mensajes para más material
-  const msgs = (chatMemory[from]?.messages || []).filter(m => m.sender === targetNum).slice(-60)
+  const msgs = (chatMemory[from]?.messages || []).filter(m => m.sender === targetRaw).slice(-60)
   if (msgs.length < 3) {
     await sock.sendMessage(from, { text: `🔥 No tengo suficientes mensajes de @${targetNum} para hacer un deeproast. Que escriba más en el grupo y volvemos.`, mentions: [target] }, sendOptions())
     return
@@ -3763,8 +3791,9 @@ if (comando === 'analizar') {
     await sock.sendMessage(from, { text: 'Ejemplo: /analizar @usuario 😏' }, sendOptions())
     return
   }
-  const targetNum = displayNumber(target)
-  const msgs = (chatMemory[from]?.messages || []).filter(m => m.sender === targetNum).slice(-30)
+  const targetNum = dn(target)
+  const targetRaw = displayNumber(target)
+  const msgs = (chatMemory[from]?.messages || []).filter(m => m.sender === targetRaw).slice(-30)
   const contexto = msgs.length ? msgs.map(m => m.text).join('\n') : 'No hay mensajes de este usuario'
   await sock.sendMessage(from, { text: `🧠 Analizando a @${targetNum}...`, mentions: [target] }, sendOptions())
   try {
@@ -3788,7 +3817,7 @@ if (comando === 'analizar') {
 if (comando === 'prediccion') {
   if (!isGroup) return
   const msgs = (chatMemory[from]?.messages || []).slice(-40)
-  const contexto = msgs.map(m => `${m.sender}: ${m.text}`).join('\n')
+  const contexto = msgs.map(m => `${dn(m.sender)}: ${m.text}`).join('\n')
   await sock.sendMessage(from, { text: '🔮 Consultando el futuro del grupo...' }, sendOptions())
   try {
     const res = await groq.chat.completions.create({
@@ -3811,9 +3840,9 @@ if (comando === 'prediccion') {
 if (comando === 'historia') {
   if (!isGroup) return
   if (!(await ensureGroupMeta())) return
-  const miembros = meta.participants.slice(0, 6).map(p => displayNumber(p.id)).join(', ')
+  const miembros = meta.participants.slice(0, 6).map(p => dn(p.id)).join(', ')
   const msgs = (chatMemory[from]?.messages || []).slice(-30)
-  const contexto = msgs.map(m => `${m.sender}: ${m.text}`).join('\n')
+  const contexto = msgs.map(m => `${dn(m.sender)}: ${m.text}`).join('\n')
   await sock.sendMessage(from, { text: '📖 Escribiendo la historia del grupo...' }, sendOptions())
   try {
     const res = await groq.chat.completions.create({
@@ -3836,7 +3865,7 @@ if (comando === 'historia') {
 if (comando === 'terapia') {
   if (!isGroup) return
   const msgs = (chatMemory[from]?.messages || []).slice(-40)
-  const contexto = msgs.map(m => `${m.sender}: ${m.text}`).join('\n')
+  const contexto = msgs.map(m => `${dn(m.sender)}: ${m.text}`).join('\n')
   await sock.sendMessage(from, { text: '🛋️ El doctor Botsito abre su consultorio...' }, sendOptions())
   try {
     const res = await groq.chat.completions.create({
@@ -3859,9 +3888,9 @@ if (comando === 'terapia') {
 if (comando === 'confesar') {
   if (!isGroup) return
   if (!(await ensureGroupMeta())) return
-  const miembros = meta.participants.map(p => displayNumber(p.id))
+  const miembros = meta.participants.map(p => dn(p.id))
   const msgs = (chatMemory[from]?.messages || []).slice(-30)
-  const contexto = msgs.map(m => `${m.sender}: ${m.text}`).join('\n')
+  const contexto = msgs.map(m => `${dn(m.sender)}: ${m.text}`).join('\n')
   const personaje = miembros[Math.floor(Math.random() * miembros.length)]
   try {
     const res = await groq.chat.completions.create({
@@ -3925,8 +3954,8 @@ if (comando === 'confesar') {
               if (totalHeat >= 6 && uniqueSenders >= 2 && canIntervene) {
                 dramaLastIntervention.set(from, Date.now())
                 try {
-                  const recentMsgs = log.slice(-10).map(e => `${displayNumber(e.sender)}: ${e.heat}`).join('\n')
-                  const contexto = (chatMemory[from]?.messages || []).slice(-15).map(m => `${m.sender}: ${m.text}`).join('\n')
+                  const recentMsgs = log.slice(-10).map(e => `${dn(e.sender)}: ${e.heat}`).join('\n')
+                  const contexto = (chatMemory[from]?.messages || []).slice(-15).map(m => `${dn(m.sender)}: ${m.text}`).join('\n')
                   const res = await groq.chat.completions.create({
                     model: 'llama-3.3-70b-versatile',
                     max_tokens: 220,
@@ -3982,7 +4011,7 @@ if (comando === 'confesar') {
                   const nick = userNickname(sender, senderName)
                   const groupName = meta?.subject || groupMetaCache.get(from)?.meta?.subject || ''
                   const recentMsgs = (chatMemory[from]?.messages || []).slice(-15)
-                  const contextStr = recentMsgs.map(m => `${m.sender}: ${m.text}`).join('\n')
+                  const contextStr = recentMsgs.map(m => `${dn(m.sender)}: ${m.text}`).join('\n')
                   const sysPrompt = buildBotSystemPrompt({
                     nick, sender, groupName, contextStr,
                     personality: getGroupSettings(from).personality,
@@ -4034,7 +4063,7 @@ if (comando === 'sticker') {
   try {
     const ppUrl = await sock.profilePictureUrl(stickerTarget, 'image').catch(() => null)
     if (!ppUrl) {
-      await sendText(sock, from, `@${displayNumber(stickerTarget)} no tiene foto de perfil pública 😏`, [stickerTarget], 'sticker_error')
+      await sendText(sock, from, `@${dn(stickerTarget)} no tiene foto de perfil pública 😏`, [stickerTarget], 'sticker_error')
       return
     }
     const res = await fetch(ppUrl)
@@ -4207,13 +4236,25 @@ if (comando && comando !== 'menu' && isGroup) {
   return
 }
 
+            // ── AYUDAWEB ──────────────────────────────────
+if (comando === 'ayudaweb' || comando === 'web' || comando === 'comandosweb') {
+  const webUrl = process.env.BOT_WEB_URL || `http://localhost:${process.env.PORT || 3000}`
+  await sock.sendMessage(from, {
+    text: `🌐 *PÁGINA WEB DEL BOT*\n\n` +
+      `Todos los comandos explicados con detalle:\n` +
+      `👉 ${webUrl}\n\n` +
+      `Ahí encuentras cada comando organizado por categoría con descripción completa.`
+  }, sendOptions())
+  return
+}
+
             // ── MENU CORTO ───────────────────────────────
  if (comando === 'menu') {
    if (isGroup) await ensureGroupMeta() // poblar LID resolver
    const karmaShort = getKarma(from, sender)
    const estadoShort = botDisabled ? '🔴 OFF' : '🟢 ON'
    const corto =
-`🤖 *BOTSITO V4* — Hola @${displayNumber(sender)}
+`🤖 *BOTSITO V4* — Hola @${dn(sender)}
 ━━━━━━━━━━━━━━━━━
 Estado: ${estadoShort}  |  Karma: ${karmaShort}
 
@@ -4242,7 +4283,8 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
 
 ━━━━━━━━━━━━━━━━━
 👉 Usa */menucompleto* para ver TODOS los comandos.
-👉 Usa */menufull* (alias).`
+👉 Usa */menufull* (alias).
+🌐 *Página web con todos los comandos:* /ayudaweb`
 
    await sendGif(sock, from, 'menu', corto, [sender])
    return
@@ -4270,7 +4312,7 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
     ``,
     `╔════════════════════════╗`,
     `║  Estado: ${estado}`,
-    `║  Usuario: @${displayNumber(sender)}`,
+    `║  Usuario: @${dn(sender)}`,
     `║  Nivel: ${levelLabel}`,
     `║  Karma: ${karma} pts`,
     `║  Estado civil: ${marriageStatus}`,
@@ -4506,9 +4548,8 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
     `/apuesta crear preg | op1 | op2 — Crear apuesta\n` +
     `/cerrarapuesta [opción] — Cerrar y pagar\n\n` +
 
-    ((isOwner || isAcheSender) ? (
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `👑 *SOLO ACHE*\n` +
+    `👑 *SOLO ACHE (creador del bot)*\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `📌 *Autorización de grupos:*\n` +
     `/autorizargrupo — Activa el bot en este grupo\n` +
@@ -4526,9 +4567,12 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
     `🔧 *Debug:*\n` +
     `/debugadmin — Debug y remove de admins del grupo\n` +
     `/diaggrupo — Diagnóstico del grupo\n` +
-    `/chatid — ID del chat actual\n\n`
-    ) : '') +
+    `/chatid — ID del chat actual\n\n` +
 
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `❓ *AYUDA*\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/ayudaweb — Ver la página web con TODOS los comandos explicados\n\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `💻 *Creado por:* @573106013616 \n` +
     `🤖 *Versión:* Botsito V4\n` +
@@ -4560,7 +4604,7 @@ if (comando === 'perfil') {
   let marriageStr = 'Soltero/a'
   if (spouseJid) {
     const dias = Math.floor((Date.now() - (marrTs || Date.now())) / 86400000)
-    marriageStr = `💍 Casado/a con @${displayNumber(spouseJid)} (${dias} días)`
+    marriageStr = `💍 Casado/a con @${dn(spouseJid)} (${dias} días)`
   }
 
   // Premium
@@ -4575,7 +4619,7 @@ if (comando === 'perfil') {
 
   // Alianzas
   const alianzas = Array.isArray(p.alliances) ? p.alliances : []
-  const alianzasStr = alianzas.length ? `\n🤝 *Alianzas (${alianzas.length}):* ${alianzas.slice(0, 5).map(n => `@${n}`).join(', ')}${alianzas.length > 5 ? '...' : ''}` : ''
+  const alianzasStr = alianzas.length ? `\n🤝 *Alianzas (${alianzas.length}):* ${alianzas.slice(0, 5).map(n => `@${dn(`${n}@s.whatsapp.net`)}`).join(', ')}${alianzas.length > 5 ? '...' : ''}` : ''
 
   // Inventario (resumen)
   const inv = Array.isArray(p.inventory) ? p.inventory : []
@@ -4619,7 +4663,7 @@ if (comando === 'perfil') {
 
   const cuerpo =
 `╔══════════════════════╗
-║  👤 *PERFIL DE @${displayNumber(tgt)}*
+║  👤 *PERFIL DE @${dn(tgt)}*
 ╚══════════════════════╝${acheTag}
 
 📛 *Apodo:* ${(p.nickname && !/^@?\d{5,}$/.test(p.nickname)) ? p.nickname : 'sin apodo'}
@@ -4672,11 +4716,11 @@ if (comando === 'desactivar' || comando === 'activar') {
       settings.disabledUsers.push(target)
     }
     saveGroupState()
-    await sendText(sock, from, `🚫 *@${displayNumber(target)}* ya no puede usar comandos del bot.\nUsa */activar @user* para reactivarlo.`, [target], comando)
+    await sendText(sock, from, `🚫 *@${dn(target)}* ya no puede usar comandos del bot.\nUsa */activar @user* para reactivarlo.`, [target], comando)
   } else {
     settings.disabledUsers = settings.disabledUsers.filter(j => safeNormalizeJid(j) !== normalized)
     saveGroupState()
-    await sendText(sock, from, `✅ *@${displayNumber(target)}* puede usar comandos de nuevo.`, [target], comando)
+    await sendText(sock, from, `✅ *@${dn(target)}* puede usar comandos de nuevo.`, [target], comando)
   }
   return
 }
@@ -4712,7 +4756,7 @@ if (comando === 'karma') {
   const k = getKarma(from, tgt)
   const emoji = k >= 100 ? '🏆' : k >= 50 ? '🌟' : k >= 20 ? '😏' : k >= 0 ? '😌' : k >= -20 ? '💀' : '☠️'
   await sendGif(sock, from, 'karma',
-    `*Karma de @${displayNumber(tgt)}*\n\nPuntos: *${k}* ${emoji}`,
+    `*Karma de @${dn(tgt)}*\n\nPuntos: *${k}* ${emoji}`,
     [tgt])
   return
 }
@@ -4730,7 +4774,7 @@ if (comando === 'karma') {
                 await sendText(sock, from, 'Nadie tiene karma aún. Usen /warn, /picar, etc. para ganar/perder karma.', [], 'topkarma')
                 return
               }
-              const lines = sorted.map(([jid, k], i) => `${i+1}. @${displayNumber(jid)}: ${k} pts`)
+              const lines = sorted.map(([jid, k], i) => `${i+1}. @${dn(jid)}: ${k} pts`)
               await sendGif(sock, from, 'topkarma', `*Top Karma del grupo:*\n\n${lines.join('\n')}`, sorted.map(([j]) => j))
               return
             }
@@ -4743,7 +4787,7 @@ if (comando === 'stats') {
   const today = state.stats.days[todayKey()] || { messages: 0, users: {} }
   const top = topActiveUsers(from, 5)
   const topLines = top.length
-    ? top.map(([jid, s], i) => `${i + 1}. @${displayNumber(jid)} — ${s.messages} msgs, ${s.commands || 0} cmds`).join('\n')
+    ? top.map(([jid, s], i) => `${i + 1}. @${dn(jid)} — ${s.messages} msgs, ${s.commands || 0} cmds`).join('\n')
     : 'Aún no hay suficiente actividad.'
 
   // ── ANÁLISIS EXTENDIDO ──
@@ -4821,7 +4865,7 @@ if (comando === 'topactivos') {
   const limit = Math.min(15, Math.max(3, Number(args[0]) || 10))
   const top = topActiveUsers(from, limit)
   if (!top.length) { await sendText(sock, from, 'Todavia no tengo actividad suficiente para rankear.', [], 'topactivos'); return }
-  const lines = top.map(([jid, s], i) => `${i + 1}. @${displayNumber(jid)} - ${s.messages} mensajes (${s.words || 0} palabras)`)
+  const lines = top.map(([jid, s], i) => `${i + 1}. @${dn(jid)} - ${s.messages} mensajes (${s.words || 0} palabras)`)
   await sendGif(sock, from, 'topactivos', `*Top usuarios mas activos*\n\n${lines.join('\n')}`, top.map(([jid]) => jid))
   return
 }
@@ -4906,7 +4950,7 @@ if (comando === 'sigue') {
   }
   const nick = userNickname(sender, senderName)
   story.lineas.push(`${nick}: ${argText.trim()}`)
-  story.participantes.add(senderNumber)
+  story.participantes.add(sender)
   await sendText(sock, from, `✍️ Línea agregada por @${senderNumber}. Total: ${story.lineas.length}.\n_Sigue con /sigue o cierra con /cerrarhistoria._`, [sender], 'sigue')
   return
 }
@@ -4934,8 +4978,8 @@ if (comando === 'cerrarhistoria') {
     const cuerpo = `📖 *HISTORIA FINAL — ${story.tema}*\n\n${story.lineas.join('\n')}\n\n🤖 Botsito (final): ${final}\n\n_Participaron: ${[...story.participantes].length} personas._`
     await sock.sendMessage(from, { text: cuerpo }, sendOptions())
     // Recompensar participantes
-    for (const num of story.participantes) {
-      addKarma(from, `${num}@s.whatsapp.net`, 3)
+    for (const jid of story.participantes) {
+      addKarma(from, jid, 3)
     }
     storyState.delete(from)
   } catch (e) {
@@ -4959,11 +5003,12 @@ if (comando === 'simular') {
   // Inmunidad premium
   const targetSimP = getUserProfile(target)
   if (targetSimP.premium && (!targetSimP.premiumUntil || targetSimP.premiumUntil > Date.now())) {
-    await sendText(sock, from, `💎 @${displayNumber(target)} es premium. No se simula.`, [target], 'permiso')
+    await sendText(sock, from, `💎 @${dn(target)} es premium. No se simula.`, [target], 'permiso')
     return
   }
-  const targetNum = displayNumber(target)
-  const msgs = (chatMemory[from]?.messages || []).filter(m => m.sender === targetNum).slice(-40)
+  const targetNum = dn(target)
+  const targetRaw = displayNumber(target)
+  const msgs = (chatMemory[from]?.messages || []).filter(m => m.sender === targetRaw).slice(-40)
   if (msgs.length < 4) {
     await sock.sendMessage(from, { text: `🎭 No tengo suficientes mensajes de @${targetNum} para imitarlo.`, mentions: [target] }, sendOptions())
     return
@@ -5157,7 +5202,7 @@ if (comando === 'hablarcomo') {
   }
   const targetP = getUserProfile(target)
   if (!targetP.elevenVoiceId) {
-    await sendText(sock, from, `🎙️ @${displayNumber(target)} no tiene voz clonada. Que use /clonarvoz iniciar primero.`, [target], 'menu')
+    await sendText(sock, from, `🎙️ @${dn(target)} no tiene voz clonada. Que use /clonarvoz iniciar primero.`, [target], 'menu')
     return
   }
   const texto = args.filter(a => !a.startsWith('@') && !/^\d{6,}$/.test(a)).join(' ').trim()
@@ -5169,7 +5214,7 @@ if (comando === 'hablarcomo') {
     await sendText(sock, from, 'Máx 300 caracteres por audio (cuota de ElevenLabs).', [], 'menu')
     return
   }
-  await sock.sendMessage(from, { text: `🎙️ Generando audio en la voz de @${displayNumber(target)}...`, mentions: [target] }, sendOptions())
+  await sock.sendMessage(from, { text: `🎙️ Generando audio en la voz de @${dn(target)}...`, mentions: [target] }, sendOptions())
   try {
     const buffer = await elevenlabs.generateSpeech(texto, targetP.elevenVoiceId)
     if (!buffer) throw new Error('ElevenLabs no devolvió audio')
@@ -5216,7 +5261,7 @@ if (comando === 'picante') {
     }
     picanteSessions.set(from, session)
     await sock.sendMessage(from, {
-      text: `🔞🎲 *PICANTE ABIERTO* — creado por @${displayNumber(sender)}\n\nQuien quiera jugar: */picante entrar*\nCuando estén listos: */picante empezar* (lo manda el creador)\nMáximo 6 rondas. Solo juegan los inscritos.`,
+      text: `🔞🎲 *PICANTE ABIERTO* — creado por @${dn(sender)}\n\nQuien quiera jugar: */picante entrar*\nCuando estén listos: */picante empezar* (lo manda el creador)\nMáximo 6 rondas. Solo juegan los inscritos.`,
       mentions: [sender]
     }, sendOptions())
     return
@@ -5231,7 +5276,7 @@ if (comando === 'picante') {
     }
     session.participants.add(numberFromJid(sender))
     await sock.sendMessage(from, {
-      text: `🎲 @${displayNumber(sender)} se metió al juego. Total: ${session.participants.size}.`,
+      text: `🎲 @${dn(sender)} se metió al juego. Total: ${session.participants.size}.`,
       mentions: [sender]
     }, sendOptions())
     return
@@ -5287,10 +5332,11 @@ if (comando === 'picante') {
 
   // Default: estado actual
   if (!session) { await sendText(sock, from, 'No hay sala activa. /picante crear para iniciar una.', [], 'menu'); return }
-  const lista = [...session.participants].map(n => `@${n}`).join(', ')
+  const participantJids = [...session.participants].map(n => `${n}@s.whatsapp.net`)
+  const lista = participantJids.map(j => `@${dn(j)}`).join(', ')
   await sock.sendMessage(from, {
-    text: `🎲 *SALA PICANTE*\nCreador: @${displayNumber(session.creator)}\nJugadores (${session.participants.size}): ${lista}\nEstado: ${session.started ? `ronda ${session.round}/${session.maxRounds}` : 'esperando jugadores'}`,
-    mentions: [session.creator, ...[...session.participants].map(n => `${n}@s.whatsapp.net`)]
+    text: `🎲 *SALA PICANTE*\nCreador: @${dn(session.creator)}\nJugadores (${session.participants.size}): ${lista}\nEstado: ${session.started ? `ronda ${session.round}/${session.maxRounds}` : 'esperando jugadores'}`,
+    mentions: [session.creator, ...participantJids]
   }, sendOptions())
   return
 }
@@ -5403,7 +5449,7 @@ if (comando === 'autorizarpremium') {
   await saveUserMemory()
   const hasta = tp.premiumUntil ? new Date(tp.premiumUntil).toLocaleDateString() : 'indefinido'
   await sock.sendMessage(from, {
-    text: `💎 *PREMIUM AUTORIZADO* — @${displayNumber(target)}\nVálido hasta: ${hasta}\nBienvenido al club, hijo de puta privilegiado.`,
+    text: `💎 *PREMIUM AUTORIZADO* — @${dn(target)}\nVálido hasta: ${hasta}\nBienvenido al club, hijo de puta privilegiado.`,
     mentions: [target]
   }, sendOptions())
   return
@@ -5420,7 +5466,7 @@ if (comando === 'quitarpremium') {
   tp.premiumUntil = null
   await saveUserMemory()
   await sock.sendMessage(from, {
-    text: `💔 *PREMIUM REVOCADO* — @${displayNumber(target)}. Vuelve a la plebe.`,
+    text: `💔 *PREMIUM REVOCADO* — @${dn(target)}. Vuelve a la plebe.`,
     mentions: [target]
   }, sendOptions())
   return
@@ -5432,12 +5478,12 @@ if (comando === 'espremium' || comando === 'premium') {
   if (activo) {
     const hasta = tp.premiumUntil ? new Date(tp.premiumUntil).toLocaleString() : 'indefinido'
     await sock.sendMessage(from, {
-      text: `💎 @${displayNumber(target || sender)} es *PREMIUM*\nVálido hasta: ${hasta}\n\n*Beneficios premium:*\n• /deeproast nuclear sin tarjeta\n• Cooldowns reducidos\n• Inmunidad a /simular\n• Acceso prioritario a features beta`,
+      text: `💎 @${dn(target || sender)} es *PREMIUM*\nVálido hasta: ${hasta}\n\n*Beneficios premium:*\n• /deeproast nuclear sin tarjeta\n• Cooldowns reducidos\n• Inmunidad a /simular\n• Acceso prioritario a features beta`,
       mentions: [target || sender]
     }, sendOptions())
   } else {
     await sock.sendMessage(from, {
-      text: `🪦 @${displayNumber(target || sender)} *NO es premium*.\n\nEl owner puede autorizarlo con /autorizarpremium @user.`,
+      text: `🪦 @${dn(target || sender)} *NO es premium*.\n\nEl owner puede autorizarlo con /autorizarpremium @user.`,
       mentions: [target || sender]
     }, sendOptions())
   }
@@ -5461,7 +5507,7 @@ if (comando === 'reputacion') {
   else if (score >= 0) titulo = '🤷 NEUTRAL'
   else titulo = '💀 RESACOSO/A'
   await sock.sendMessage(from, {
-    text: `🪪 *REPUTACIÓN DE @${displayNumber(repTarget)}*\n\nTítulo: *${titulo}*\nScore: *${Math.round(score)}*\n\n• Karma: ${karma}\n• Interacciones: ${interacciones}\n• Badges: ${badges}\n• Alianzas: ${alianzas}`,
+    text: `🪪 *REPUTACIÓN DE @${dn(repTarget)}*\n\nTítulo: *${titulo}*\nScore: *${Math.round(score)}*\n\n• Karma: ${karma}\n• Interacciones: ${interacciones}\n• Badges: ${badges}\n• Alianzas: ${alianzas}`,
     mentions: [repTarget]
   }, sendOptions())
   return
@@ -5478,7 +5524,7 @@ if (comando === 'aliarse') {
   if (!Array.isArray(senderP.alliances)) senderP.alliances = []
   const targetKey = numberFromJid(target)
   if (senderP.alliances.includes(targetKey)) {
-    await sendText(sock, from, `🤝 Ya estás aliado con @${displayNumber(target)}.`, [target], 'aliarse')
+    await sendText(sock, from, `🤝 Ya estás aliado con @${dn(target)}.`, [target], 'aliarse')
     return
   }
   const targetP = getUserProfile(target)
@@ -5495,14 +5541,14 @@ if (comando === 'aliarse') {
     addKarma(from, target, 5)
     await saveUserMemory()
     await sock.sendMessage(from, {
-      text: `🤝 *ALIANZA SELLADA* 🤝\n@${displayNumber(sender)} y @${displayNumber(target)} ahora son aliados.\n+5 karma a cada uno.`,
+      text: `🤝 *ALIANZA SELLADA* 🤝\n@${dn(sender)} y @${dn(target)} ahora son aliados.\n+5 karma a cada uno.`,
       mentions: [sender, target]
     }, sendOptions())
   } else {
     senderP.pendingAlliances.push(targetKey)
     await saveUserMemory()
     await sock.sendMessage(from, {
-      text: `🤝 @${displayNumber(sender)} quiere aliarse con @${displayNumber(target)}.\nPara aceptar: */aliarse @${displayNumber(sender)}*`,
+      text: `🤝 @${dn(sender)} quiere aliarse con @${dn(target)}.\nPara aceptar: */aliarse @${dn(sender)}*`,
       mentions: [sender, target]
     }, sendOptions())
   }
@@ -5518,7 +5564,7 @@ if (comando === 'romper') {
   const targetKey = numberFromJid(target)
   const senderKey = numberFromJid(sender)
   if (!senderP.alliances.includes(targetKey)) {
-    await sendText(sock, from, `No tenías alianza con @${displayNumber(target)}.`, [target], 'romper')
+    await sendText(sock, from, `No tenías alianza con @${dn(target)}.`, [target], 'romper')
     return
   }
   senderP.alliances = senderP.alliances.filter(k => k !== targetKey)
@@ -5526,7 +5572,7 @@ if (comando === 'romper') {
   addKarma(from, sender, -3)
   await saveUserMemory()
   await sock.sendMessage(from, {
-    text: `💔 *ALIANZA ROTA*\n@${displayNumber(sender)} traicionó a @${displayNumber(target)}.\n-3 karma a quien rompió.`,
+    text: `💔 *ALIANZA ROTA*\n@${dn(sender)} traicionó a @${dn(target)}.\n-3 karma a quien rompió.`,
     mentions: [sender, target]
   }, sendOptions())
   return
@@ -5537,12 +5583,12 @@ if (comando === 'alianza' || comando === 'alianzas') {
   const p = getUserProfile(aliTarget)
   const ali = p.alliances || []
   if (!ali.length) {
-    await sendText(sock, from, `@${displayNumber(aliTarget)} no tiene alianzas activas. Tristeza.`, [aliTarget], 'alianzas')
+    await sendText(sock, from, `@${dn(aliTarget)} no tiene alianzas activas. Tristeza.`, [aliTarget], 'alianzas')
     return
   }
-  const lista = ali.map(k => `• @${k}`).join('\n')
+  const lista = ali.map(k => `• @${dn(`${k}@s.whatsapp.net`)}`).join('\n')
   await sock.sendMessage(from, {
-    text: `🤝 *ALIANZAS DE @${displayNumber(aliTarget)}*\n\n${lista}`,
+    text: `🤝 *ALIANZAS DE @${dn(aliTarget)}*\n\n${lista}`,
     mentions: [aliTarget, ...ali.map(k => `${k}@s.whatsapp.net`)]
   }, sendOptions())
   return
@@ -5694,7 +5740,7 @@ if (comando === 'borrados') {
   }
   const cant = Math.min(arr.length, parseInt(args[0], 10) || 10)
   const lines = arr.slice(0, cant).map((d, i) => {
-    const aut = displayNumber(d.original.key?.participant || '')
+    const aut = dn(d.original.key?.participant || '')
     const txt = getText(d.original.message) || '_(media)_'
     const cuando = new Date(d.ts).toLocaleString('es-CO', { hour12: false })
     return `${i+1}. *@${aut}* (${cuando}):\n   ${txt.slice(0, 200)}`
@@ -5738,7 +5784,7 @@ if (comando === 'evento') {
     .sort((a, b) => b[1] - a[1])
     .slice(0, 5)
   const lines = top.length
-    ? top.map(([k, score], i) => `${i+1}. @${displayNumber(k)} — ${score}`).join('\n')
+    ? top.map(([k, score], i) => `${i+1}. @${dn(k)} — ${score}`).join('\n')
     : '_aún nadie tiene score_'
   await sock.sendMessage(from, {
     text: `🏆 *EVENTO DE LA SEMANA — ${ev.label}*\nSemana: ${ev.week}\nMidiendo: *${ev.type}*\n\n*RANKING ACTUAL:*\n${lines}`,
@@ -5810,7 +5856,7 @@ if (comando === 'recordar') {
   p.notes.push(notaTexto)
   if (p.notes.length > 20) p.notes = p.notes.slice(-20)
   await saveUserMemory()
-  await sendText(sock, from, `🧠 Guardado en memoria sobre @${displayNumber(memTarget)}:\n_"${notaTexto}"_`, [memTarget], 'menu')
+  await sendText(sock, from, `🧠 Guardado en memoria sobre @${dn(memTarget)}:\n_"${notaTexto}"_`, [memTarget], 'menu')
   return
 }
 
@@ -5835,7 +5881,7 @@ if (comando === 'perfilbot') {
   else parts.push(`\n_No tengo notas guardadas. Usa /recordar [algo] para que recuerde._`)
   if (p.likes?.length) parts.push(`\n*👍 Le gusta:* ${p.likes.join(', ')}`)
   if (p.dislikes?.length) parts.push(`*👎 No le gusta:* ${p.dislikes.join(', ')}`)
-  await sendText(sock, from, `🧠 *MEMORIA SOBRE @${displayNumber(memTarget)}*\n\n${parts.join('\n')}`, [memTarget], 'perfil')
+  await sendText(sock, from, `🧠 *MEMORIA SOBRE @${dn(memTarget)}*\n\n${parts.join('\n')}`, [memTarget], 'perfil')
   return
 }
 
@@ -5935,10 +5981,12 @@ if (comando === 'roastbattle') {
     return
   }
   // Escudo: no permitir contra Ache (ya cubierto por el escudo global)
-  const aNum = displayNumber(sender)
-  const bNum = displayNumber(target)
-  const aMsgs = (chatMemory[from]?.messages || []).filter(m => m.sender === aNum).slice(-25).map(m => m.text).join('\n') || '(sin mensajes)'
-  const bMsgs = (chatMemory[from]?.messages || []).filter(m => m.sender === bNum).slice(-25).map(m => m.text).join('\n') || '(sin mensajes)'
+  const aNum = dn(sender)
+  const bNum = dn(target)
+  const aRaw = displayNumber(sender)
+  const bRaw = displayNumber(target)
+  const aMsgs = (chatMemory[from]?.messages || []).filter(m => m.sender === aRaw).slice(-25).map(m => m.text).join('\n') || '(sin mensajes)'
+  const bMsgs = (chatMemory[from]?.messages || []).filter(m => m.sender === bRaw).slice(-25).map(m => m.text).join('\n') || '(sin mensajes)'
 
   await sock.sendMessage(from, {
     text: `🥊 *ROAST BATTLE* 🥊\n@${aNum}  vs  @${bNum}\n3 rondas. Sin piedad. Empezamos...`,
@@ -6112,7 +6160,7 @@ if (comando === 'tempban') {
   const targetP = findParticipant(meta, target)
   await updateParticipant(sock, from, participantActionJid(targetP, target), 'remove')
   const mins = Math.ceil(durationMs / 60000)
-  await sendGif(sock, from, 'tempban', `🚫 @${displayNumber(target)} fue baneado por ${mins} min.\nVolverá automáticamente cuando expire el tiempo.`, [target])
+  await sendGif(sock, from, 'tempban', `🚫 @${dn(target)} fue baneado por ${mins} min.\nVolverá automáticamente cuando expire el tiempo.`, [target])
   scheduleTempbanReadd(sock, from, targetNorm)
   return
 }
@@ -6188,8 +6236,8 @@ if (comando === 'inventario') {
   if ((p.badges || []).length) efectos.push(`🏆 Badges: ${p.badges.length}`)
 
   const body = lines.length
-    ? `🎒 *INVENTARIO de @${displayNumber(target || sender)}*\n\n${lines.join('\n')}\n${efectos.length ? '\n*ACTIVOS:*\n' + efectos.join('\n') : ''}`
-    : `🎒 Inventario vacío de @${displayNumber(target || sender)}.`
+    ? `🎒 *INVENTARIO de @${dn(target || sender)}*\n\n${lines.join('\n')}\n${efectos.length ? '\n*ACTIVOS:*\n' + efectos.join('\n') : ''}`
+    : `🎒 Inventario vacío de @${dn(target || sender)}.`
   await sendGif(sock, from, 'inventario', body, [target || sender])
   return
 }
@@ -6248,7 +6296,7 @@ if (comando === 'cerrarapuesta') {
     for (const [jid, b] of winners) {
       const prize = Math.max(1, Math.floor((b.amount / totalWinnerStake) * bet.pot))
       addKarma(from, jid, prize)
-      lines.push(`@${displayNumber(jid)} gana ${prize} karma`)
+      lines.push(`@${dn(jid)} gana ${prize} karma`)
     }
   } else {
     lines = ['Nadie gano. El pozo se lo queda el caos.']
@@ -6646,7 +6694,7 @@ if (comando === 'boton' && isOwner) {
 
 📛 *Grupo:* ${meta.subject || 'Sin nombre'}
 
-👤 *Tú (@${displayNumber(sender)}):*
+👤 *Tú (@${dn(sender)}):*
    • Eres admin: ${isAdmin ? '✅ SÍ' : '❌ NO'}
 
 🤖 *El bot:*
@@ -6669,7 +6717,7 @@ _Si el bot debería ser admin pero dice NO, retírale y agrégale el rol de nuev
 `🆔 *INFO DEL CHAT*
 
 📍 *Tipo:* ${tipo}
-${nombreGrupo ? `📛 *Nombre:* ${nombreGrupo}\n` : ''}👤 *Tu número:* @${displayNumber(sender)}
+${nombreGrupo ? `📛 *Nombre:* ${nombreGrupo}\n` : ''}👤 *Tu número:* @${dn(sender)}
 
 🆔 *IDs técnicos:*
    • Chat: \`${from}\`
@@ -7252,6 +7300,26 @@ if (comando === 'play') {
       info = { title: query, uploader: 'Desconocido', channel: 'Desconocido', duration: '?', date: '?', ext: 'mp3', thumbnail: null, url: null, views: null }
     }
 
+    // Verificar duración — máximo 10 minutos
+    const durationParts = (info.duration || '').split(':').map(Number)
+    let durationSecs = 0
+    if (durationParts.length === 3) durationSecs = durationParts[0] * 3600 + durationParts[1] * 60 + durationParts[2]
+    else if (durationParts.length === 2) durationSecs = durationParts[0] * 60 + durationParts[1]
+    else if (durationParts.length === 1) durationSecs = durationParts[0]
+
+    if (durationSecs > 600) {
+      const mins = Math.floor(durationSecs / 60)
+      await sock.sendMessage(from, {
+        text: `⚠️ *${info.title}* dura ${mins} minutos.\n\n` +
+          `El límite es *10 minutos* por canción. WhatsApp no permite enviar audios tan largos (máx ~16MB).\n\n` +
+          `💡 *Tips:*\n` +
+          `• Busca una versión más corta\n` +
+          `• Si es un mix/podcast, busca solo la canción individual\n` +
+          `• Ejemplo: /play ${query} remix corto`
+      }, sendOptions())
+      return
+    }
+
     const infoText =
       `🎵 *Canción encontrada*\n\n` +
       `📀 *Título:* ${info.title}\n` +
@@ -7319,9 +7387,18 @@ if (comando === 'play') {
 
   } catch (e) {
     console.log('Error play:', e?.message)
-    await sock.sendMessage(from, {
-      text: `❌ No pude descargar *${query}*.\nIntenta con otro nombre o sé más específico (artista + canción).`
-    }, sendOptions())
+    const errMsg = String(e?.message || '')
+    let userMsg
+    if (errMsg.includes('NO_AUDIO_FILE') || errMsg.includes('no video') || errMsg.includes('No video')) {
+      userMsg = `❌ No encontré resultados para *${query}*.\n\n💡 *Intenta:*\n• Ser más específico: artista + nombre de canción\n• Revisar si el nombre está bien escrito\n• Ejemplo: /play bad bunny titi me pregunto`
+    } else if (errMsg.includes('HTTP Error 429') || errMsg.includes('Too Many Requests')) {
+      userMsg = `⏳ YouTube está limitando las descargas ahora mismo.\n\nIntenta de nuevo en 1-2 minutos.`
+    } else if (errMsg.includes('EBUSY') || errMsg.includes('spawn')) {
+      userMsg = `⏳ Hay otra descarga en proceso. Espera unos segundos e intenta de nuevo.`
+    } else {
+      userMsg = `❌ No pude descargar *${query}*.\n\n💡 *Posibles soluciones:*\n• Intenta con otro nombre o sé más específico\n• Asegúrate de escribir artista + canción\n• Ejemplo: /play shakira waka waka`
+    }
+    await sock.sendMessage(from, { text: userMsg }, sendOptions())
   } finally {
     if (playDir) await fs.rm(playDir, { recursive: true, force: true }).catch(() => {})
   }
@@ -7338,15 +7415,17 @@ if (comando === 'play') {
                 userA = allMentions[0]
                 userB = allMentions[1]
               }
-              const aNum = displayNumber(userA)
-              const bNum = displayNumber(userB)
+              const aNum = dn(userA)
+              const bNum = dn(userB)
+              const aRaw = displayNumber(userA)
+              const bRaw = displayNumber(userB)
 
               // Análisis real basado en chatMemory del grupo
               const msgs = (chatMemory[from]?.messages || []).slice(-500)
-              const aMsgs = msgs.filter(m => m.sender === aNum)
-              const bMsgs = msgs.filter(m => m.sender === bNum)
-              const aMentionsB = aMsgs.filter(m => new RegExp(`(@${bNum}|\\b${bNum.slice(-4)}\\b)`).test(m.text || '')).length
-              const bMentionsA = bMsgs.filter(m => new RegExp(`(@${aNum}|\\b${aNum.slice(-4)}\\b)`).test(m.text || '')).length
+              const aMsgs = msgs.filter(m => m.sender === aRaw)
+              const bMsgs = msgs.filter(m => m.sender === bRaw)
+              const aMentionsB = aMsgs.filter(m => new RegExp(`(@${bRaw}|\\b${bRaw.slice(-4)}\\b)`).test(m.text || '')).length
+              const bMentionsA = bMsgs.filter(m => new RegExp(`(@${aRaw}|\\b${aRaw.slice(-4)}\\b)`).test(m.text || '')).length
               const interacciones = aMentionsB + bMentionsA
               const ambosActivos = aMsgs.length > 5 && bMsgs.length > 5
 
@@ -7427,7 +7506,7 @@ ${breakdown}
     return
   }
 
-  const mentionedNumero = displayNumber(target)
+  const mentionedNumero = dn(target)
 
   const historias = [
     `*🖤 ALGUIEN TE ESTÁ MIRANDO AHORA MISMO 🖤*\n\n@${mentionedNumero}...\n\nNo es que te observen desde lejos.\nEs que alguien ya conoce tus rutinas.\nSabe a qué hora apagas la luz.\nSabe cómo te mueves cuando crees que nadie te ve.\nY hoy... sonrió cuando entraste a tu cuarto.`,
@@ -7784,7 +7863,7 @@ if (comando === 'real') {
               if (!isGroup || !(await ensureGroupMeta())) { await sendText(sock, from, 'El top funciona en grupos.', [], 'top'); return }
               const title = argText || 'del grupo'
               const members = shuffled(meta.participants.map(p => p.id||p.phoneNumber||p.lid).filter(Boolean)).slice(0, 5)
-              const lines = members.map((jid, i) => `${i+1}. @${displayNumber(jid)}`)
+              const lines = members.map((jid, i) => `${i+1}. @${dn(jid)}`)
               await sendGif(sock, from, 'top', `Top ${title}\n\n${lines.join('\n')}`, members)
               return
             }
@@ -7807,21 +7886,21 @@ if (comando === 'real') {
               while (sameJid(first, second) && members.length > 1) second = pick(members)
 
               const frases = [
-                `El bot detectó que @${displayNumber(first)} y @${displayNumber(second)} deberían estar cogiendo ahora mismo 🔥`,
-                `Química peligrosa detectada entre @${displayNumber(first)} y @${displayNumber(second)}... ya se imaginan desnudos 😏`,
-                `Pareja del año: @${displayNumber(first)} y @${displayNumber(second)}. El chat ya huele a sexo 🫦`,
-                `El sistema confirma: @${displayNumber(first)} quiere partirle el culo a @${displayNumber(second)}`,
-                `@${displayNumber(first)} y @${displayNumber(second)} tienen tanta tensión que deberían irse a un motel ya 😈`,
-                `Hot match del grupo: @${displayNumber(first)} y @${displayNumber(second)}. Que alguien les consiga condones`,
-                `El radar sexual del bot dice que @${displayNumber(first)} y @${displayNumber(second)} van a terminar follando 🔥`,
-                `@${displayNumber(first)} mira a @${displayNumber(second)} como si quisiera comerle entero/a 😏`,
-                `Pareja prohibida detectada: @${displayNumber(first)} + @${displayNumber(second)} = embarazo seguro 😂`,
-                `El bot apostó que @${displayNumber(first)} y @${displayNumber(second)} ya se han imaginado en la cama`,
-                `@${displayNumber(first)} y @${displayNumber(second)} son esa combinación de "se ven bien juntos pero van a destruir sus vidas"`,
-                `Tensión sexual tan alta entre @${displayNumber(first)} y @${displayNumber(second)} que hasta el bot se puso cachondo`,
-                `Confirmado: @${displayNumber(first)} quiere que @${displayNumber(second)} le haga cosas muy sucias 🖤`,
-                `La pareja que nadie pidió pero todos quieren ver: @${displayNumber(first)} y @${displayNumber(second)} 😈`,
-                `@${displayNumber(first)} y @${displayNumber(second)} deberían dejar de disimular y empezar a gemir ya`,
+                `El bot detectó que @${dn(first)} y @${dn(second)} deberían estar cogiendo ahora mismo 🔥`,
+                `Química peligrosa detectada entre @${dn(first)} y @${dn(second)}... ya se imaginan desnudos 😏`,
+                `Pareja del año: @${dn(first)} y @${dn(second)}. El chat ya huele a sexo 🫦`,
+                `El sistema confirma: @${dn(first)} quiere partirle el culo a @${dn(second)}`,
+                `@${dn(first)} y @${dn(second)} tienen tanta tensión que deberían irse a un motel ya 😈`,
+                `Hot match del grupo: @${dn(first)} y @${dn(second)}. Que alguien les consiga condones`,
+                `El radar sexual del bot dice que @${dn(first)} y @${dn(second)} van a terminar follando 🔥`,
+                `@${dn(first)} mira a @${dn(second)} como si quisiera comerle entero/a 😏`,
+                `Pareja prohibida detectada: @${dn(first)} + @${dn(second)} = embarazo seguro 😂`,
+                `El bot apostó que @${dn(first)} y @${dn(second)} ya se han imaginado en la cama`,
+                `@${dn(first)} y @${dn(second)} son esa combinación de "se ven bien juntos pero van a destruir sus vidas"`,
+                `Tensión sexual tan alta entre @${dn(first)} y @${dn(second)} que hasta el bot se puso cachondo`,
+                `Confirmado: @${dn(first)} quiere que @${dn(second)} le haga cosas muy sucias 🖤`,
+                `La pareja que nadie pidió pero todos quieren ver: @${dn(first)} y @${dn(second)} 😈`,
+                `@${dn(first)} y @${dn(second)} deberían dejar de disimular y empezar a gemir ya`,
               ]
 
               await sendGif(sock, from, 'pareja', 
@@ -7847,18 +7926,18 @@ if (comando === 'real') {
               const chosen = pick(members)
               
               const ruletas = [
-                `🎰 La ruleta giró y le tocó la peor suerte a: @${displayNumber(chosen)}\n\nQue Dios te agarre confesado/a 😈`,
-                `¡Boom! La ruleta eligió a @${displayNumber(chosen)}. Hoy vas a sufrir en público 🔥`,
-                `El destino es una hija de puta... y señaló a @${displayNumber(chosen)} 😏`,
-                `@${displayNumber(chosen)} acaba de ser sacrificado/a por la ruleta del caos 😂`,
-                `La ruleta giró... y como siempre, eligió joder a @${displayNumber(chosen)}`,
-                `Felicidades @${displayNumber(chosen)}, eres el/la nuevo/a juguete del chat 🎲`,
-                `El sistema detectó a la víctima perfecta: @${displayNumber(chosen)}\n\nQue empiece el show`,
-                `@${displayNumber(chosen)} fue seleccionado/a para pagar los pecados de todo el grupo 😭`,
-                `Ruleta rusa emocional activada. Le tocó a @${displayNumber(chosen)}... suerte, la vas a necesitar`,
-                `Después de girar con odio: @${displayNumber(chosen)} es la nueva estrella del sufrimiento 🔥`,
-                `La ruleta no perdona... y hoy decidió humillar a @${displayNumber(chosen)}`,
-                `@${displayNumber(chosen)}, sal de tu zona de confort... o mejor dicho, te sacaron a la fuerza 😈`
+                `🎰 La ruleta giró y le tocó la peor suerte a: @${dn(chosen)}\n\nQue Dios te agarre confesado/a 😈`,
+                `¡Boom! La ruleta eligió a @${dn(chosen)}. Hoy vas a sufrir en público 🔥`,
+                `El destino es una hija de puta... y señaló a @${dn(chosen)} 😏`,
+                `@${dn(chosen)} acaba de ser sacrificado/a por la ruleta del caos 😂`,
+                `La ruleta giró... y como siempre, eligió joder a @${dn(chosen)}`,
+                `Felicidades @${dn(chosen)}, eres el/la nuevo/a juguete del chat 🎲`,
+                `El sistema detectó a la víctima perfecta: @${dn(chosen)}\n\nQue empiece el show`,
+                `@${dn(chosen)} fue seleccionado/a para pagar los pecados de todo el grupo 😭`,
+                `Ruleta rusa emocional activada. Le tocó a @${dn(chosen)}... suerte, la vas a necesitar`,
+                `Después de girar con odio: @${dn(chosen)} es la nueva estrella del sufrimiento 🔥`,
+                `La ruleta no perdona... y hoy decidió humillar a @${dn(chosen)}`,
+                `@${dn(chosen)}, sal de tu zona de confort... o mejor dicho, te sacaron a la fuerza 😈`
               ]
 
               await sendGif(sock, from, 'ruleta', 
@@ -8297,7 +8376,7 @@ try {
               const jidToRemove = participantActionJid(targetP, sender)
               try {
                 await sock.sendMessage(from, {
-                  text: `👋 @${displayNumber(sender)} se sacó del grupo a sí mismo. Respect.`,
+                  text: `👋 @${dn(sender)} se sacó del grupo a sí mismo. Respect.`,
                   mentions: [sender]
                 }, sendOptions())
                 await updateParticipant(sock, from, jidToRemove, 'remove')
@@ -8323,7 +8402,7 @@ try {
                 targetVidaP.extraLifeUntil = 0
                 await saveUserMemory()
                 await sock.sendMessage(from, {
-                  text: `🌱 *VIDA EXTRA USADA* — @${displayNumber(target)} tenía vida extra (${mins} min restantes). El kick fue bloqueado y se consumió 1 vida.`,
+                  text: `🌱 *VIDA EXTRA USADA* — @${dn(target)} tenía vida extra (${mins} min restantes). El kick fue bloqueado y se consumió 1 vida.`,
                   mentions: [target]
                 }, sendOptions())
                 return
@@ -8333,18 +8412,18 @@ try {
               const jidToRemove = participantActionJid(targetP, target)
 
               const phrases = [
-                `Adiós @${displayNumber(target)} 💀\nEl chat ya se siente más ligero sin tu presencia`,
-                `@${displayNumber(target)} fue expulsado/a como se merece. El grupo agradece tu sacrificio 😈`,
-                `Se fue @${displayNumber(target)}. Que la puerta te dé en el culo de regreso 🔥`,
-                `@${displayNumber(target)} ha sido kickeado/a. El nivel de IQ del grupo acaba de subir`,
-                `Expulsado/a con éxito: @${displayNumber(target)}\nQue te vaya bien... o no, realmente no nos importa`,
-                `@${displayNumber(target)} ya no forma parte de esta familia disfuncional 😂`,
-                `El bot cumplió su deber: @${displayNumber(target)} fue enviado/a a la mierda`,
-                `@${displayNumber(target)} fue removido/a por toxicidad... irónicamente`,
-                `Kick ejecutado. @${displayNumber(target)} ahora es problema de otro grupo`,
-                `Adiós @${displayNumber(target)} 👋\nNo vuelvas... o sí, para que te volvamos a echar`,
-                `@${displayNumber(target)} fue baneado/a del chat. Que descanse en paz su reputación`,
-                `El sistema decidió que @${displayNumber(target)} ya era demasiado para nuestros estándares bajos`,
+                `Adiós @${dn(target)} 💀\nEl chat ya se siente más ligero sin tu presencia`,
+                `@${dn(target)} fue expulsado/a como se merece. El grupo agradece tu sacrificio 😈`,
+                `Se fue @${dn(target)}. Que la puerta te dé en el culo de regreso 🔥`,
+                `@${dn(target)} ha sido kickeado/a. El nivel de IQ del grupo acaba de subir`,
+                `Expulsado/a con éxito: @${dn(target)}\nQue te vaya bien... o no, realmente no nos importa`,
+                `@${dn(target)} ya no forma parte de esta familia disfuncional 😂`,
+                `El bot cumplió su deber: @${dn(target)} fue enviado/a a la mierda`,
+                `@${dn(target)} fue removido/a por toxicidad... irónicamente`,
+                `Kick ejecutado. @${dn(target)} ahora es problema de otro grupo`,
+                `Adiós @${dn(target)} 👋\nNo vuelvas... o sí, para que te volvamos a echar`,
+                `@${dn(target)} fue baneado/a del chat. Que descanse en paz su reputación`,
+                `El sistema decidió que @${dn(target)} ya era demasiado para nuestros estándares bajos`,
               ]
 
               try {
@@ -8362,7 +8441,7 @@ await updateParticipant(sock, from, jidToRemove, 'remove')
               } catch (e) {
                 console.log('Error kick:', e.message)
                 await sendText(sock, from, 
-                  `No pude expulsar a @${displayNumber(target)}.\n${e.message}`, 
+                  `No pude expulsar a @${dn(target)}.\n${e.message}`, 
                   [target], 
                   comando
                 )
@@ -8389,21 +8468,21 @@ if (comando === 'promote' || comando === 'demote') {
 
     if (comando === 'promote') {
       message = pick([
-        `¡Felicidades @${displayNumber(target)}! Ahora eres admin 🎉\nNo la vayas a cagar... como siempre`,
-        `@${displayNumber(target)} ascendió a admin. El poder corrompe... que empiece el desastre 😈`,
-        `Promovido/a con éxito: @${displayNumber(target)}\nQue Dios se apiade del grupo`,
-        `@${displayNumber(target)} ahora es admin. El chat acaba de volverse más peligroso 🔥`,
-        `Admin nuevo detectado: @${displayNumber(target)}\nAbusa del poder responsablemente... o no, me da igual`,
-        `Le di poder a @${displayNumber(target)}. Si el grupo se destruye, fue tu culpa`
+        `¡Felicidades @${dn(target)}! Ahora eres admin 🎉\nNo la vayas a cagar... como siempre`,
+        `@${dn(target)} ascendió a admin. El poder corrompe... que empiece el desastre 😈`,
+        `Promovido/a con éxito: @${dn(target)}\nQue Dios se apiade del grupo`,
+        `@${dn(target)} ahora es admin. El chat acaba de volverse más peligroso 🔥`,
+        `Admin nuevo detectado: @${dn(target)}\nAbusa del poder responsablemente... o no, me da igual`,
+        `Le di poder a @${dn(target)}. Si el grupo se destruye, fue tu culpa`
       ])
     } else {
       message = pick([
-        `Demovido/a sin piedad: @${displayNumber(target)}\nBienvenido de nuevo al lado oscuro 😭`,
-        `@${displayNumber(target)} ya no es admin. El karma es una perra`,
-        `Se le bajó los humos a @${displayNumber(target)}. Ya no manda aquí 💀`,
-        `@${displayNumber(target)} fue destituido/a. El poder era demasiado para ti`,
-        `Demote ejecutado. @${displayNumber(target)} volvió a ser un mortal común... qué tristeza`,
-        `Adiós poder: @${displayNumber(target)} ya no es admin.\nQue disfrutes tu regreso a la mediocridad`
+        `Demovido/a sin piedad: @${dn(target)}\nBienvenido de nuevo al lado oscuro 😭`,
+        `@${dn(target)} ya no es admin. El karma es una perra`,
+        `Se le bajó los humos a @${dn(target)}. Ya no manda aquí 💀`,
+        `@${dn(target)} fue destituido/a. El poder era demasiado para ti`,
+        `Demote ejecutado. @${dn(target)} volvió a ser un mortal común... qué tristeza`,
+        `Adiós poder: @${dn(target)} ya no es admin.\nQue disfrutes tu regreso a la mediocridad`
       ])
     }
 
@@ -8415,7 +8494,7 @@ if (comando === 'promote' || comando === 'demote') {
     addKarma(from, target, comando === 'promote' ? 8 : -5)
   } catch (e) {
     await sock.sendMessage(from, {
-      text: `No pude ${comando === 'promote' ? 'promover' : 'degradar'} a @${displayNumber(target)}.\n${e.message}`,
+      text: `No pude ${comando === 'promote' ? 'promover' : 'degradar'} a @${dn(target)}.\n${e.message}`,
       mentions: [target]
     }, sendOptions())
   }
@@ -8430,7 +8509,7 @@ if (comando === 'promote' || comando === 'demote') {
               const count = (warnings.get(key)||0) + 1
               warnings.set(key, count)
               await sendGif(sock, from, 'warn',
-                `@${displayNumber(target)} recibió advertencia *${count}/${WARN_LIMIT}* ⚠️\n${count >= WARN_LIMIT ? 'Límite alcanzado. Consecuencias inminentes 💀' : 'Que no sea la última 😏'}`,
+                `@${dn(target)} recibió advertencia *${count}/${WARN_LIMIT}* ⚠️\n${count >= WARN_LIMIT ? 'Límite alcanzado. Consecuencias inminentes 💀' : 'Que no sea la última 😏'}`,
                 [target]
               )
               addKarma(from, target, -3)
@@ -8448,7 +8527,7 @@ if (comando === 'promote' || comando === 'demote') {
               const key = warningKey(from, target)
               const count = Math.max(0, (warnings.get(key)||0) - 1)
               if (count) warnings.set(key, count); else warnings.delete(key)
-              await sendGif(sock, from, 'unwarn', `Advertencias de @${displayNumber(target)}: ${count}/${WARN_LIMIT} 😌`, [target])
+              await sendGif(sock, from, 'unwarn', `Advertencias de @${dn(target)}: ${count}/${WARN_LIMIT} 😌`, [target])
               addKarma(from, target, 2)
               return
             }
@@ -8456,7 +8535,7 @@ if (comando === 'promote' || comando === 'demote') {
             if (comando === 'warnings') {
               if (!target) { await sendText(sock, from, 'Ejemplo: /warnings @usuario', [], 'warnings'); return }
               const count = warnings.get(warningKey(from, target)) || 0
-              await sendGif(sock, from, 'warnings', `Advertencias de @${displayNumber(target)}: ${count}/${WARN_LIMIT}`, [target])
+              await sendGif(sock, from, 'warnings', `Advertencias de @${dn(target)}: ${count}/${WARN_LIMIT}`, [target])
               return
             }
 
@@ -8487,7 +8566,7 @@ if (comando === 'todos') {
     return
   }
 
-  const mentions = members.map(m => `@${displayNumber(m)}`).join(' ')
+  const mentions = members.map(m => `@${dn(m)}`).join(' ')
   const textos = [
     `📢 **ATENCIÓN, PLEBEYOS** 📢\n\n${argText || 'El admin tiene algo que decir.'}`,
     `📢 **TODO EL MUNDO DESPIERTA** 📢\n\n${argText || 'Ha hablado el que manda.'}`,
@@ -9226,7 +9305,7 @@ await sendGif(sock, from, 'ahorcado',
             }
             if (comando === 'insulto') {
               const target2 = target
-              const tNum = target2 ? displayNumber(target2) : senderNumber
+              const tNum = target2 ? dn(target2) : senderNumber
              const insultos = [
     `@${tNum} tiene la verga más pequeña y triste que un cigarrillo mojado 😭`,
     `@${tNum} es tan feo que su mamá lloró cuando lo parió y pidió que lo volvieran a meter`,
@@ -9278,7 +9357,7 @@ await sendGif(sock, from, 'ahorcado',
 
             if (comando === 'elogio') {
               const target2 = target
-              const tNum = target2 ? displayNumber(target2) : senderNumber
+              const tNum = target2 ? dn(target2) : senderNumber
               const elogios = [
                 `@${tNum} está tan bueno/a que el bot casi se calienta analizándolo 🔥`,
                 `@${tNum} tiene una cara que da ganas de morder y un cuerpo para pecar toda la noche 😏`,
@@ -9351,7 +9430,7 @@ if (comando === 'marry') {
   const myMarriage = getMarriage(sender)
   if (myMarriage) {
     await sendGif(sock, from, 'marry',
-      `@${senderNumber} ya está casado/a con @${displayNumber(myMarriage.spouse + '@s.whatsapp.net')} hace ${daysSince(myMarriage.date)} días 💍\nUsa /divorce primero si quieres ser un/a infiel 😏`,
+      `@${senderNumber} ya está casado/a con @${dn(myMarriage.spouse)} hace ${daysSince(myMarriage.date)} días 💍\nUsa /divorce primero si quieres ser un/a infiel 😏`,
       [sender])
     return
   }
@@ -9410,9 +9489,9 @@ if (comando === 'aceptar' || comando === 'rechazar') {
 
   if (comando === 'rechazar') {
     const rechazos = [
-      `💔 @${senderNumber} rechazó la propuesta de @${displayNumber(proposal.from)}\n\nOtra vez solo/a en el mundo, @${displayNumber(proposal.from)} 😭\nEl chat sintió el cringe desde aquí`,
-      `💔 Rechazo brutal: @${senderNumber} dijo NO a @${displayNumber(proposal.from)}\n\nEso duele más que una patada 😏\nEl bot envía condolencias`,
-      `💔 @${senderNumber} rechazó al/a la pobre @${displayNumber(proposal.from)}\n\nQue alguien le dé un abrazo... o no 😈`,
+      `💔 @${senderNumber} rechazó la propuesta de @${dn(proposal.from)}\n\nOtra vez solo/a en el mundo, @${dn(proposal.from)} 😭\nEl chat sintió el cringe desde aquí`,
+      `💔 Rechazo brutal: @${senderNumber} dijo NO a @${dn(proposal.from)}\n\nEso duele más que una patada 😏\nEl bot envía condolencias`,
+      `💔 @${senderNumber} rechazó al/a la pobre @${dn(proposal.from)}\n\nQue alguien le dé un abrazo... o no 😈`,
     ]
     await sendGif(sock, from, 'divorce', pick(rechazos), [sender, proposal.from])
     addKarma(from, proposal.from, -2)
@@ -9425,9 +9504,9 @@ if (comando === 'aceptar' || comando === 'rechazar') {
   addKarma(from, proposal.to, 10)
 
   const bodas = [
-    `💍 *¡SE CASARON, HIJOS DE PUTA!* 💍\n\n@${displayNumber(proposal.from)} y @${senderNumber} ahora son pareja oficial\n\nQue dure más que la mayoría de relaciones de este grupo... o sea mínimo 3 días 😏`,
-    `💒 *BODA EN EL CHAT* 💒\n\n@${displayNumber(proposal.from)} ❤️ @${senderNumber}\n\nEl bot los declara oficialmente casados/as\nFecha de divorcio estimada: pronto 🔥`,
-    `💍 *¡ACEPTÓ!* El chat tiene nueva pareja oficial\n\n@${displayNumber(proposal.from)} + @${senderNumber} = caos romántico asegurado\n\n+10 karma para ambos 🌟`,
+    `💍 *¡SE CASARON, HIJOS DE PUTA!* 💍\n\n@${dn(proposal.from)} y @${senderNumber} ahora son pareja oficial\n\nQue dure más que la mayoría de relaciones de este grupo... o sea mínimo 3 días 😏`,
+    `💒 *BODA EN EL CHAT* 💒\n\n@${dn(proposal.from)} ❤️ @${senderNumber}\n\nEl bot los declara oficialmente casados/as\nFecha de divorcio estimada: pronto 🔥`,
+    `💍 *¡ACEPTÓ!* El chat tiene nueva pareja oficial\n\n@${dn(proposal.from)} + @${senderNumber} = caos romántico asegurado\n\n+10 karma para ambos 🌟`,
   ]
   await sendGif(sock, from, 'marry', pick(bodas), [proposal.from, proposal.to])
   return
@@ -9443,7 +9522,7 @@ if (comando === 'divorce') {
     return
   }
 
-  const spouseNum = displayNumber(myMarriage.spouse + '@s.whatsapp.net')
+  const spouseNum = dn(myMarriage.spouse)
   const dias = daysSince(myMarriage.date)
   deleteMarriage(sender)
   addKarma(from, sender, -5)
@@ -9467,8 +9546,8 @@ if (comando === 'family') {
     return
   }
 
-  const spouseJid = myMarriage.spouse + '@s.whatsapp.net'
-  const spouseNum = displayNumber(spouseJid)
+  const spouseJid = myMarriage.spouse
+  const spouseNum = dn(spouseJid)
   const dias = daysSince(myMarriage.date)
   const karma1 = getKarma(from, sender)
   const karma2 = getKarma(from, spouseJid)

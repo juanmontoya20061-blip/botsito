@@ -4,8 +4,16 @@
 // en KNOWN_COMMANDS (importado en index.js, validado antes de mostrar).
 // ============================================================
 
-function detectCommandIntent(text) {
+function detectCommandIntent(text, knownCommands) {
   const t = String(text).toLowerCase().trim()
+
+  // Si el usuario escribe directamente "play bad bunny" o "imagen un gato",
+  // detectarlo como intención de comando directo
+  const firstWord = t.split(/\s+/)[0]
+  if (knownCommands && knownCommands instanceof Set && knownCommands.has(firstWord)) {
+    const rest = t.slice(firstWord.length).trim()
+    return { command: firstWord, args: rest.slice(0, 200) }
+  }
 
   // ── MÚSICA / PLAY ──
   // descargar, bajar, poner, tocar canción/música
