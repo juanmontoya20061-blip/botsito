@@ -2665,7 +2665,7 @@ if (action === 'demote') {
         try {
      if (!msg?.message && !msg?.messageStubType) return
 
-if (msg.messageStubType) {
+if (msg.messageStubType && msg.messageStubType !== 2) {
   console.log('STUB:', msg.messageStubType, JSON.stringify(msg.messageStubParameters))
 }
 
