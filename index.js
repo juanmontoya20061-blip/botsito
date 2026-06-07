@@ -6450,7 +6450,7 @@ if (ownerOnlyCommands.has(comando) && !isOwner) {
   let enviados = 0
   for (const jid of CONFIG.allowedGroupJids) {
     try {
-      await sock.sendMessage(jid, { text: `📢 *Mensaje del sistema:*\n\n${argText}` })
+      await sock.sendMessage(jid, { text: `📢 **\n\n${argText}` })
       enviados++
       await delay(1000)
     } catch {}
