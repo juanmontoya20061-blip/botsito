@@ -1804,7 +1804,13 @@ async function downloadYoutubeAudio(query) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bot-play-'))
   const output = path.join(dir, '%(title).80s.%(ext)s')
   const search = `ytsearch1:${query}`
-  const baseFlags = ['--no-check-certificates', '--no-playlist', '--no-warnings', '--socket-timeout', '30']
+  const cookiesFile = path.join(__dirname, 'cookies.txt')
+  const hasCookies = await pathExists(cookiesFile)
+  const baseFlags = [
+    '--no-check-certificates', '--no-playlist', '--no-warnings', '--socket-timeout', '30',
+    '--extractor-args', 'youtube:player_client=mediaconnect',
+    ...(hasCookies ? ['--cookies', cookiesFile] : []),
+  ]
 
   try {
     let title = query
@@ -2690,6 +2696,45 @@ const aQuienJid = typeof paramStr === 'string'
   }
   return
 }
+
+// ── STUB 32: Formato nuevo de promote/demote (JSON con id, phoneNumber, admin) ──
+if (msg.messageStubType === 32) {
+  const from = chatJidFromMessage(msg)
+  const quien = dn(msg.key.participant || '')
+  const quienJid = msg.key.participant || ''
+  const params = msg.messageStubParameters || []
+
+  for (const paramStr of params) {
+    try {
+      const data = JSON.parse(paramStr)
+      // Registrar mapeo LID → phone para futuro uso
+      if (data.id && data.phoneNumber) {
+        addLidMapping(data.id, data.phoneNumber)
+      }
+      const targetJid = data.phoneNumber || data.id || ''
+      if (!targetJid) continue
+      const aQuien = dn(targetJid)
+      const esPromote = data.admin === 'admin' || data.admin === 'superadmin'
+      const esDemote = data.admin === null || data.admin === undefined
+
+      if (esPromote) {
+        await sock.sendMessage(from, {
+          text: `⭐ *@${quien}* le dio admin a *@${aQuien}*\nEl poder corrompe... veremos cómo lo usa 😏`,
+          mentions: [quienJid, targetJid]
+        }, sendOptions()).catch(() => {})
+      } else if (esDemote) {
+        await sock.sendMessage(from, {
+          text: `💀 *@${quien}* le quitó el admin a *@${aQuien}*\nEl trono fue arrebatado. La caída siempre duele 😈`,
+          mentions: [quienJid, targetJid]
+        }, sendOptions()).catch(() => {})
+      }
+    } catch (e) {
+      console.log('Error parseando stub 32:', e.message)
+    }
+  }
+  return
+}
+
           // Filtrar tipos de mensaje que no son texto real
 if (!msg.message) return
 const msgType = Object.keys(msg.message)[0]
@@ -7275,12 +7320,20 @@ if (comando === 'play') {
     const ytDlp = await ensureYtDlp()
     const search = `ytsearch1:${query}`
 
+    const cookiesPath = path.join(__dirname, 'cookies.txt')
+    const hasCookiesFile = await pathExists(cookiesPath)
+    const searchFlags = [
+      '--no-check-certificates', '--no-playlist', '--no-warnings', '--socket-timeout', '30',
+      '--extractor-args', 'youtube:player_client=mediaconnect',
+      ...(hasCookiesFile ? ['--cookies', cookiesPath] : []),
+    ]
+
     let info = {}
     try {
       const raw = await ytDlp.execPromise([
         search,
         '--print', '%(title)s|%(uploader)s|%(channel)s|%(duration_string)s|%(upload_date)s|%(ext)s|%(thumbnail)s|%(webpage_url)s|%(view_count)s',
-        '--skip-download', '--no-playlist', '--no-warnings'
+        '--skip-download', ...searchFlags
       ], { windowsHide: true, maxBuffer: 1024 * 512 })
 
       const line = raw.trim().split('\n').filter(Boolean).pop() || ''
@@ -7389,7 +7442,9 @@ if (comando === 'play') {
     console.log('Error play:', e?.message)
     const errMsg = String(e?.message || '')
     let userMsg
-    if (errMsg.includes('NO_AUDIO_FILE') || errMsg.includes('no video') || errMsg.includes('No video')) {
+    if (errMsg.includes('Sign in') || errMsg.includes('confirm') || errMsg.includes('bot')) {
+      userMsg = `⚠️ YouTube bloqueó la descarga temporalmente.\n\n⏳ Intenta de nuevo en unos minutos. Si sigue fallando, avísale a Ache.`
+    } else if (errMsg.includes('NO_AUDIO_FILE') || errMsg.includes('no video') || errMsg.includes('No video')) {
       userMsg = `❌ No encontré resultados para *${query}*.\n\n💡 *Intenta:*\n• Ser más específico: artista + nombre de canción\n• Revisar si el nombre está bien escrito\n• Ejemplo: /play bad bunny titi me pregunto`
     } else if (errMsg.includes('HTTP Error 429') || errMsg.includes('Too Many Requests')) {
       userMsg = `⏳ YouTube está limitando las descargas ahora mismo.\n\nIntenta de nuevo en 1-2 minutos.`

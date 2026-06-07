@@ -13,16 +13,15 @@
 const { rewriteContentForMentions } = require('../utils/lidResolver')
 
 const STEALTH = {
-  // Delays bajados: más rápido, sigue siendo "humano" pero menos tedioso.
-  baseDelayMs: 150,        // antes 350
-  perCharMs: 12,           // antes 28 — velocidad de escritura ≈ 100 wpm
-  jitterMs: 250,           // antes 600
-  minDelayMs: 80,          // antes 250
-  maxDelayMs: 2200,        // antes 4500
-  showTyping: true,        // sigue mostrando "escribiendo..."
-  rateLimitPerChat: 25,    // antes 20 — un poco más permisivo
+  baseDelayMs: 80,
+  perCharMs: 6,            // ≈ 200 wpm — rápido pero no instantáneo
+  jitterMs: 150,
+  minDelayMs: 40,
+  maxDelayMs: 1200,        // nunca más de 1.2s
+  showTyping: true,
+  rateLimitPerChat: 30,
   rateLimitWindowMs: 60_000,
-  readReceiptProbability: 0.55,
+  readReceiptProbability: 0.45,
 }
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))
@@ -129,15 +128,13 @@ function applyStealth(sock, opts = {}) {
         await rateLimitGate(jid)
 
         if (skipTyping) {
-          // Reacciones/deletes: pequeño delay 40-150ms
-          await sleep(40 + Math.floor(Math.random() * 110))
+          await sleep(20 + Math.floor(Math.random() * 60))
         } else if (STEALTH.showTyping && textForTiming) {
           try { await sock.sendPresenceUpdate('composing', jid) } catch {}
-          await sleep(Math.min(delayMs, 1800)) // antes 3500
+          await sleep(Math.min(delayMs, 900))
           try { await sock.sendPresenceUpdate('paused', jid) } catch {}
         } else {
-          // Media sin caption: delay corto 200-500ms
-          await sleep(200 + Math.floor(Math.random() * 300))
+          await sleep(100 + Math.floor(Math.random() * 200))
         }
 
         return await orig(jid, content, options)
