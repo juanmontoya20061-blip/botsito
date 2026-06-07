@@ -63,7 +63,7 @@ function enqueuePerChat(jid, fn) {
 
 // ── Dedupe de mensajes entrantes ──
 const processedMessages = new Map()
-const PROCESSED_TTL_MS = 60 * 1000
+const PROCESSED_TTL_MS = 120 * 1000
 function alreadyProcessed(msgId) {
   if (!msgId) return false
   const now = Date.now()

@@ -35,7 +35,7 @@ const COMMAND_GIFS = {
   ppt:'highfive', elegir:'wink', top:'happy', pareja:'cuddle',
   modo18:'smug', modo18on:'smug', modo18off:'smug', caliente:'kiss', coquetear18:'wink', hotship:'cuddle',
   verdad18:'smug', reto18:'tickle', dado:'happy', moneda:'wink', '8ball':'smug',
-  kick:'kick', banear:'kick', promote:'wave', demote:'slap',
+  kick:'kick', banear:'kick', promote:'wave', demote:'slap', desactivar:'slap', activar:'wave',
   warn:'slap', unwarn:'pat', warnings:'smug', cerrargrupo:'smug',
   abrirgrupo:'wave', todos:'highfive', link:'wink', del:'slap',
   karma:'happy', topkarma:'happy', narrador:'smug', juez:'smug',

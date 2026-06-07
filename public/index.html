@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Botsito V4 — Comandos y Funcionalidades</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #0a0a0a;
+      color: #e0e0e0;
+      line-height: 1.6;
+    }
+    .container { max-width: 900px; margin: 0 auto; padding: 20px; }
+    header {
+      text-align: center;
+      padding: 40px 20px;
+      background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+      border-radius: 16px;
+      margin-bottom: 30px;
+    }
+    header h1 { font-size: 2.5em; color: #00d4aa; margin-bottom: 10px; }
+    header p { color: #aaa; font-size: 1.1em; }
+    .section {
+      background: #1a1a1a;
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 20px;
+      border: 1px solid #2a2a2a;
+    }
+    .section h2 {
+      color: #00d4aa;
+      font-size: 1.4em;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .section h2 .emoji { font-size: 1.3em; }
+    .cmd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+    .cmd {
+      background: #222;
+      border-radius: 8px;
+      padding: 12px 16px;
+      border-left: 3px solid #00d4aa;
+    }
+    .cmd code {
+      color: #4ecdc4;
+      font-weight: bold;
+      font-size: 0.95em;
+    }
+    .cmd p { color: #999; font-size: 0.85em; margin-top: 4px; }
+    .prefix-info {
+      background: #1e3a5f;
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 20px;
+      border: 1px solid #2a5a8f;
+    }
+    .prefix-info h3 { color: #5dade2; margin-bottom: 10px; }
+    .prefix-info ul { list-style: none; padding: 0; }
+    .prefix-info li { padding: 6px 0; color: #bbb; }
+    .prefix-info li strong { color: #fff; }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 0.7em;
+      font-weight: bold;
+      vertical-align: middle;
+      margin-left: 6px;
+    }
+    .badge-admin { background: #e74c3c; color: #fff; }
+    .badge-owner { background: #9b59b6; color: #fff; }
+    .badge-all { background: #27ae60; color: #fff; }
+    footer { text-align: center; padding: 30px; color: #555; font-size: 0.9em; }
+    footer a { color: #00d4aa; text-decoration: none; }
+    @media (max-width: 600px) {
+      .cmd-grid { grid-template-columns: 1fr; }
+      header h1 { font-size: 1.8em; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Botsito V4</h1>
+      <p>Bot de WhatsApp con IA, juegos, moderacion y mas</p>
+    </header>
+
+    <div class="prefix-info">
+      <h3>Como usar el bot</h3>
+      <ul>
+        <li><strong>/comando</strong> — Ejecuta un comando directo (ej: /play bad bunny)</li>
+        <li><strong>!mensaje</strong> — Habla con la IA del bot (ej: !que haces)</li>
+        <li>Tambien puedes <strong>mencionar al bot</strong> o <strong>responder sus mensajes</strong></li>
+        <li>Con <strong>!</strong> el bot detecta si quieres un comando y te lo propone</li>
+      </ul>
+    </div>
+
+    <div class="section">
+      <h2><span class="emoji">🎵</span> Musica y Media <span class="badge badge-all">Todos</span></h2>
+      <div class="cmd-grid">
+        <div class="cmd"><code>/play [cancion]</code><p>Descarga musica como nota de voz</p></div>
+        <div class="cmd"><code>/play archivo [cancion]</code><p>Descarga como audio normal</p></div>
+        <div class="cmd"><code>/imagen [prompt]</code><p>Genera una imagen con IA</p></div>
+        <div class="cmd"><code>/voz [texto]</code><p>El bot responde con voz TTS</p></div>
+        <div class="cmd"><code>/video [texto]</code><p>Genera un video con IA</p></div>
+        <div class="cmd"><code>/transcribir</code><p>Responde un audio para pasarlo a texto</p></div>
+        <div class="cmd"><code>/efectovoz [efecto]</code><p>grave/agudo/robot/eco/rapido/lento</p></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2><span class="emoji">🎨</span> Stickers <span class="badge badge-all">Todos</span></h2>
+      <div class="cmd-grid">
+        <div class="cmd"><code>/s</code><p>Convierte una foto en sticker (responder foto)</p></div>
+        <div class="cmd"><code>/sticker @user</code><p>Crea sticker con la foto de perfil de alguien</p></div>
+        <div class="cmd"><code>/texto [frase]</code><p>Sticker con texto personalizado</p></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2><span class="emoji">🕵️</span> View-Once y Borrados <span class="badge badge-all">Todos</span></h2>
+      <div class="cmd-grid">
+        <div class="cmd"><code>/vo</code><p>Revela foto/video de "una sola vez" (responder al viewonce)</p></div>
+        <div class="cmd"><code>/borrados [N]</code><p>Ver los ultimos N mensajes borrados del grupo</p></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2><span class="emoji">🔥</span> Roasts y Social <span class="badge badge-all">Todos</span></h2>
+      <div class="cmd-grid">
+        <div class="cmd"><code>/roast @user</code><p>Roast rapido a alguien</p></div>
+        <div class="cmd"><code>/deeproast @user [nivel]</code><p>Roast IA: suave, normal o nuclear</p></div>
+        <div class="cmd"><code>/roastbattle @user</code><p>Batalla de roasts en 3 rondas</p></div>
+        <div class="cmd"><code>/ship @a @b</code><p>Porcentaje de compatibilidad entre dos personas</p></div>
+        <div class="cmd"><code>/simular @user</code><p>Imita el estilo de escritura de alguien</p></div>
+        <div class="cmd"><code>/pareja</code><p>Empareja dos personas random del grupo</p></div>
+        <div class="cmd"><code>/piropo</code><p>Piropo random para el grupo</p></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2><span class="emoji">🧠</span> IA y Analisis <span class="badge badge-all">Todos</span></h2>
+      <div class="cmd-grid">
+        <div class="cmd"><code>/resumen [6h|12h|24h]</code><p>Resumen IA de la conversacion reciente</p></div>
+        <div class="cmd"><code>/analizar @user</code><p>Analisis de personalidad con IA</p></div>
+        <div class="cmd"><code>/prediccion</code><p>Prediccion del futuro con IA</p></div>
+        <div class="cmd"><code>/historia</code><p>Historia colaborativa del grupo</p></div>
+        <div class="cmd"><code>/terapia</code><p>Sesion de terapia IA</p></div>
+        <div class="cmd"><code>/confesar</code><p>Confesion anonima</p></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2><span class="emoji">👤</span> Perfil y Stats <span class="badge badge-all">Todos</span></h2>
+      <div class="cmd-grid">
+        <div class="cmd"><code>/perfil [@user]</code><p>Perfil completo de alguien</p></div>
+        <div class="cmd"><code>/apodo [nombre]</code><p>Cambia tu apodo (/apodo reset para borrar)</p></div>
+        <div class="cmd"><code>/karma [@user]</code><p>Puntos de karma</p></div>
+        <div class="cmd"><code>/topkarma</code><p>Top 5 karma del grupo</p></div>
+        <div class="cmd"><code>/stats</code><p>Estadisticas del grupo</p></div>
+        <div class="cmd"><code>/topactivos</code><p>Top usuarios mas activos</p></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2><span class="emoji">🎮</span> Juegos <span class="badge badge-all">Todos</span></h2>
+      <div class="cmd-grid">
+        <div class="cmd"><code>/trivia</code><p>Trivia de conocimiento general</p></div>
+        <div class="cmd"><code>/adivina</code><p>Adivina el numero</p></div>
+        <div class="cmd"><code>/ahorcado</code><p>Juego del ahorcado</p></div>
+        <div class="cmd"><code>/ppt [piedra/papel/tijera]</code><p>Piedra, papel o tijera</p></div>
+        <div class="cmd"><code>/8ball [pregunta]</code><p>Bola magica</p></div>
+        <div class="cmd"><code>/dado</code><p>Lanza un dado</p></div>
+        <div class="cmd"><code>/moneda</code><p>Lanza una moneda</p></div>
+        <div class="cmd"><code>/ruleta</code><p>Ruleta rusa</p></div>
+        <div class="cmd"><code>/mision</code><p>Mision diaria random</p></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2><span class="emoji">💞</span> Relaciones <span class="badge badge-all">Todos</span></h2>
+      <div class="cmd-grid">
+        <div class="cmd"><code>/marry @user</code><p>Proponer matrimonio</p></div>
+        <div class="cmd"><code>/divorce</code><p>Divorciarse</p></div>
+        <div class="cmd"><code>/family</code><p>Ver tu familia</p></div>
+        <div class="cmd"><code>/besar @user</code><p>Besar a alguien (con GIF anime)</p></div>
+        <div class="cmd"><code>/abrazar @user</code><p>Abrazar (con GIF anime)</p></div>
+        <div class="cmd"><code>/golpear @user</code><p>Golpear (con GIF anime)</p></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2><span class="emoji">😂</span> Entretenimiento <span class="badge badge-all">Todos</span></h2>
+      <div class="cmd-grid">
+        <div class="cmd"><code>/chiste</code><p>Chiste random</p></div>
+        <div class="cmd"><code>/fact</code><p>Dato curioso</p></div>
+        <div class="cmd"><code>/consejo</code><p>Consejo del dia</p></div>
+        <div class="cmd"><code>/horoscopo [signo]</code><p>Horoscopo del dia</p></div>
+        <div class="cmd"><code>/frase</code><p>Frase celebre</p></div>
+        <div class="cmd"><code>/reto</code><p>Reto para el grupo</p></div>
+        <div class="cmd"><code>/verdad</code><p>Verdad random</p></div>
+        <div class="cmd"><code>/pregunta</code><p>Pregunta random</p></div>
+        <div class="cmd"><code>/yonunca</code><p>Yo nunca...</p></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2><span class="emoji">🛡️</span> Moderacion <span class="badge badge-admin">Admin</span></h2>
+      <div class="cmd-grid">
+        <div class="cmd"><code>/kick @user</code><p>Expulsar a alguien</p></div>
+        <div class="cmd"><code>/banear @user</code><p>Banear (expulsar permanente)</p></div>
+        <div class="cmd"><code>/promote @user</code><p>Dar admin a alguien</p></div>
+        <div class="cmd"><code>/demote @user</code><p>Quitar admin</p></div>
+        <div class="cmd"><code>/warn @user</code><p>Dar advertencia (3 = kick)</p></div>
+        <div class="cmd"><code>/tempban @user [10m]</code><p>Ban temporal</p></div>
+        <div class="cmd"><code>/del</code><p>Borra el mensaje citado</p></div>
+        <div class="cmd"><code>/cerrargrupo</code><p>Solo admins pueden escribir</p></div>
+        <div class="cmd"><code>/abrirgrupo</code><p>Todos pueden escribir</p></div>
+        <div class="cmd"><code>/todos</code><p>Mencionar a todos los miembros</p></div>
+        <div class="cmd"><code>/antilink on/off</code><p>Bloquear links</p></div>
+        <div class="cmd"><code>/antiflood on/off</code><p>Anti-flood de mensajes</p></div>
+        <div class="cmd"><code>/desactivar @user</code><p>Quitar comandos a un usuario</p></div>
+        <div class="cmd"><code>/activar @user</code><p>Reactivar comandos</p></div>
+        <div class="cmd"><code>/bloquear</code><p>Bloquear todos los comandos (solo admins)</p></div>
+        <div class="cmd"><code>/desbloquear</code><p>Desbloquear comandos para todos</p></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2><span class="emoji">⚙️</span> Configuracion <span class="badge badge-admin">Admin</span></h2>
+      <div class="cmd-grid">
+        <div class="cmd"><code>/narrador on/off</code><p>Narrador anime comenta lo que pasa</p></div>
+        <div class="cmd"><code>/juez on/off</code><p>Juez evalua mensajes</p></div>
+        <div class="cmd"><code>/godmode on/off</code><p>IA responde a casi todo</p></div>
+        <div class="cmd"><code>/personalidad [tipo]</code><p>toxico, sarcastico, amable, psicologo, nuclear</p></div>
+        <div class="cmd"><code>/modo18 on/off</code><p>Contenido +18</p></div>
+        <div class="cmd"><code>/antidelete on/off</code><p>Anuncia mensajes borrados</p></div>
+        <div class="cmd"><code>/gifson / /gifsoff</code><p>Activar/desactivar GIFs</p></div>
+        <div class="cmd"><code>/botoffhere / /botonhere</code><p>Apagar/encender bot en este grupo</p></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2><span class="emoji">🎙️</span> Voz Premium <span class="badge badge-all">Premium</span></h2>
+      <div class="cmd-grid">
+        <div class="cmd"><code>/clonarvoz iniciar</code><p>Empieza a clonar tu voz (5 audios)</p></div>
+        <div class="cmd"><code>/clonarvoz crear</code><p>Crea tu voz clonada</p></div>
+        <div class="cmd"><code>/hablarcomo @user [texto]</code><p>Habla con la voz clonada de alguien</p></div>
+      </div>
+    </div>
+
+    <footer>
+      <p>Botsito V4 — Creado por Ache</p>
+      <p>El bot se activa con <code>/</code> y chatea con <code>!</code></p>
+    </footer>
+  </div>
+</body>
+</html>

@@ -120,31 +120,53 @@ const recentKickActors = new Map()
 
 // Lista corta de los comandos más útiles para que Groq sepa qué sugerir.
 // NO inventar otros — si el usuario pide algo que no está aquí, responder normal.
-const COMMAND_HINTS = `
-COMANDOS VÁLIDOS DEL BOT (NUNCA INVENTES OTROS):
-🎵 /play [canción] — música como nota de voz
-🎵 /play archivo [canción] — música como audio normal
-🖼️ /imagen [prompt] — genera imagen IA
-🖼️ /sticker @user — sticker de foto perfil
-🖼️ /s — convertir foto en sticker (respondiendo a una foto)
-🖼️ /vo o /viewonce — revelar foto/video de "una sola vez"
-🔥 /roast @user — roast
-🔥 /deeproast @user suave|normal|nuclear — roast IA
-🔥 /roastbattle @user — batalla 3 rondas
-💞 /ship @a @b — compatibilidad
-💞 /simular @user — imitar estilo
-🧠 /resumen [6h|12h|24h] — resumen del grupo
-🧠 /analizar @user — analizar personalidad
-🧠 /prediccion /historia /terapia /confesar
-👤 /perfil /karma /apodo /stats /topactivos /titulos /reputacion
-🎮 /trivia /adivina /ahorcado /ppt /8ball /dado /moneda /ruleta /pareja
-🎲 /mision — misión diaria
-📊 /borrados — ver mensajes borrados recientes
-🎙️ /voz [texto] — TTS / /transcribir — audio→texto
-💎 /clonarvoz /hablarcomo @user [texto] — voz clonada (PREMIUM)
-😂 /chiste /fact /consejo /horoscopo [signo] /frase
-👀 /pregunta /yonunca /reto /verdad /piropo /elogio /insulto
-SI EL USUARIO PIDE ALGO QUE NO ESTÁ AQUÍ: dile que no existe comando para eso y propón uno parecido. NUNCA inventes /comandos.`
+// Se rota entre varios sets para no recomendar siempre lo mismo.
+const COMMAND_HINT_SETS = [
+  [
+    '🎵 /play [canción] — música como nota de voz',
+    '🖼️ /imagen [prompt] — genera imagen IA',
+    '🔥 /roast @user — roast',
+    '💞 /ship @a @b — compatibilidad',
+    '🧠 /resumen [6h|12h|24h] — resumen del grupo',
+    '🎮 /trivia — trivia de conocimiento',
+    '👤 /perfil — tu perfil completo',
+    '🎙️ /voz [texto] — TTS',
+  ],
+  [
+    '🖼️ /s — convertir foto en sticker',
+    '🔥 /deeproast @user nuclear — roast brutal IA',
+    '💞 /simular @user — imitar estilo de alguien',
+    '🧠 /analizar @user — analizar personalidad',
+    '🎮 /ahorcado — juego del ahorcado',
+    '📊 /borrados — ver mensajes borrados',
+    '😂 /chiste — chiste random',
+    '👀 /reto — reto para el grupo',
+  ],
+  [
+    '🎵 /play archivo [canción] — audio descargable',
+    '🖼️ /vo — revelar foto/video de una sola vez',
+    '🔥 /roastbattle @user — batalla de roasts',
+    '🧠 /prediccion — predicción IA',
+    '🎮 /ppt [piedra/papel/tijera] — juego',
+    '🎲 /mision — misión diaria',
+    '😂 /fact — dato curioso',
+    '👤 /karma — tu karma',
+  ],
+  [
+    '🖼️ /sticker @user — sticker de foto perfil',
+    '💞 /pareja — pareja random del grupo',
+    '🧠 /historia — historia colaborativa',
+    '🎮 /adivina — adivina el número',
+    '👀 /verdad — verdad random',
+    '😂 /horoscopo [signo] — horóscopo del día',
+    '🎙️ /transcribir — audio a texto',
+    '👤 /topactivos — ranking de actividad',
+  ],
+]
+function getCommandHints() {
+  const set = COMMAND_HINT_SETS[Math.floor(Math.random() * COMMAND_HINT_SETS.length)]
+  return `\nCOMANDOS VÁLIDOS DEL BOT (NUNCA INVENTES OTROS, estos son solo ALGUNOS ejemplos):\n${set.join('\n')}\nOtros: /play /imagen /s /vo /roast /deeproast /ship /perfil /karma /trivia /ahorcado /ppt /8ball /dado /moneda /mision /chiste /fact /consejo /frase /reto /verdad /piropo\nSI EL USUARIO PIDE ALGO QUE NO ESTÁ EN TU LISTA: dile que no existe y propón uno parecido. NUNCA inventes /comandos.`
+}
 
 function buildBotSystemPrompt({ nick, sender, groupName = '', contextStr = '', personality = 'toxico' }) {
   const preset = PERSONALITY_PRESETS[personality] || PERSONALITY_PRESETS.toxico
@@ -161,7 +183,7 @@ function buildBotSystemPrompt({ nick, sender, groupName = '', contextStr = '', p
     `Nunca digas que eres una IA. Tu vocabulario es variado, no repites frases.`,
     memBlock ? `Lo que recuerdas del usuario:${memBlock}` : '',
     `Contexto reciente del grupo:\n${contextStr || '(vacío)'}`,
-    COMMAND_HINTS,
+    getCommandHints(),
   ].filter(Boolean).join('\n')
 }
 const groupSettings = new Map()
@@ -382,6 +404,7 @@ function defaultGroupState() {
       weeklyEventsEnabled: false, // por default OFF — activar con /weeklyevents on
       antiDelete: false,         // si ON, bot anuncia mensajes borrados automáticamente
       gifsDisabled: false,       // si true, NO manda GIFs en este grupo (solo texto)
+      disabledUsers: [],          // JIDs de usuarios que no pueden usar comandos
     },
     stats: { users: {}, totals: { messages: 0, commands: 0, audio: 0, images: 0, stickers: 0, documents: 0, words: 0 }, days: {} },
     shop: { items: {} },
@@ -814,7 +837,7 @@ const KNOWN_COMMANDS = new Set([
   'modo18on','modo18off',
   'menucompleto','menufull',
   'deeproast','antispamon','antispamoff',
-  'personalidad','godmode','botoffhere','botonhere',
+  'personalidad','godmode','botoffhere','botonhere','desactivar','activar',
   'roastbattle','titulos','antiaburrimiento',
   'recordar','olvidar','perfilbot',
   'caos','mision','misiones','simular','iniciarhistoria','sigue','cerrarhistoria',
@@ -2411,11 +2434,18 @@ await prepareAnimeImages()
   // ── EVENTOS DE PARTICIPANTES ─────────────────────────────
   sock.ev.on('group-participants.update', async ({ id, participants, action }) => {
   try {
+    // Obtener metadata ANTES de borrar cache para poder filtrar
+    let metaTemp = groupMetaCache.get(id)?.meta
+    if (!metaTemp) {
+      try { metaTemp = await sock.groupMetadata(id) } catch {}
+    }
     groupMetaCache.delete(id)
+    // Re-cachear la metadata fresca
+    if (metaTemp) cacheGroupMeta(metaTemp)
+
     if (CONFIG.onlyPriorityGroups && !isPriorityGroupJid(id)) return
 
     if (action === 'add') {
-      const metaTemp = groupMetaCache.get(id)?.meta
 const groupNameTemp = metaTemp?.subject || ''
 if (groupNameTemp.toLowerCase().includes('general')) return
   console.log('🟢 Bienvenida disparada para:', participants, 'en grupo:', id) // ← aquí
@@ -2621,9 +2651,8 @@ if (msg.messageStubType === 29 || msg.messageStubType === 30) {
 
   for (const paramStr of params) {
     try {
-    // DESPUÉS
-const aQuienJid = typeof paramRaw === 'string'
-  ? (paramRaw.includes('@') ? paramRaw : `${paramRaw}@s.whatsapp.net`)
+const aQuienJid = typeof paramStr === 'string'
+  ? (paramStr.includes('@') ? paramStr : `${paramStr}@s.whatsapp.net`)
   : ''
       const aQuien = displayNumber(aQuienJid)
 
@@ -2784,7 +2813,7 @@ const isVoiceNote = !!(unwrapMessage(msg.message).audioMessage?.ptt)
 
             if (type === 'append') {
               if (!CONFIG.processAppendCommands || (!parsedEarly && !chatMsg)) return
-              if (!isPriorityGroup && !isFreshMessage(msg)) return
+              if (!isFreshMessage(msg)) return
             }
 
             if (!CONFIG.processOldMessages && !isPriorityGroup && !isNewSinceCurrentRun(msg)) {
@@ -2853,55 +2882,67 @@ if (isGroup && getGroupSettings(from).botDisabledHere && !isOwner && !isAcheSend
   if (!(parsedEarly && parsedEarly.command === 'botonhere')) return
 }
 
- // ── DETECCIÓN DE INTENCIÓN EN ! ─────────────────
-// Si el mensaje con ! suena como un pedido de comando, propongo ejecutarlo.
-if (chatMsg && !ownMessage && chatMsg.length >= 8) {
-  // Detectar Y validar contra KNOWN_COMMANDS — nunca sugerir comandos inventados
-  const rawIntent = detectCommandIntent(chatMsg)
-  const intent = validateIntent(rawIntent, KNOWN_COMMANDS)
-  if (intent) {
-    pendingIntents.set(safeNormalizeJid(sender), { ...intent, ts: Date.now() })
-    await sock.sendMessage(from, {
-      text: `🤔 Suena a que quieres */${intent.command}${intent.args ? ' ' + intent.args : ''}*\nResponde *sí* para que lo ejecute, *no* para ignorarlo.`,
-      mentions: [sender]
-    }, sendOptions())
-    return
+ // ── INTENCIÓN PENDIENTE: confirmar/cancelar ──────────────
+// Funciona con o sin ! (el usuario puede responder "sí", "!sí", "dale", "!dale", etc.)
+{
+  const senderKey = safeNormalizeJid(sender)
+  const pending = pendingIntents.get(senderKey)
+  if (pending && (Date.now() - pending.ts) < 60_000) {
+    const respCheck = (chatMsg || text || '').trim().toLowerCase()
+    if (/^(s[ií]|dale|hag[aá]le|ok|claro|obvio|listo|porfavor|porfa|confirmar|va|venga|hazlo|ejecuta)\b/.test(respCheck)) {
+      pendingIntents.delete(senderKey)
+      const dangerCommands = new Set(['kick','banear','tempban','cerrargrupo','promote','demote'])
+      if (dangerCommands.has(pending.command)) {
+        await sendText(sock, from, `⚠️ */${pending.command}* es un comando de admin. Escríbelo tú directamente.`, [sender], 'permiso')
+        return
+      }
+      // Ejecutar directamente sin pedir que copien el comando
+      const synthArgs = (pending.args && !pending.args.startsWith('[')) ? pending.args : ''
+      const synthText = synthArgs ? `/${pending.command} ${synthArgs}` : `/${pending.command}`
+      await sendText(sock, from, `✅ Ejecutando *${synthText}*...`, [sender], 'menu')
+      // Emitir internamente como un nuevo mensaje de comando
+      sock.ev.emit('messages.upsert', {
+        messages: [{ ...msg, key: { ...msg.key, id: `synth_${Date.now()}_${Math.random().toString(36).slice(2,8)}` }, message: { conversation: synthText }, messageTimestamp: Math.floor(Date.now()/1000) }],
+        type: 'notify'
+      })
+      return
+    } else if (/^(no|cancela|olvida|nada|nel|nop|dejalo)\b/.test(respCheck)) {
+      pendingIntents.delete(senderKey)
+      await sendText(sock, from, '👌 Cancelado.', [sender], 'menu')
+      return
+    }
   }
 }
 
-// Si hay una intención pendiente y el usuario dice sí/no
-if (!ownMessage && !chatMsg && !parsedEarly && text) {
-  const senderKey = safeNormalizeJid(sender)
-  const pending = pendingIntents.get(senderKey)
-  if (pending && (Date.now() - pending.ts) < 30_000) {
-    const respuesta = text.trim().toLowerCase()
-    if (/^(s[ií]|dale|hag[aá]le|ok|claro|obvio|listo|porfavor|porfa|confirmar)\b/.test(respuesta)) {
-      pendingIntents.delete(senderKey)
-      // Placeholder limpio según el comando — no usamos los args detectados (suelen ser basura)
-      const placeholders = {
-        play: '[nombre de la canción]',
-        imagen: '[descripción de la imagen]',
-        roast: '@usuario',
-        deeproast: '@usuario suave|normal|nuclear',
-        roastbattle: '@usuario',
-        ship: '@user1 @user2',
-        sticker: '@usuario',
-        simular: '@usuario',
-        analizar: '@usuario',
-        resumen: '[6h|12h|24h]',
-        horoscopo: '[signo]',
-        categoria: '[tema]',
-        elegir: '[op1 | op2 | op3]',
-        '8ball': '[pregunta]',
-      }
-      const ph = placeholders[pending.command]
-      const synthText = ph ? `/${pending.command} ${ph}` : `/${pending.command}`
-      await sendText(sock, from, `✅ Listo, escribe esto:\n*${synthText}*\n_(reemplaza lo que está entre corchetes y mándalo)_`, [sender], 'menu')
+ // ── DETECCIÓN DE INTENCIÓN EN ! ─────────────────
+// Si el mensaje con ! suena como un pedido de comando, se ejecuta directamente
+// si no es peligroso y tiene args claros. Si es peligroso o sin args, pide confirmación.
+if (chatMsg && !ownMessage && chatMsg.length >= 8) {
+  const rawIntent = detectCommandIntent(chatMsg)
+  const intent = validateIntent(rawIntent, KNOWN_COMMANDS)
+  if (intent) {
+    const dangerCommands = new Set(['kick','banear','tempban','cerrargrupo','promote','demote','eliminargrupo'])
+    if (!dangerCommands.has(intent.command) && intent.args && intent.args.length > 0 && !intent.args.startsWith('[')) {
+      // Comando seguro con args claros — ejecutar directamente sin pedir confirmación
+      const synthText = `/${intent.command} ${intent.args}`
+      await sendText(sock, from, `🎯 Entendido, ejecutando *${synthText}*...`, [sender], 'menu')
+      sock.ev.emit('messages.upsert', {
+        messages: [{ ...msg, key: { ...msg.key, id: `synth_${Date.now()}_${Math.random().toString(36).slice(2,8)}` }, message: { conversation: synthText }, messageTimestamp: Math.floor(Date.now()/1000) }],
+        type: 'notify'
+      })
       return
-    }
-    if (/^(no|cancela|olvida|nada)\b/.test(respuesta)) {
-      pendingIntents.delete(senderKey)
-      await sendText(sock, from, '👌 Cancelado.', [sender], 'menu')
+    } else if (dangerCommands.has(intent.command)) {
+      await sock.sendMessage(from, {
+        text: `⚠️ Eso suena a */${intent.command}* que es un comando peligroso. Escríbelo tú directamente si estás seguro.`,
+        mentions: [sender]
+      }, sendOptions())
+      return
+    } else {
+      pendingIntents.set(safeNormalizeJid(sender), { ...intent, ts: Date.now() })
+      await sock.sendMessage(from, {
+        text: `🤔 Suena a que quieres */${intent.command}*\nResponde *sí* para ejecutarlo o *no* para ignorar.`,
+        mentions: [sender]
+      }, sendOptions())
       return
     }
   }
@@ -4028,13 +4069,12 @@ if (comando === 'imagen') {
     ultimaImagen = Date.now()
     await sock.sendMessage(from, { text: `🎨 Generando imagen de: *${argText}*... espera 😌` }, sendOptions())
 
-    const prompt = encodeURIComponent(argText)
+    const prompt = encodeURIComponent(argText.slice(0, 500))
     const seed = Math.floor(Math.random() * 99999)
-    // Pollinations a veces tarda 30-50s en generar; le damos 90s.
-    // Reintenta con modelo flux si el default falla.
     const urls = [
       `https://image.pollinations.ai/prompt/${prompt}?width=768&height=768&nologo=true&seed=${seed}`,
       `https://image.pollinations.ai/prompt/${prompt}?width=512&height=512&nologo=true&seed=${seed}&model=flux`,
+      `https://image.pollinations.ai/prompt/${prompt}?width=512&height=512&nologo=true&seed=${seed + 1}&model=turbo`,
     ]
 
     let buffer = null
@@ -4042,22 +4082,28 @@ if (comando === 'imagen') {
     for (const url of urls) {
       try {
         const controller = new AbortController()
-        const timer = setTimeout(() => controller.abort(), 90000)
+        const timer = setTimeout(() => controller.abort(), 120000)
+        console.log(`[imagen] Intentando: ${url.slice(0, 80)}...`)
         const res = await fetch(url, {
           signal: controller.signal,
-          headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' }
+          redirect: 'follow',
+          headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36' }
         }).catch(err => { throw err })
         clearTimeout(timer)
-        if (!res.ok) { lastErr = new Error(`HTTP ${res.status}`); continue }
+        if (!res.ok) { lastErr = new Error(`HTTP ${res.status}`); console.log(`[imagen] HTTP ${res.status}`); continue }
+        const contentType = res.headers.get('content-type') || ''
+        if (!contentType.includes('image')) { lastErr = new Error(`No es imagen: ${contentType}`); continue }
         const buf = Buffer.from(await res.arrayBuffer())
         if (buf.length < 1024) { lastErr = new Error('imagen vacía'); continue }
         buffer = buf
+        console.log(`[imagen] OK: ${buf.length} bytes`)
         break
       } catch (err) {
+        console.log(`[imagen] Error: ${err.message}`)
         lastErr = err
       }
     }
-    if (!buffer) throw lastErr || new Error('sin respuesta')
+    if (!buffer) throw lastErr || new Error('sin respuesta de ningún proveedor')
 
     await sock.sendMessage(from, {
       image: buffer,
@@ -4066,7 +4112,7 @@ if (comando === 'imagen') {
     }, sendOptions())
   } catch (e) {
     console.log('Error generando imagen:', e.message)
-    ultimaImagen = 0 // permitir reintento inmediato si falló
+    ultimaImagen = 0
     await sendText(sock, from, `No pude generar la imagen 😭 (${e.message || 'error'}). Intenta con otro prompt o más simple.`, [], 'imagen')
   }
   return
@@ -4128,6 +4174,14 @@ if (comando && comando !== 'menu' && isGroup) {
     const esAdmin = isAdmin || isOwner
     if (!esAdmin) {
       await sendText(sock, from, '🔒 Los comandos están bloqueados. Solo los admins pueden usarlos.', [], comando)
+      return
+    }
+  }
+  // Verificar si el usuario está desactivado
+  const disabledList = settings.disabledUsers || []
+  if (disabledList.some(j => safeNormalizeJid(j) === safeNormalizeJid(sender))) {
+    if (!isOwner && !isAcheSender) {
+      await sendText(sock, from, '🚫 Tus comandos están desactivados. Un admin debe reactivarte con */activar @tu*.', [sender], 'permiso')
       return
     }
   }
@@ -4445,15 +4499,17 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
     `/antiflood on/off [max] [seg] — Anti-flood\n` +
     `/antibinarios on/off — Bloquea ejecutables/.apk\n` +
     `/modolento [10s/off] — Slow mode\n` +
+    `/desactivar @user — Quitar comandos a un usuario\n` +
+    `/activar @user — Reactivar comandos a un usuario\n` +
     `/backupgrupo crear/listar/restaurar — Backup\n` +
     `/recordar @user [nota] — Guardar nota sobre alguien\n` +
     `/apuesta crear preg | op1 | op2 — Crear apuesta\n` +
     `/cerrarapuesta [opción] — Cerrar y pagar\n\n` +
 
+    ((isOwner || isAcheSender) ? (
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `👑 *SOLO ACHE *\n` +
+    `👑 *SOLO ACHE*\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `_Solo el creaador del bot puede usar esto. Nadie más._\n\n` +
     `📌 *Autorización de grupos:*\n` +
     `/autorizargrupo — Activa el bot en este grupo\n` +
     `/desautorizargrupo — Quita la autorización\n` +
@@ -4470,7 +4526,8 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
     `🔧 *Debug:*\n` +
     `/debugadmin — Debug y remove de admins del grupo\n` +
     `/diaggrupo — Diagnóstico del grupo\n` +
-    `/chatid — ID del chat actual\n\n` +
+    `/chatid — ID del chat actual\n\n`
+    ) : '') +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `💻 *Creado por:* @573106013616 \n` +
@@ -4595,6 +4652,32 @@ if (comando === 'bloquear' || comando === 'desbloquear') {
       : '🔓 Comandos desbloqueados. Todos pueden usarlos.',
     [], comando
   )
+  return
+}
+
+// ── DESACTIVAR/ACTIVAR USUARIO (admin) ─────────────────────
+if (comando === 'desactivar' || comando === 'activar') {
+  if (!isGroup) return
+  if (!(await ensureGroupMeta())) return
+  if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
+  if (!target) {
+    await sendText(sock, from, `Uso: */${comando} @usuario*`, [sender], comando)
+    return
+  }
+  const settings = getGroupSettings(from)
+  if (!Array.isArray(settings.disabledUsers)) settings.disabledUsers = []
+  const normalized = safeNormalizeJid(target)
+  if (comando === 'desactivar') {
+    if (!settings.disabledUsers.some(j => safeNormalizeJid(j) === normalized)) {
+      settings.disabledUsers.push(target)
+    }
+    saveGroupState()
+    await sendText(sock, from, `🚫 *@${displayNumber(target)}* ya no puede usar comandos del bot.\nUsa */activar @user* para reactivarlo.`, [target], comando)
+  } else {
+    settings.disabledUsers = settings.disabledUsers.filter(j => safeNormalizeJid(j) !== normalized)
+    saveGroupState()
+    await sendText(sock, from, `✅ *@${displayNumber(target)}* puede usar comandos de nuevo.`, [target], comando)
+  }
   return
 }
 
@@ -5470,41 +5553,99 @@ if (comando === 'alianza' || comando === 'alianzas') {
 // y el bot la re-envía como normal.
 if (comando === 'vo' || comando === 'viewonce' || comando === 'revelar') {
   const quoted = content.extendedTextMessage?.contextInfo?.quotedMessage
-  if (!quoted) {
+  const quotedStanzaId = content.extendedTextMessage?.contextInfo?.stanzaId
+
+  // También buscar en el buffer de mensajes recientes (por si el quoted no trae media)
+  let bufferedMsg = null
+  if (quotedStanzaId) {
+    const recalled = recallMessage(quotedStanzaId)
+    if (recalled) bufferedMsg = recalled.msg
+  }
+
+  if (!quoted && !bufferedMsg) {
     await sendText(sock, from, 'Responde a una foto o video de *"una sola vez"* con */vo* para revelarla.', [], 'vo')
     return
   }
 
   // Buscar contenido dentro del wrapper viewOnce (o directo si ya viene)
-  const inner = quoted.viewOnceMessage?.message ||
-                quoted.viewOnceMessageV2?.message ||
-                quoted.viewOnceMessageV2Extension?.message ||
-                quoted
+  // Intentar múltiples fuentes: quoted directo, buffered message
+  function extractViewOnceMedia(msgContent) {
+    if (!msgContent) return null
+    const inner = msgContent.viewOnceMessage?.message ||
+                  msgContent.viewOnceMessageV2?.message ||
+                  msgContent.viewOnceMessageV2Extension?.message ||
+                  msgContent
+    const imgMsg = inner.imageMessage
+    const vidMsg = inner.videoMessage
+    if (imgMsg || vidMsg) return { imgMsg, vidMsg, inner }
+    return null
+  }
 
-  const imgMsg = inner.imageMessage
-  const vidMsg = inner.videoMessage
-  if (!imgMsg && !vidMsg) {
+  let media = extractViewOnceMedia(quoted)
+  if (!media && bufferedMsg?.message) {
+    media = extractViewOnceMedia(bufferedMsg.message)
+  }
+  // Intentar unwrap del buffered message también
+  if (!media && bufferedMsg?.message) {
+    const unwrapped = unwrapMessage(bufferedMsg.message)
+    media = extractViewOnceMedia(unwrapped)
+  }
+
+  if (!media) {
     await sendText(sock, from, 'Eso no parece una foto/video de una sola vez 🤔', [], 'vo')
     return
   }
 
+  const { imgMsg, vidMsg } = media
+
+  // Verificar que el mediaKey no esté vacío antes de intentar descargar
+  const mediaObj = imgMsg || vidMsg
+  if (!mediaObj.mediaKey || mediaObj.mediaKey.length === 0) {
+    // Intentar obtener del buffer si la key está vacía en el quoted
+    let fallbackMedia = null
+    if (bufferedMsg?.message) {
+      const fb = extractViewOnceMedia(bufferedMsg.message) || extractViewOnceMedia(unwrapMessage(bufferedMsg.message))
+      if (fb) {
+        const fbObj = fb.imgMsg || fb.vidMsg
+        if (fbObj?.mediaKey && fbObj.mediaKey.length > 0) fallbackMedia = fb
+      }
+    }
+    if (!fallbackMedia) {
+      await sendText(sock, from, '😭 No pude revelar eso — la media ya expiró o fue vista. El viewOnce debe revelarse *antes* de que se abra o expire.', [], 'vo')
+      return
+    }
+    // Usar el fallback con media key válida
+    media = fallbackMedia
+  }
+
+  const finalImg = media.imgMsg
+  const finalVid = media.vidMsg
+
   try {
-    if (imgMsg) {
-      const stream = await downloadContentFromMessage(imgMsg, 'image')
+    if (finalImg) {
+      const stream = await downloadContentFromMessage(finalImg, 'image')
       const chunks = []; for await (const c of stream) chunks.push(c)
       const buf = Buffer.concat(chunks)
-      const caption = imgMsg.caption ? `🔓 *REVELADA*\n_"${imgMsg.caption}"_` : '🔓 *FOTO REVELADA*'
+      if (buf.length < 100) throw new Error('archivo vacío')
+      const caption = finalImg.caption ? `🔓 *REVELADA*\n_"${finalImg.caption}"_` : '🔓 *FOTO REVELADA*'
       await sock.sendMessage(from, { image: buf, caption }, sendOptions())
-    } else if (vidMsg) {
-      const stream = await downloadContentFromMessage(vidMsg, 'video')
+    } else if (finalVid) {
+      const stream = await downloadContentFromMessage(finalVid, 'video')
       const chunks = []; for await (const c of stream) chunks.push(c)
       const buf = Buffer.concat(chunks)
-      const caption = vidMsg.caption ? `🔓 *REVELADO*\n_"${vidMsg.caption}"_` : '🔓 *VIDEO REVELADO*'
+      if (buf.length < 100) throw new Error('archivo vacío')
+      const caption = finalVid.caption ? `🔓 *REVELADO*\n_"${finalVid.caption}"_` : '🔓 *VIDEO REVELADO*'
       await sock.sendMessage(from, { video: buf, caption }, sendOptions())
     }
   } catch (e) {
     console.log('Error revelando viewOnce:', e.message)
-    await sendText(sock, from, `No pude revelar eso 😭 (${e.message})`, [], 'vo')
+    if (e.message?.includes('empty media key') || e.message?.includes('derive')) {
+      await sendText(sock, from, '😭 No pude revelar — la media ya expiró o fue abierta. Debes usar */vo* *antes* de abrir el viewOnce.', [], 'vo')
+    } else if (e.message?.includes('404') || e.message?.includes('Gone')) {
+      await sendText(sock, from, '😭 La media ya no existe en los servidores de WhatsApp. Se borró o expiró.', [], 'vo')
+    } else {
+      await sendText(sock, from, `😭 No pude revelar eso (${e.message}). Intenta más rápido la próxima vez — los viewOnce expiran.`, [], 'vo')
+    }
   }
   return
 }
@@ -9364,3 +9505,28 @@ process.on('unhandledRejection', err => { console.log('PROMESA rechazada:', err?
 
 acquireInstanceLock()
 startBot().catch(err => console.log('ERROR:', err))
+
+// ── SERVIDOR HTTP para página estática y health check ──
+const http = require('http')
+const HTTP_PORT = process.env.PORT || 3000
+const httpServer = http.createServer(async (req, res) => {
+  if (req.url === '/' || req.url === '/index.html') {
+    try {
+      const html = await fs.readFile(path.join(__dirname, 'public', 'index.html'), 'utf-8')
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+      res.end(html)
+    } catch {
+      res.writeHead(404)
+      res.end('Not found')
+    }
+  } else if (req.url === '/health') {
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({ status: 'ok', uptime: process.uptime() }))
+  } else {
+    res.writeHead(404)
+    res.end('Not found')
+  }
+})
+httpServer.listen(HTTP_PORT, () => {
+  console.log(`HTTP server en puerto ${HTTP_PORT} — página: http://localhost:${HTTP_PORT}`)
+})
