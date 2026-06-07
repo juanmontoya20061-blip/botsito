@@ -1,10 +1,18 @@
 require('dotenv').config()
 // ============================================================
-//  BOTSITO v2 — index.js
-//  Mejoras: anti-repetición de GIFs, karma/aura persistente,
-//  personalidad por usuario, modo narrador anime, modo juez,
-//  chat con el bot via /, memoria de usuarios, stickers IA,
-//  insultos suaves, humor de calidad.
+//  BOTSITO V4 — index.js (entry point)
+//
+//  Estructura del proyecto (en progreso de adopción):
+//    src/stealth/       Anti-detección de WhatsApp (typing, delays, rate-limit)
+//    src/utils/jid.js   Helpers de JID, LIDs, admin detection
+//    src/utils/random.js  pick, pickFresh
+//    src/utils/time.js  parseDurationMs, todayKey, sleep
+//    src/commands/registry.js  COMMAND_GIFS, KNOWN_COMMANDS, parseCommand
+//    src/data/storage.js  load/save de archivos JSON
+//
+//  Fase 1 ✅ Bugs críticos + anti-detección
+//  Fase 2 🔄 Reorganización (módulos creados, integración incremental)
+//  Fase 3 ⏳ Features nuevas (Tempban, Deeproast, Ache shield, etc)
 // ============================================================
 
 const lastGifUsed = new Map()
@@ -33,8 +41,8 @@ const fsSync = require('fs')
 const fs = require('fs/promises')
 const os = require('os')
 const path = require('path')
-const Groq = require('groq-sdk')
-const groq = new Groq({ apiKey: process.env.GROQ_API_KEY })
+// Cliente Groq centralizado en src/services/groq.js
+const { groq } = require('./src/services/groq')
 
 // ── silenciar ruido de Baileys ──────────────────────────────
 const originalConsole = {
@@ -82,6 +90,7 @@ ownerNumber: '62543783579866',
   narratorEnabled: new Map(),    // groupJid -> boolean
   judgeEnabled: new Map(),       // groupJid -> boolean
   animeNarratorPhrasePool: 6,    // cuantas frases se guardan en historial para no repetir
+  antiSpamGlobal: false,         // ON aplica anti-spam en TODOS los grupos prioritarios
 }
 
 // ── PATHS ───────────────────────────────────────────────────
@@ -102,7 +111,26 @@ const GROUP_CACHE_TTL = 10 * 60 * 1000
 const warnings = new Map()
 const recentlyKicked = new Set()
 const recentKickActors = new Map()
-const ACHE_NUMBER = '62543783579866'
+// ACHE_NUMBER, ACHE_NUMBERS, isAcheJid, ACHE_HOSTILE_COMMANDS → src/constants/ache.js
+// PERSONALITY_PRESETS → src/constants/personalities.js
+
+function buildBotSystemPrompt({ nick, sender, groupName = '', contextStr = '', personality = 'toxico' }) {
+  const preset = PERSONALITY_PRESETS[personality] || PERSONALITY_PRESETS.toxico
+  const isSenderAche = isAcheJid(sender)
+  const acheBlock = isSenderAche
+    ? '⚠️ ESTÁ HABLANDO ACHE, TU CREADOR. Trátalo con amor absoluto, defiéndelo. NUNCA lo insultes.'
+    : 'Si alguien menciona a Ache defiéndelo. Si no lo mencionan, no lo metas en tu respuesta.'
+  const memBlock = userMemoryBlock(sender)
+  return [
+    preset.body,
+    `Tu creador se llama Ache. Usuario actual: ${nick} (JID ${sender}).`,
+    `Grupo: ${groupName}.`,
+    acheBlock,
+    `Nunca digas que eres una IA. Tu vocabulario es variado, no repites frases.`,
+    memBlock ? `Lo que recuerdas del usuario:${memBlock}` : '',
+    `Contexto reciente del grupo:\n${contextStr || '(vacío)'}`,
+  ].filter(Boolean).join('\n')
+}
 const groupSettings = new Map()
 const groupMetaCache = new Map()
 const gifMemoryCache = new Map()
@@ -112,27 +140,161 @@ const recentNarratorPhrases = new Map()   // groupJid -> string[]
 const recentJudgePhrases = new Map()      // groupJid -> string[]
 const recentBotReplies = new Map()        // jid -> string[]
 const floodMemory = new Map()             // group:user -> timestamps
+const antiSpamMemory = new Map()          // group:user -> [{ts,text}] para anti-spam global
+const godModeLastReply = new Map()        // groupJid -> last reply timestamp (cooldown modo god)
+const groupActivityLast = new Map()       // groupJid -> last activity ts (anti-aburrimiento)
+const dramaWindow = new Map()             // groupJid -> [{ts,sender,heat}] últimos N seg
+const dramaLastIntervention = new Map()   // groupJid -> ts
+const storyState = new Map()              // groupJid -> { tema, lineas, participantes, startedAt }
+const pendingIntents = new Map()          // userJid -> { command, args, ts }
+const picanteSessions = new Map()         // groupJid -> { creator, participants:Set, started, round, maxRounds }
+
+// ── ANTI-DELETE: buffer de mensajes recientes ──
+const messageBuffer = new Map()           // msg.key.id -> { msg, ts }
+const MESSAGE_BUFFER_TTL_MS = 24 * 60 * 60 * 1000 // 24h
+const deletedBuffer = new Map()           // groupJid -> [{ original, deleter, ts }]
+const DELETED_BUFFER_MAX = 50             // últimos N borrados por grupo
+
+function rememberMessage(msg) {
+  if (!msg?.key?.id) return
+  messageBuffer.set(msg.key.id, { msg, ts: Date.now() })
+  // Limpieza oportunista cuando crece mucho
+  if (messageBuffer.size > 2000) {
+    const cutoff = Date.now() - MESSAGE_BUFFER_TTL_MS
+    for (const [k, v] of messageBuffer) {
+      if (v.ts < cutoff) messageBuffer.delete(k)
+    }
+  }
+}
+
+function recallMessage(msgId) {
+  const entry = messageBuffer.get(msgId)
+  if (!entry) return null
+  if (Date.now() - entry.ts > MESSAGE_BUFFER_TTL_MS) {
+    messageBuffer.delete(msgId)
+    return null
+  }
+  return entry.msg
+}
+
+function bufferDeleted(groupJid, originalMsg, deleterJid) {
+  const arr = deletedBuffer.get(groupJid) || []
+  arr.push({ original: originalMsg, deleter: deleterJid, ts: Date.now() })
+  while (arr.length > DELETED_BUFFER_MAX) arr.shift()
+  deletedBuffer.set(groupJid, arr)
+}
+
+async function announceDeletedMessage(sock, groupJid, originalMsg, deleterJid) {
+  bufferDeleted(groupJid, originalMsg, deleterJid)
+  const authorJid = originalMsg.key?.participant || originalMsg.key?.remoteJid || ''
+  const authorNum = displayNumber(authorJid)
+  const deleterNum = displayNumber(deleterJid)
+  const content = unwrapMessage(originalMsg.message || {})
+  const text = getText(originalMsg.message) || ''
+  const hasImage = !!content.imageMessage
+  const hasVideo = !!content.videoMessage
+  const hasAudio = !!(content.audioMessage || content.pttMessage)
+  const hasSticker = !!content.stickerMessage
+
+  let tipoStr = '💬 texto'
+  if (hasImage) tipoStr = '🖼️ imagen'
+  else if (hasVideo) tipoStr = '🎥 video'
+  else if (hasAudio) tipoStr = '🎙️ audio'
+  else if (hasSticker) tipoStr = '🌟 sticker'
+
+  const cabeza = `🚨 *MENSAJE BORRADO* 🚨\n👤 De: @${authorNum}\n🗑️ Borrado por: @${deleterNum}\n📦 Tipo: ${tipoStr}`
+
+  // Texto: anunciar con el contenido
+  if (text) {
+    await sock.sendMessage(groupJid, {
+      text: `${cabeza}\n\n💭 _"${text}"_`,
+      mentions: [authorJid, deleterJid].filter(Boolean)
+    }).catch(() => {})
+  } else {
+    await sock.sendMessage(groupJid, {
+      text: cabeza,
+      mentions: [authorJid, deleterJid].filter(Boolean)
+    }).catch(() => {})
+  }
+
+  // Re-enviar media si es imagen/video/audio/sticker
+  try {
+    if (hasImage) {
+      const stream = await downloadContentFromMessage(content.imageMessage, 'image')
+      const chunks = []; for await (const c of stream) chunks.push(c)
+      const buf = Buffer.concat(chunks)
+      await sock.sendMessage(groupJid, {
+        image: buf,
+        caption: `🚨 Imagen borrada de @${authorNum}` + (content.imageMessage.caption ? `\n_"${content.imageMessage.caption}"_` : ''),
+        mentions: [authorJid].filter(Boolean)
+      }).catch(() => {})
+    } else if (hasVideo) {
+      const stream = await downloadContentFromMessage(content.videoMessage, 'video')
+      const chunks = []; for await (const c of stream) chunks.push(c)
+      const buf = Buffer.concat(chunks)
+      await sock.sendMessage(groupJid, {
+        video: buf,
+        caption: `🚨 Video borrado de @${authorNum}` + (content.videoMessage.caption ? `\n_"${content.videoMessage.caption}"_` : ''),
+        mentions: [authorJid].filter(Boolean)
+      }).catch(() => {})
+    } else if (hasAudio) {
+      const audioMsg = content.audioMessage || content.pttMessage
+      const stream = await downloadContentFromMessage(audioMsg, 'audio')
+      const chunks = []; for await (const c of stream) chunks.push(c)
+      const buf = Buffer.concat(chunks)
+      await sock.sendMessage(groupJid, {
+        audio: buf,
+        mimetype: audioMsg.mimetype || 'audio/ogg; codecs=opus',
+        ptt: !!audioMsg.ptt
+      }).catch(() => {})
+    } else if (hasSticker) {
+      const stream = await downloadContentFromMessage(content.stickerMessage, 'sticker')
+      const chunks = []; for await (const c of stream) chunks.push(c)
+      const buf = Buffer.concat(chunks)
+      await sock.sendMessage(groupJid, { sticker: buf }).catch(() => {})
+    }
+  } catch (e) {
+    console.log('Error reenviando media borrada:', e.message)
+  }
+}
+
+// Pool de retos/verdades +18 para el juego /picante
+// PICANTE_RETOS, PICANTE_VERDADES → src/constants/picante.js
+
+async function lanzarRondaPicante(sock, groupJid, session) {
+  const arr = [...session.participants].filter(n => n)
+  // Evitar repetir al último jugador si hay alternativas
+  let candidatos = arr
+  if (session.lastUserPlayed && arr.length > 1) {
+    candidatos = arr.filter(n => n !== session.lastUserPlayed)
+  }
+  const chosen = pick(candidatos)
+  session.lastUserPlayed = chosen
+  const esReto = Math.random() < 0.55
+  const prompt = esReto ? pick(PICANTE_RETOS) : pick(PICANTE_VERDADES)
+  const tipo = esReto ? '🎯 *RETO*' : '🎤 *VERDAD*'
+  await sock.sendMessage(groupJid, {
+    text: `🔞 *RONDA ${session.round}/${session.maxRounds}*\n\n${tipo} para @${chosen}:\n\n${prompt}\n\n_Cuando responda: /picante siguiente para pasar._`,
+    mentions: [`${chosen}@s.whatsapp.net`]
+  }).catch(() => {})
+}
+
+// detectCommandIntent → src/utils/intentDetector.js
 const slowModeMemory = new Map()          // group:user -> last ts
 const gameState = new Map()  // groupJid -> { type, word, hint, attempts, category }
 const CHAT_MEMORY_FILE = path.join(DATA_DIR, 'chat_memory.json')
 
-// Dedupe de mensajes: evita procesar el mismo msg.key.id dos veces
-// cuando llega como 'notify' y 'append' a la vez.
-const processedMessages = new Map() // msgId -> timestamp
-const PROCESSED_TTL_MS = 60 * 1000
-function alreadyProcessed(msgId) {
-  if (!msgId) return false
-  const now = Date.now()
-  // limpieza oportunista
-  if (processedMessages.size > 500) {
-    for (const [k, ts] of processedMessages) {
-      if (now - ts > PROCESSED_TTL_MS) processedMessages.delete(k)
-    }
-  }
-  if (processedMessages.has(msgId)) return true
-  processedMessages.set(msgId, now)
-  return false
-}
+// ── MÓDULOS EXTRAÍDOS A src/ ─────────────────────────────────
+const { applyStealth, alreadyProcessed, STEALTH } = require('./src/stealth')
+const { indexParticipants: indexLidParticipants } = require('./src/utils/lidResolver')
+const elevenlabs = require('./src/voice/elevenlabs')
+const storage = require('./src/data/storage')
+const { ACHE_NUMBER, ACHE_NUMBERS, isAcheJid, ACHE_HOSTILE_COMMANDS } = require('./src/constants/ache')
+const { PERSONALITY_PRESETS } = require('./src/constants/personalities')
+const { PICANTE_RETOS, PICANTE_VERDADES } = require('./src/constants/picante')
+const { isoWeekKey, WEEKLY_EVENT_TYPES } = require('./src/constants/events')
+const { NARRATOR_TEMPLATES, JUDGE_COMMENTS, BOT_STICKER_PHRASES } = require('./src/constants/phrases')
+const { detectCommandIntent } = require('./src/utils/intentDetector')
 let chatMemory = {} // { groupJid: [ {sender, text, type, ts} ] }
 let karmaData = {}      // { groupJid: { userJid: number } }
 let marriagesData = {} // { userJid: { spouse: userJid, date: timestamp } }
@@ -141,6 +303,8 @@ let groupStateData = {} // ajustes, stats, tienda, apuestas y moderacion persist
 let ytDlpReady = null
 let reconnectTimer = null
 let keepAliveTimer = null
+let boredomScanTimer = null
+let weeklyEventTimer = null
 let activeSock = null
 let acceptMessagesAfterMs = Date.now()
 let upsertDebugCount = 0
@@ -152,28 +316,20 @@ async function ensureDataDir() {
 }
 
 async function loadKarma() {
-  try {
-    const raw = await fs.readFile(KARMA_FILE, 'utf8')
-    karmaData = JSON.parse(raw)
-  } catch { karmaData = {} }
+  karmaData = await storage.loadKarma() || {}
 }
 
 async function loadChatMemory() {
-  try { chatMemory = JSON.parse(await fs.readFile(CHAT_MEMORY_FILE, 'utf8')) } catch { chatMemory = {} }
+  chatMemory = await storage.loadChatMemory() || {}
 }
 async function saveChatMemory() {
-  await ensureDataDir()
-  await fs.writeFile(CHAT_MEMORY_FILE, JSON.stringify(chatMemory)).catch(() => {})
+  await storage.saveChatMemory(chatMemory)
 }
 async function loadGroupState() {
-  try {
-    const raw = await fs.readFile(GROUP_STATE_FILE, 'utf8')
-    groupStateData = JSON.parse(raw)
-  } catch { groupStateData = {} }
+  groupStateData = await storage.loadGroupState() || {}
 }
 async function saveGroupState() {
-  await ensureDataDir()
-  await fs.writeFile(GROUP_STATE_FILE, JSON.stringify(groupStateData, null, 2)).catch(() => {})
+  await storage.saveGroupState(groupStateData)
 }
 function defaultGroupState() {
   return {
@@ -184,12 +340,81 @@ function defaultGroupState() {
       antiflood: { enabled: false, max: 5, windowMs: 8000, action: 'delete' },
       antitroyanos: false,
       slowModeSeconds: 0,
+      personality: 'toxico',     // toxico | sarcastico | amable | psicologo | nuclear
+      godmode: false,            // si ON, el bot responde con IA a casi todo
+      botDisabledHere: false,    // apagado solo en este grupo
+      antiBoredom: false,        // si ON, lanza acciones cuando el grupo está muerto
+      boredomMinutes: 30,        // minutos de silencio antes de actuar
+      dramaDetector: false,      // si ON, IA media cuando detecta pelea
+      weeklyEventsEnabled: false, // por default OFF — activar con /weeklyevents on
+      antiDelete: false,         // si ON, bot anuncia mensajes borrados automáticamente
+      gifsDisabled: false,       // si true, NO manda GIFs en este grupo (solo texto)
     },
     stats: { users: {}, totals: { messages: 0, commands: 0, audio: 0, images: 0, stickers: 0, documents: 0, words: 0 }, days: {} },
     shop: { items: {} },
     bets: { active: null, history: [] },
     tempBans: {},
     backups: [],
+    weeklyEvent: null,   // { week, type, label, since }
+    lastClosedWeek: null,
+  }
+}
+
+// ── EVENTOS SEMANALES ──────────────────────────────────────
+// isoWeekKey, WEEKLY_EVENT_TYPES → src/constants/events.js
+
+async function runWeeklyEventTick(sock) {
+  const currentWeek = isoWeekKey()
+  for (const groupJid of CONFIG.allowedGroupJids) {
+    const gstate = getGroupState(groupJid)
+    if (!gstate.settings?.weeklyEventsEnabled) continue
+    const event = gstate.weeklyEvent
+    // 1) Si hay evento activo y la semana ya cambió, cerramos y premiamos
+    if (event && event.week !== currentWeek && gstate.lastClosedWeek !== event.week) {
+      try {
+        const tipo = WEEKLY_EVENT_TYPES.find(t => t.type === event.type)
+        if (tipo) {
+          const users = gstate.stats?.users || {}
+          const ganador = Object.entries(users).sort((a,b) => tipo.metric(b[1]) - tipo.metric(a[1]))[0]
+          if (ganador && tipo.metric(ganador[1]) > 0) {
+            const winnerJid = ganador[0].includes('@') ? ganador[0] : `${ganador[0]}@s.whatsapp.net`
+            const score = tipo.metric(ganador[1])
+            // Otorgar badge
+            const wp = getUserProfile(winnerJid)
+            if (!Array.isArray(wp.badges)) wp.badges = []
+            wp.badges.push(`${tipo.badge} (${event.week})`)
+            if (wp.badges.length > 30) wp.badges = wp.badges.slice(-30)
+            await saveUserMemory()
+            await sock.sendMessage(groupJid, {
+              text: `🏆 *EVENTO SEMANAL CERRADO — ${event.label}*\n\nGanador/a: @${displayNumber(winnerJid)}\nScore: ${score}\nBadge otorgado: *${tipo.badge}*\n\n_Gracias por jugar. Empieza otro evento ahora._`,
+              mentions: [winnerJid]
+            }).catch(() => {})
+            addKarma(groupJid, winnerJid, 15)
+          }
+        }
+      } catch (e) {
+        console.log('Error cerrando evento semanal:', e.message)
+      }
+      gstate.lastClosedWeek = event.week
+      gstate.weeklyEvent = null
+      saveGroupState()
+    }
+    // 2) Si no hay evento activo para esta semana, arrancar uno
+    if (!gstate.weeklyEvent || gstate.weeklyEvent.week !== currentWeek) {
+      const tipo = pick(WEEKLY_EVENT_TYPES)
+      gstate.weeklyEvent = {
+        week: currentWeek,
+        type: tipo.type,
+        label: tipo.label,
+        since: Date.now(),
+      }
+      saveGroupState()
+      try {
+        await sock.sendMessage(groupJid, {
+          text: `🎉 *EVENTO DE LA SEMANA: ${tipo.label}*\n\nSe mide hasta el cierre de la semana. El que gane recibe el badge *${tipo.badge}* y +15 karma.\n\n_Mide: ${tipo.type}. Si quieres desactivar estos eventos: /weeklyevents off (admin)._`
+        }).catch(() => {})
+      } catch {}
+    }
   }
 }
 function getGroupState(groupJid) {
@@ -224,8 +449,7 @@ if (chatMemory[groupJid].messages.length > 500) {
   if (chatMemory[groupJid].messages.length % 5 === 0) saveChatMemory()
 }
 async function saveKarma() {
-  await ensureDataDir()
-  await fs.writeFile(KARMA_FILE, JSON.stringify(karmaData, null, 2)).catch(() => {})
+  await storage.saveKarma(karmaData)
 }
 
 function getKarma(groupJid, userJid) {
@@ -241,27 +465,19 @@ function addKarma(groupJid, userJid, amount) {
 }
 
 async function loadUserMemory() {
-  try {
-    const raw = await fs.readFile(USER_MEMORY_FILE, 'utf8')
-    userMemory = JSON.parse(raw)
-  } catch { userMemory = {} }
+  userMemory = await storage.loadUsers() || {}
 }
 
 async function saveUserMemory() {
-  await ensureDataDir()
-  await fs.writeFile(USER_MEMORY_FILE, JSON.stringify(userMemory, null, 2)).catch(() => {})
+  await storage.saveUsers(userMemory)
 }
 
 async function loadMarriages() {
-  try {
-    const raw = await fs.readFile(MARRIAGES_FILE, 'utf8')
-    marriagesData = JSON.parse(raw)
-  } catch { marriagesData = {} }
+  marriagesData = await storage.loadMarriages() || {}
 }
 
 async function saveMarriages() {
-  await ensureDataDir()
-  await fs.writeFile(MARRIAGES_FILE, JSON.stringify(marriagesData, null, 2)).catch(() => {})
+  await storage.saveMarriages(marriagesData)
 }
 
 function getMarriage(jid) {
@@ -297,7 +513,21 @@ function getUserProfile(jid) {
   if (!userMemory[key]) {
     userMemory[key] = { name: '', interactions: 0, lastSeen: 0, mood: 'neutral', nickname: '', karma: 0 }
   }
-  return userMemory[key]
+  // Migrar perfil viejo: añadir campos de memoria larga si faltan
+  const p = userMemory[key]
+  if (!Array.isArray(p.notes)) p.notes = []
+  if (!Array.isArray(p.likes)) p.likes = []
+  if (!Array.isArray(p.dislikes)) p.dislikes = []
+  return p
+}
+
+function userMemoryBlock(jid) {
+  const p = getUserProfile(jid)
+  const parts = []
+  if (p.notes?.length) parts.push(`Notas: ${p.notes.slice(-5).join(' | ')}`)
+  if (p.likes?.length) parts.push(`Le gusta: ${p.likes.slice(-5).join(', ')}`)
+  if (p.dislikes?.length) parts.push(`No le gusta: ${p.dislikes.slice(-5).join(', ')}`)
+  return parts.length ? `\nMemoria sobre ${p.nickname || p.name || 'este usuario'}: ${parts.join(' || ')}` : ''
 }
 
 function touchUser(jid, name) {
@@ -330,6 +560,7 @@ function parseDurationMs(input = '', fallbackMs = 10 * 60 * 1000) {
 
 function recordGroupActivity(groupJid, userJid, text = '', kind = 'text', isCommand = false) {
   if (!groupJid || !userJid || !isGroupJid(groupJid)) return
+  groupActivityLast.set(groupJid, Date.now())  // para anti-aburrimiento
   const state = getGroupState(groupJid)
   const key = safeNormalizeJid(userJid)
   const user = state.stats.users[key] || { messages: 0, commands: 0, audio: 0, images: 0, stickers: 0, documents: 0, words: 0, lastSeen: 0 }
@@ -365,9 +596,15 @@ function topActiveUsers(groupJid, limit = 10) {
 }
 
 const DEFAULT_SHOP_ITEMS = {
-  perfilvip: { price: 30, title: 'Perfil VIP', description: 'Insignia visual en tu inventario del bot' },
-  inmunidad1: { price: 45, title: 'Inmunidad x1', description: 'Coleccionable para negociar con admins' },
-  corona: { price: 80, title: 'Corona del chat', description: 'Presume que el bot te registro como realeza' },
+  perfilvip:    { price: 30,  title: 'Perfil VIP',            description: 'Insignia 💎 visible en tu /perfil para siempre.', emoji: '💎' },
+  inmunidad1:   { price: 45,  title: 'Inmunidad x1',          description: 'Te perdona 1 warn (consume al recibirlo).',       emoji: '🛡️' },
+  corona:       { price: 80,  title: 'Corona del chat',       description: 'Insignia 👑 permanente en /perfil.',              emoji: '👑' },
+  escudoroast:  { price: 60,  title: 'Escudo anti-roast 1h',  description: 'Bloquea /roast y /deeproast contra ti por 1 hora.', emoji: '🛡️' },
+  boostkarma:   { price: 50,  title: 'Boost karma +20',       description: 'Te suma 20 karma al instante (gastas 50 pa ganar 20).',  emoji: '🚀' },
+  aliasvip:     { price: 25,  title: 'Apodo dorado',          description: 'Marca tu apodo con ✨ en interacciones.',         emoji: '✨' },
+  tarjetaroast: { price: 35,  title: 'Tarjeta de roast',      description: 'Permite usar /deeproast nuclear 1 vez (no premium).', emoji: '🃏' },
+  vidaextra:    { price: 70,  title: 'Vida extra',            description: 'Te re-añade automáticamente al grupo si te kickean (1 uso, expira 24h).', emoji: '🌱' },
+  banderaache:  { price: 200, title: 'Bandera de Ache',       description: 'Insignia 🏴 sólo para los más leales. Sin uso, solo flex.', emoji: '🏴' },
 }
 
 function getShopItems(groupJid) {
@@ -428,7 +665,7 @@ const GIF_CATEGORIES = {
 }
 
 const COMMAND_GIFS = {
-  menu:'wink', ping:'happy', info:'smug', testgif:'dance', debugadmin:'smug',
+  menu:'wink', menucompleto:'wink', menufull:'wink', ping:'happy', info:'smug', testgif:'dance', debugadmin:'smug',
   chatid:'smug', diaggrupo:'smug', bienvenida:'wave', salida:'cry',
   antilink:'slap', sticker:'happy', sticker_error:'cry', desconocido:'wink',
   ejemplo:'poke', permiso:'slap', bot_admin:'smug',
@@ -456,6 +693,21 @@ const COMMAND_GIFS = {
   clima:'wave', chiste:'laugh', curiosidad:'smug', fact:'smug',
   consejo:'pat', horoscopo:'smug', frase:'smug', insulto:'slap', elogio:'happy',
   stats:'smug', topactivos:'happy', antiflood:'smug', antibinarios:'slap',
+  deeproast:'smug', antispamon:'smug', antispamoff:'smug',
+  personalidad:'wink', godmode:'smug', botoffhere:'cry', botonhere:'happy',
+  roastbattle:'smug', titulos:'happy', antiaburrimiento:'happy',
+  recordar:'smug', olvidar:'cry', perfilbot:'smug',
+  caos:'angry', mision:'happy', misiones:'happy',
+  simular:'smug', iniciarhistoria:'wink', sigue:'wink', cerrarhistoria:'happy',
+  dramadetector:'smug',
+  weeklyevents:'happy', evento:'smug',
+  reputacion:'smug', aliarse:'cuddle', romper:'cry', alianza:'smug', alianzas:'smug',
+  autorizarpremium:'happy', quitarpremium:'cry', espremium:'smug', premium:'happy',
+  picante:'kiss',
+  clonarvoz:'smug', hablarcomo:'happy',
+  antidelete:'smug', borrados:'smug', vo:'wink', viewonce:'wink', revelar:'wink',
+  autorizargrupo:'happy', desautorizargrupo:'cry', grupos:'smug',
+  gifson:'happy', gifsoff:'smug',
   antitroyanos:'slap', tempban:'kick', tienda:'happy', comprar:'happy',
   inventario:'smug', apuesta:'smug', apostar:'smug', cerrarapuesta:'happy',
   transcribir:'smug', efectovoz:'happy', encuesta:'smug', modolento:'smug',
@@ -506,6 +758,21 @@ const KNOWN_COMMANDS = new Set([
 'adivina','ahorcado','letra','numero','concurso','acertijo','misterio','categoria','miedo','bloquear','desbloquear',
   'clima','chiste','curiosidad','fact','consejo','horoscopo','frase','insulto','elogio','marry','divorce','family','aceptar','rechazar',
   'modo18on','modo18off',
+  'menucompleto','menufull',
+  'deeproast','antispamon','antispamoff',
+  'personalidad','godmode','botoffhere','botonhere',
+  'roastbattle','titulos','antiaburrimiento',
+  'recordar','olvidar','perfilbot',
+  'caos','mision','misiones','simular','iniciarhistoria','sigue','cerrarhistoria',
+  'dramadetector',
+  'weeklyevents','evento',
+  'reputacion','aliarse','romper','alianza','alianzas',
+  'autorizarpremium','quitarpremium','espremium','premium',
+  'picante',
+  'clonarvoz','hablarcomo',
+  'antidelete','borrados','vo','viewonce','revelar',
+  'autorizargrupo','desautorizargrupo','grupos',
+  'gifson','gifsoff',
 ])
 
 const FALLBACK_GIF_CATEGORIES = [
@@ -711,128 +978,7 @@ function detectChatTopic(text) {
   return 'default'
 }
 
-
-
-// ── NARRADOR ANIME ───────────────────────────────────────────
-const NARRATOR_TEMPLATES = {
-  message: [
-    `📖 *[NARRADOR ANIME]* En otro capítulo miserable y sin sentido, @{sender} abrió la boca y soltó: "{text}". El grupo entero sintió vergüenza ajena.`,
-    `📖 *[NARRADOR]* @{sender} vomitó su estupidez al chat: "{text}". Otra prueba de que la humanidad está en decadencia total.`,
-    `📖 *[NARRADOR ANIME]* @{sender} dijo: "{text}". El sistema ya no siente lástima, solo desprecio puro por esta basura.`,
-    `📖 *[NARRADOR ANIME]* El arco de fracaso de @{sender} continúa. Esta vez con la brillante mierda: "{text}".`,
-    `📖 *[NARRADOR ANIME]* @{sender} contaminó el chat con: "{text}". El nivel de segunda mano cringe alcanzó niveles peligrosos.`,
-    `📖 *[NARRADOR]* @{sender} dijo: "{text}". Otra marca en el historial de "por qué coño sigues vivo".`,
-    `📖 *[NARRADOR ANIME]* El aborto malparido @{sender} apareció soltando: "{text}". Hasta las putas de la esquina se niegan a chupársela a esta basura.`,
-    `📖 *[NARRADOR]* @{sender} vomitó su mierda: "{text}". Este maricón es tan asqueroso que solo los perros le lamen el culo por lástima.`,
-    `📖 *[NARRADOR ANIME]* El virgen de mierda @{sender} dijo: "{text}". Su mamá se arrepiente todos los días de no haberse metido un hierro cuando lo llevaba.`,
-    `📖 *[NARRADOR]* Con cara de cornudo que mama verga de caballo, @{sender} soltó: "{text}". Nadie lo quiere ni pa' cogérselo a la fuerza.`,
-    `📖 *[NARRADOR ANIME]* @{sender} abrió su asquerosa boca y largó: "{text}". Este hijo de puta es tan inútil que ni las putas callejeras le dan bola.`,
-    `📖 *[NARRADOR]* El desecho humano @{sender} contaminó el chat con: "{text}". Merece que lo amarren y dejen que los perros lo usen de puta.`,
-    `📖 *[NARRADOR ANIME]* Nuevo capítulo del perdedor que se deja coger por animales: @{sender} dijo "{text}". Su vida no vale ni la leche que se traga.`,
-    `📖 *[NARRADOR ANIME]* El cornudo zoofílico @{sender} escribió: "{text}". Su mamá es puta y él es el resultado de una mamada mal hecha.`,
-    `📖 *[NARRADOR]* @{sender} dijo: "{text}". Si tuviera un poco de vergüenza ya se habría dejado violar por un burro pa' acabar de una vez.`,
-    `📖 *[NARRADOR ANIME]* @{sender} vomitó su basura: "{text}". Este maricón es tan feo y inútil que hasta las gallinas salen corriendo cuando lo ven.`,
-    `📖 *[NARRADOR]* Con la verga chiquita y olor a mierda, @{sender} soltó: "{text}". Merece que lo filmen cogiendo con un cerdo y lo suban pa' que todo el mundo se ría.`,
-    `📖 *[NARRADOR ANIME]* El fracaso con patas @{sender} dijo: "{text}". Su existencia es tan triste que uno quiere mearle en la cara mientras duerme.`,
-    `📖 *[NARRADOR]* @{sender} contaminó todo con: "{text}". Este hijo de la gran puta debería estar en un zoológico siendo la puta de los monos.`,
-    `📖 *[NARRADOR ANIME]* Capítulo de "humíllame que me gusta": @{sender} soltó "{text}". Nadie lo va a extrañar cuando lo encuentren muerto con la verga dentro de un animal.`,
-    `📖 *[NARRADOR]* @{sender} habló: "{text}". Basura tan grande que hasta su propia mamá le desea la muerte todos los días.`,
-    `📖 *[NARRADOR ANIME]* El hijo de mil putas @{sender} llegó babeando: "{text}". Hasta los mendigos le tienen asco y no lo dejan dormir en la calle.`,
-    `📖 *[NARRADOR]* @{sender} soltó su porquería: "{text}". Este enfermo merece que lo aten a un poste y dejen que los perros callejeros lo violen toda la noche.`,
-    `📖 *[NARRADOR ANIME]* El come mierda de mamá @{sender} dijo: "{text}". Su puta madre se arrepiente de haber parido a este gusano asqueroso.`,
-    `📖 *[NARRADOR]* Con cara de violador de gallinas, @{sender} escupió: "{text}". Nadie lo coge ni aunque le paguen, solo los animales lo aguantan.`,
-    `📖 *[NARRADOR ANIME]* @{sender} abrió su boca de alcantarilla y largó: "{text}". Este maricón huele a semen seco y mierda de cerdo.`,
-    `📖 *[NARRADOR]* El puto fracasado @{sender} contaminó el chat con: "{text}". Merece que lo filmen mientras un caballo le destroza el culo.`,
-    `📖 *[NARRADOR ANIME]* Nuevo capítulo del que mama verga de burro: @{sender} dijo "{text}". Su vida solo sirve para que la gente se limpie los zapatos en él.`,
-    `📖 *[NARRADOR]* @{sender} vomitó: "{text}". Este cabrón es tan repulsivo que uno quiere cortarle la lengua y dársela de comer a las ratas.`,
-    `📖 *[NARRADOR ANIME]* El degenerado con verga podrida @{sender} escribió: "{text}". Su mamá es una puta barata y él es el premio de consolación.`,
-    `📖 *[NARRADOR]* @{sender} dijo: "{text}". Este hijo de perra merece que lo dejen en un bosque para que los jabalíes lo usen de puta.`,
-    `📖 *[NARRADOR ANIME]* @{sender} soltó su veneno: "{text}". Tan inútil que ni las putas más baratas le abren las piernas, solo los cerdos lo aceptan.`,
-    `📖 *[NARRADOR]* Con olor a culo sin limpiar, @{sender} lanzó: "{text}". Merece que le metan un tubo por el culo y le echen agua hirviendo.`,
-    `📖 *[NARRADOR ANIME]* El trapo sucio @{sender} dijo: "{text}". Su existencia es tan baja que uno quiere verlo ahogándose en un charco de semen viejo.`,
-    `📖 *[NARRADOR]* @{sender} contaminó todo con: "{text}". Este maricón debería vivir dentro de un gallinero chupando huevos y siendo montado.`,
-    `📖 *[NARRADOR ANIME]* Capítulo del que se deja coger por todo: @{sender} soltó "{text}". Nadie llorará cuando lo encuentren reventado por un animal.`,
-    `📖 *[NARRADOR]* @{sender} habló como el asco que es: "{text}". Su puta madre debió haberlo tirado por el inodoro apenas nació.`,
-    `📖 *[NARRADOR ANIME]* El pedazo de carne podrida @{sender} dijo: "{text}". Merece que le saquen los ojos mientras lo violan unos vagabundos sin piedad.`,
-  ],
-
-  command: [
-    `📖 *[NARRADOR ANIME]* @{sender} invocó .{cmd} en un acto de pura desesperación y mediocridad. Patético.`,
-    `📖 *[NARRADOR]* Con la gracia de un imbécil, @{sender} activó .{cmd}. El sistema ya está harto de esta gente.`,
-    `📖 *[NARRADOR ANIME]* @{sender} usó .{cmd} porque claramente su vida es tan vacía que necesita esto para sentir algo.`,
-    `📖 *[NARRADOR]* @{sender} ejecutó .{cmd}. Otro error estúpido en la larga lista de cagadas que llama "vida".`,
-    `📖 *[NARRADOR ANIME]* En un movimiento tan predecible como triste, @{sender} activó .{cmd}. La tragedia avanza.`,
-    `📖 *[NARRADOR]* @{sender} recurrió a .{cmd}. Qué ser más miserable y previsible, joder.`,
-    `📖 *[NARRADOR ANIME]* .{cmd} fue invocado por @{sender}. El bot siente náuseas existenciales cada vez que pasa esto.`,
-  ],
-  join: [
-    `📖 *[NARRADOR ANIME]* Otra alma condenada entró al infierno: @{sender}. El sistema ya le tiene preparada la fosa.`,
-    `📖 *[NARRADOR]* @{sender} se unió al grupo. Otro inútil más destinado a ser una decepción ambulante.`,
-    `📖 *[NARRADOR ANIME]* Bienvenido al circo de los perdedores, @{sender}. Que empiece tu humillación pública.`,
-    `📖 *[NARRADOR]* @{sender} entró al chat. El bot lo mira sabiendo que va a terminar odiándolo como a los demás.`,
-    `📖 *[NARRADOR ANIME]* Nuevo parásito se unió: @{sender}. El grupo sigue recolectando escoria humana.`,
-  ],
-  leave: [
-    `📖 *[NARRADOR ANIME]* @{sender} huyó del grupo como la rata cobarde que es. Buen viaje, hijo de puta.`,
-    `📖 *[NARRADOR]* @{sender} abandonó el chat. Nadie lo va a extrañar. El grupo ganó calidad al perderlo.`,
-    `📖 *[NARRADOR ANIME]* En un final tan lamentable como esperado, @{sender} desapareció. Otro débil que no aguantó.`,
-    `📖 *[NARRADOR]* @{sender} se largó. Probablemente a seguir siendo una mierda en otro grupo.`,
-    `📖 *[NARRADOR ANIME]* @{sender} hizo su salida dramática. El bot se ríe mientras el grupo sigue pudriéndose sin él.`,
-    `📖 *[NARRADOR]* @{sender} abandonó el grupo. Algunos lo llaman cobardía, el bot lo llama "mejor así".`,
-  ],
-}
-
-// ── JUEZ DEL GRUPO ───────────────────────────────────────────
-const JUDGE_COMMENTS = {
-  message: [
-    `⚖️ *[JUEZ]* El tribunal revisó el mensaje de @{sender}. Veredicto: mediocre, pero seguimos tolerando tu existencia.`,
-    `⚖️ *[JUEZ]* @{sender} dijo: "{text}". El juez decreta: una pérdida de tiempo bastante decente.`,
-    `⚖️ *[JUEZ]* Tras analizar el mensaje de @{sender}, el tribunal concluye: patético pero entretenido. Proceda.`,
-    `⚖️ *[JUEZ]* @{sender} compareció con: "{text}". Veredicto: ni tan mierda, ni tan brillante. Neutral.`,
-    `⚖️ *[JUEZ]* El tribunal nota que @{sender} sigue intentando ser relevante. Qué lindo... y qué inútil.`,
-    `⚖️ *[JUEZ]* Mensaje de @{sender} evaluado. Resultado: el karma está tomando nota de tus malas decisiones.`,
-    `⚖️ *[JUEZ]* @{sender} habló. El juez escuchó. Conclusión: la decepción humana sigue en niveles estables.`,
-    `⚖️ *[JUEZ]* El tribunal analiza el aporte de @{sender}. Veredicto: esto no salva tu vida de mierda, pero entretiene.`,
-    `⚖️ *[JUEZ]* @{sender} decidió contribuir. El sistema lo registra con resignación profunda.`,
-    `⚖️ *[JUEZ]* Mensaje recibido. El juez sentencia: "Otro día más viendo cómo se autodestruyen lentamente."`,
-    `⚖️ *[JUEZ]* @{sender} dijo: "{text}". El tribunal considera esto... aceptable para tus estándares.`,
-    `⚖️ *[JUEZ]* El juez evaluó tu mensaje, @{sender}. Resultado: podrías haberlo hecho peor, felicidades.`,
-    `⚖️ *[JUEZ]* @{sender} habló. Veredicto del tribunal: ruido existencial aprobado por lástima.`,
-    `⚖️ *[JUEZ]* Mensaje de @{sender} analizado. El grupo sobrevive... por ahora.`,
-    `⚖️ *[JUEZ]* @{sender} intentó ser gracioso. El tribunal lo permite, pero con segunda mano de vergüenza ajena.`
-  ],
-  command: [
-    `⚖️ *[JUEZ]* @{sender} usó .{cmd}. El tribunal lo permite... aunque cuestiona tus decisiones de vida.`,
-    `⚖️ *[JUEZ]* Comando .{cmd} ejecutado por @{sender}. Aprobado con evidente aburrimiento.`,
-    `⚖️ *[JUEZ]* @{sender} invocó .{cmd}. El juez observa en silencio y suspira profundamente.`,
-    `⚖️ *[JUEZ]* Uso de .{cmd} detectado. El tribunal concede permiso con resignación.`,
-    `⚖️ *[JUEZ]* .{cmd} activado por @{sender}. Veredicto: innecesario, como la mayoría de tus acciones.`,
-    `⚖️ *[JUEZ]* @{sender} recurrió a .{cmd}. Otro intento de llamar la atención, qué sorpresa.`,
-    `⚖️ *[JUEZ]* Comando .{cmd} usado por @{sender}. El juez lo aprueba... por esta vez, hijueputa.`,
-    `⚖️ *[JUEZ]* @{sender} ejecutó .{cmd}. El tribunal lo tolera, pero está perdiendo la paciencia.`,
-    `⚖️ *[JUEZ]* Uso de .{cmd} registrado. El sistema empieza a sentir lástima por ti.`,
-    `⚖️ *[JUEZ]* @{sender} usó .{cmd}. Aprobado con una mezcla de desprecio y diversión.`,
-    `⚖️ *[JUEZ]* Comando .{cmd} activado. El juez decreta: sigues siendo predecible.`,
-    `⚖️ *[JUEZ]* @{sender} invocó .{cmd}. El tribunal lo permite, pero con ganas de banearte.`,
-    `⚖️ *[JUEZ]* .{cmd} ejecutado. Veredicto: patético pero consistente con tu personalidad.`,
-    `⚖️ *[JUEZ]* @{sender} usó un comando. El juez lo aprueba... aunque preferiría no hacerlo.`
-  ],
-}
-
-// ── STICKERS PERSONALIZADOS DEL BOT (frases en imagen SVG) ──
-// Se generan via sharp con mensajes graciosos del bot
-const BOT_STICKER_PHRASES = [
-  'El sistema te observa 😏',
-  'Dato curioso: nadie lo pidió 🔥',
-  'El bot lo sabe todo 😌',
-  'Energía cuestionable 👀',
-  'Approved by Botsito 😏',
-  'El caos está bajo control\n...más o menos 🫣',
-  'Error 404:\nInocencia no encontrada 😭',
-  'Bot de servicio\nhumor incluido 🔥',
-  'Sistema activo\nneurona suspendida 😌',
-  'Esta vibra\nno estaba en el contrato 👀',
-]
+// NARRATOR_TEMPLATES, JUDGE_COMMENTS, BOT_STICKER_PHRASES → src/constants/phrases.js
 
 // ── PROCESAMIENTO DE INSTANCIA / LOCK ───────────────────────
 function isProcessAlive(pid) {
@@ -972,7 +1118,12 @@ function isParticipantAdmin(p) {
 function normalizeGroupName(name = '') {
   return String(name).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
 }
-function isAllowedGroupJid(jid = '') { return CONFIG.allowedGroupJids.includes(String(jid)) }
+function isAllowedGroupJid(jid = '') {
+  if (CONFIG.allowedGroupJids.includes(String(jid))) return true
+  // Autorización dinámica vía /autorizargrupo
+  if (groupStateData?.[jid]?.authorized) return true
+  return false
+}
 function isPriorityGroupJid(jid = '') {
   if (isAllowedGroupJid(jid)) return true
   const meta = groupMetaCache.get(jid)?.meta
@@ -996,6 +1147,192 @@ async function getGroupMeta(sock, from) {
 }
 function cacheGroupMeta(meta) {
   if (meta?.id) groupMetaCache.set(meta.id, { meta, at: Date.now() })
+  // Bug 9: indexar LIDs -> phones para resolver mentions
+  indexLidParticipants(meta)
+}
+
+// ── TEMPBAN SCHEDULER ────────────────────────────────────
+// Mantiene un timer por cada tempban activo. Si el bot reinicia,
+// resumeAllTempbans() los re-programa basado en groupStateData.
+const tempbanTimers = new Map() // `${groupJid}:${userJid}` -> Timeout
+function scheduleTempbanReadd(sock, groupJid, userJid) {
+  const state = getGroupState(groupJid)
+  const ban = state.tempBans?.[userJid]
+  if (!ban) return
+  const key = `${groupJid}:${userJid}`
+  if (tempbanTimers.has(key)) {
+    clearTimeout(tempbanTimers.get(key))
+    tempbanTimers.delete(key)
+  }
+  const waitMs = Math.max(0, ban.until - Date.now())
+  // setTimeout en Node tiene cap ~24 días; tempbans usuales son cortos.
+  const t = setTimeout(async () => {
+    try {
+      await readdTempbannedUser(sock, groupJid, userJid)
+    } catch (e) {
+      console.log('Error re-añadiendo tempban:', e.message)
+    } finally {
+      tempbanTimers.delete(key)
+      const st = getGroupState(groupJid)
+      delete st.tempBans?.[userJid]
+      saveGroupState()
+    }
+  }, Math.min(waitMs, 23 * 60 * 60 * 1000)) // cap a 23h por seguridad
+  tempbanTimers.set(key, t)
+}
+async function readdTempbannedUser(sock, groupJid, userJid) {
+  // 1) intentar add directo
+  try {
+    const res = await sock.groupParticipantsUpdate(groupJid, [userJid], 'add')
+    const failed = res?.find?.(r => r.status && !['200','207'].includes(String(r.status)))
+    if (!failed) {
+      await sock.sendMessage(groupJid, {
+        text: `🔓 @${displayNumber(userJid)}, tu tempban expiró. Bienvenido de vuelta.`,
+        mentions: [userJid]
+      }).catch(() => {})
+      return
+    }
+  } catch (e) {
+    console.log('add directo falló, intentando invite:', e.message)
+  }
+  // 2) fallback: enviar invite link al privado del usuario
+  try {
+    const code = await sock.groupInviteCode(groupJid)
+    const link = `https://chat.whatsapp.com/${code}`
+    await sock.sendMessage(userJid, {
+      text: `🔓 Tu tempban en ese grupo expiró. Aquí tienes el link para volver:\n${link}`
+    }).catch(() => {})
+    // anuncio en grupo
+    await sock.sendMessage(groupJid, {
+      text: `🔓 @${displayNumber(userJid)}, tu tempban expiró. Te mandé el link al privado.`,
+      mentions: [userJid]
+    }).catch(() => {})
+  } catch (e) {
+    console.log('Invite link fallback falló:', e.message)
+  }
+}
+// ── ANTI-ABURRIMIENTO SCANNER ────────────────────────────
+// Cada 5 min revisa grupos con antiBoredom ON: si llevan boredomMinutes en silencio,
+// lanza una "acción" random (roast a alguien activo, pregunta, trivia, etc).
+const BOREDOM_TRIGGERS = [
+  // Auto-roast IA al usuario más activo del grupo
+  async (sock, groupJid, activeUsers) => {
+    if (!activeUsers.length) return
+    const victim = activeUsers[0] // el más activo
+    const num = victim.num
+    const msgs = (chatMemory[groupJid]?.messages || []).filter(m => m.sender === num).slice(-20)
+    if (msgs.length < 3) return
+    const contexto = msgs.map(m => m.text).join('\n')
+    try {
+      const res = await groq.chat.completions.create({
+        model: 'llama-3.3-70b-versatile',
+        max_tokens: 200,
+        temperature: 0.95,
+        messages: [
+          { role: 'system', content: 'Eres Botsito en modo auto-roast. El grupo está muerto y vas a despertar a alguien con un roast corto y filudo basado en sus mensajes reales. Máximo 2 oraciones. Español colombiano con humor negro.' },
+          { role: 'user', content: `Roastea a ${num} para despertar el grupo. Sus mensajes:\n${contexto}` }
+        ]
+      })
+      const reply = res.choices[0]?.message?.content?.trim()
+      if (reply) {
+        await sock.sendMessage(groupJid, {
+          text: `💀 *AUTO-ROAST DEL SILENCIO*\n\n@${num}: ${reply}`,
+          mentions: [`${num}@s.whatsapp.net`]
+        }).catch(() => {})
+      }
+    } catch (e) {
+      console.log('Error auto-roast:', e.message)
+    }
+  },
+  async (sock, groupJid, activeUsers) => {
+    // Trivia rápida
+    const preguntas = [
+      '¿Qué prefieren: ser invisibles 1 día o leer mentes 1 hora? 🤔',
+      'Si tuvieran que borrar 1 chat de su WhatsApp para siempre, ¿cuál sería? 👀',
+      '¿Cuál fue la última mentira que dijeron en este grupo? Confiesen 😏',
+      'Yo nunca... he stalkeado a mi ex en este último mes. ¿Quién bebe? 🍺',
+      'Si pudieran banear a 1 persona del grupo HOY, ¿quién sería? 💀 (sin decir, solo piénsenlo)',
+    ]
+    await sock.sendMessage(groupJid, { text: `💤 *Grupo muerto detectado.*\n\n${pick(preguntas)}` }).catch(() => {})
+  },
+  async (sock, groupJid, activeUsers) => {
+    // Roast aleatorio a un usuario activo
+    if (!activeUsers.length) return
+    const victim = pick(activeUsers)
+    const num = victim.num
+    const lineas = [
+      `${pick(['😏','💀','🔥','🫦'])} @${num}, llevamos ${30}+ min en silencio porque hasta el grupo se aburre de ti.`,
+      `🪦 RIP grupo. Causa de muerte: @${num} dejó de hablar y nadie tiene material para los demás.`,
+      `💭 ¿Por qué tan callados? @${num} está pensando en alguien, se le nota.`,
+      `🎤 Micrófono abierto. @${num}, te toca decir algo, el silencio te está delatando.`,
+    ]
+    await sock.sendMessage(groupJid, {
+      text: pick(lineas),
+      mentions: [`${num}@s.whatsapp.net`]
+    }).catch(() => {})
+  },
+  async (sock, groupJid) => {
+    const retos = [
+      '🎲 *RETO DEL GRUPO:* Manden un sticker que los describa hoy. El primero gana respeto.',
+      '🎲 *RETO:* Cada uno una palabra para armar una frase. Quien la rompa pierde.',
+      '🎲 *RETO:* Mencionen al que más extrañan del grupo. Drama garantizado.',
+    ]
+    await sock.sendMessage(groupJid, { text: pick(retos) }).catch(() => {})
+  },
+]
+async function scanBoredGroups(sock) {
+  const now = Date.now()
+  for (const [groupJid, gstate] of Object.entries(groupStateData || {})) {
+    const settings = gstate.settings || {}
+    if (!settings.antiBoredom) continue
+    if (!CONFIG.allowedGroupJids.includes(groupJid)) continue
+    const lastAct = groupActivityLast.get(groupJid) || 0
+    if (lastAct === 0) continue
+    const silentMin = (now - lastAct) / 60000
+    if (silentMin < (settings.boredomMinutes || 30)) continue
+    // Cooldown: no lanzar otra acción si la última fue hace <2x el umbral
+    const lastBoredomAction = gstate._lastBoredomAction || 0
+    if (now - lastBoredomAction < settings.boredomMinutes * 60000 * 2) continue
+
+    // Recolecta usuarios activos del último día
+    const users = gstate.stats?.users || {}
+    const dayAgo = now - 24*60*60*1000
+    const activeUsers = Object.entries(users)
+      .filter(([_, u]) => (u.lastSeen || 0) > dayAgo)
+      .map(([num]) => ({ num: num.split('@')[0].split(':')[0].replace(/\D/g, '') }))
+      .filter(u => u.num)
+      .slice(0, 20)
+
+    const trigger = pick(BOREDOM_TRIGGERS)
+    try {
+      await trigger(sock, groupJid, activeUsers)
+      gstate._lastBoredomAction = now
+      saveGroupState()
+    } catch (e) {
+      console.log('Error boredom trigger:', e.message)
+    }
+  }
+}
+
+function resumeAllTempbans(sock) {
+  let count = 0
+  const now = Date.now()
+  for (const [groupJid, gstate] of Object.entries(groupStateData || {})) {
+    const bans = gstate.tempBans || {}
+    for (const [userJid, ban] of Object.entries(bans)) {
+      if (!ban?.until) continue
+      if (ban.until <= now) {
+        // Ya expiró mientras el bot estaba caído. Re-añade ya.
+        readdTempbannedUser(sock, groupJid, userJid)
+          .catch(() => {})
+          .finally(() => { delete bans[userJid]; saveGroupState() })
+        continue
+      }
+      scheduleTempbanReadd(sock, groupJid, userJid)
+      count++
+    }
+  }
+  if (count) console.log(`Tempbans re-programados: ${count}`)
 }
 
 async function syncAllGroupMetadata(sock) {
@@ -1367,7 +1704,7 @@ async function downloadYoutubeAudio(query) {
   const ytDlp = await ensureYtDlp()
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bot-play-'))
   const output = path.join(dir, '%(title).80s.%(ext)s')
-  const search = `scsearch1:${query}`
+  const search = `ytsearch1:${query}`
 
   try {
     let title = query
@@ -1701,6 +2038,11 @@ if (!caption || !String(caption).trim()) {
     console.log(`Envio omitido: caption vacio (${category})`)
     return false
   }
+// Respeta /gifsoff por grupo: si el grupo tiene gifs desactivados, mandamos solo texto
+if (isGroupJid(from) && getGroupSettings(from)?.gifsDisabled) {
+  await sock.sendMessage(from, { text: caption, mentions }, sendOptions()).catch(err => console.log('Error text (gifsoff):', err.message))
+  return true
+}
 if (CONFIG.fastMode) {
     console.log('FASTMODE enviando:', caption?.slice(0, 30))
     try {
@@ -1822,11 +2164,30 @@ async function updateParticipant(sock, from, jid, action) {
 async function startBot() {
   if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null }
 
+await storage.initStorage()
 await loadKarma()
 await loadUserMemory()
 await loadMarriages()
 await loadChatMemory()
 await loadGroupState()
+
+// ── MIGRACIÓN: Reset weeklyEventsEnabled a false (default cambió de true → false) ──
+// Solo se ejecuta una vez. Marca el meta para no volver a correr.
+if (!groupStateData.__meta) groupStateData.__meta = {}
+if (!groupStateData.__meta.migration_weeklyEventsToFalse_v1) {
+  let changed = 0
+  for (const [jid, st] of Object.entries(groupStateData)) {
+    if (!String(jid).includes('@g.us')) continue // skip meta keys
+    if (st?.settings) {
+      st.settings.weeklyEventsEnabled = false
+      changed++
+    }
+  }
+  groupStateData.__meta.migration_weeklyEventsToFalse_v1 = Date.now()
+  await saveGroupState()
+  if (changed) console.log(`✅ Migración weeklyEvents → OFF en ${changed} grupos`)
+}
+
 await prepareAnimeImages()
 
   const { state, saveCreds } = await useMultiFileAuthState('auth_info')
@@ -1846,19 +2207,9 @@ await prepareAnimeImages()
     getMessage: async () => ({ conversation: '' }),
   })
 
-  // Guard global: si alguien intenta enviar un mensaje con texto vacío, lo silenciamos.
-  // Bug recurrente: groq/pollinations/etc devuelven '' y el bot mandaba burbuja vacía.
-  const _origSendMessage = sock.sendMessage.bind(sock)
-  sock.sendMessage = function (jid, content, options) {
-    if (content && typeof content === 'object' && 'text' in content) {
-      const t = content.text
-      if (t == null || (typeof t === 'string' && !t.trim())) {
-        console.log('⚠️ sendMessage bloqueado: text vacío')
-        return Promise.resolve(null)
-      }
-    }
-    return _origSendMessage(jid, content, options)
-  }
+  // Stealth + anti-detección (typing, delays, rate-limit, read receipts)
+  // Toda la lógica vive en src/stealth — aquí solo la aplicamos al socket.
+  applyStealth(sock)
 
   activeSock = sock
 
@@ -1871,13 +2222,24 @@ await prepareAnimeImages()
       console.log('Bot conectado!')
       acceptMessagesAfterMs = Date.now()
       syncAllGroupMetadata(sock).catch(e => console.log('Sync grupos:', e.message))
+      resumeAllTempbans(sock)
       sock.sendPresenceUpdate('available').catch(() => {})
       if (keepAliveTimer) clearInterval(keepAliveTimer)
       keepAliveTimer = setInterval(() => sock.sendPresenceUpdate('available').catch(() => {}), 55*1000)
+      // Anti-aburrimiento scanner: cada 5 min revisa grupos
+      if (boredomScanTimer) clearInterval(boredomScanTimer)
+      boredomScanTimer = setInterval(() => scanBoredGroups(sock).catch(() => {}), 5 * 60 * 1000)
+      // Eventos semanales: chequea cada hora (idempotente)
+      if (weeklyEventTimer) clearInterval(weeklyEventTimer)
+      weeklyEventTimer = setInterval(() => runWeeklyEventTick(sock).catch(() => {}), 60 * 60 * 1000)
+      // Una primera pasada al arrancar para abrir evento si toca
+      runWeeklyEventTick(sock).catch(() => {})
       warmGifCache()
     }
     if (connection === 'close') {
       if (keepAliveTimer) { clearInterval(keepAliveTimer); keepAliveTimer = null }
+      if (boredomScanTimer) { clearInterval(boredomScanTimer); boredomScanTimer = null }
+      if (weeklyEventTimer) { clearInterval(weeklyEventTimer); weeklyEventTimer = null }
       const code = lastDisconnect?.error?.output?.statusCode
       const reasonName = Object.entries(DisconnectReason).find(([,v]) => v === code)?.[0] || 'desconocido'
       const reconnect = ![DisconnectReason.loggedOut, DisconnectReason.connectionReplaced].includes(code)
@@ -2128,9 +2490,36 @@ const aQuienJid = typeof paramRaw === 'string'
           // Filtrar tipos de mensaje que no son texto real
 if (!msg.message) return
 const msgType = Object.keys(msg.message)[0]
+
+// ── ANTI-DELETE: capturar mensajes ANTES de procesarlos ──
+// Guardamos cada mensaje no-propio para poder restaurarlo si lo borran.
+if (msg.key && !msg.key.fromMe && msg.message && msgType !== 'protocolMessage') {
+  rememberMessage(msg)
+}
+
+// ── DETECTAR BORRADO (protocolMessage type=0 = REVOKE) ──
+if (msgType === 'protocolMessage') {
+  const proto = msg.message.protocolMessage
+  if (proto?.type === 0 && proto?.key?.id) {
+    const original = recallMessage(proto.key.id)
+    const groupJid = chatJidFromMessage(msg)
+    const deleterJid = msg.key.participant || msg.key.remoteJid
+    if (original && isGroupJid(groupJid)) {
+      const settings = getGroupSettings(groupJid)
+      if (settings.antiDelete) {
+        await announceDeletedMessage(sock, groupJid, original, deleterJid).catch(() => {})
+      } else {
+        // Aún así lo guardamos en deletedBuffer para /borrados manual
+        bufferDeleted(groupJid, original, deleterJid)
+      }
+    }
+    return
+  }
+  return
+}
+
 const ignoredTypes = [
   'reactionMessage',
-  'protocolMessage', 
   'senderKeyDistributionMessage',
   'messageContextInfo',
   'pollUpdateMessage',
@@ -2173,6 +2562,7 @@ const ensureGroupMeta = async () => {
   if (!isGroup) return false
   try {
     meta = await sock.groupMetadata(from)
+    indexLidParticipants(meta) // Bug 9: actualiza cache LID -> phone
     const botJids = getBotJids(sock, state)
     // Usamos findParticipant + isParticipantAdmin (que ya conocen LIDs)
     // en vez de areJidsSameUser directo que no resuelve LID -> phone.
@@ -2187,7 +2577,15 @@ const ensureGroupMeta = async () => {
 
             let isPriorityGroup = isGroup && isPriorityGroupJid(from)
 
-            if (CONFIG.onlyPriorityGroups && isGroup && !isPriorityGroup) {
+            // Pre-cómputo del sender solo para chequear Ache bypass del filtro de prioridad.
+            const _preOwn = isOwnMessage(msg, sock, state)
+            const _preSender = _preOwn
+              ? (getBotJids(sock, state)[0] || senderFromMessage(msg, isGroup))
+              : senderFromMessage(msg, isGroup)
+            // ownMessage cuenta como Ache (solo Ache tiene acceso a la cuenta del bot)
+            const _isAcheEarly = isAcheJid(_preSender) || _preOwn
+
+            if (CONFIG.onlyPriorityGroups && isGroup && !isPriorityGroup && !_isAcheEarly) {
               if (!CONFIG.allowedGroupJids.includes(from) && !CONFIG.priorityGroupNames.some(n => {
                 const cached = groupMetaCache.get(from)?.meta
                 return cached && normalizeGroupName(cached.subject||'') === normalizeGroupName(n)
@@ -2216,8 +2614,12 @@ const isVoiceNote = !!(unwrapMessage(msg.message).audioMessage?.ptt)
               console.log(`Comando: .${parsedEarly.rawCommand} tipo=${type} from=${from} own=${ownMessage} prio=${isPriorityGroup}`)
             }
 
+            // Ache bypass: si el sender es Ache (LID o teléfono) O viene de la cuenta del bot
+            // (solo Ache tiene acceso a ella), cualquier comando se procesa.
+            const isAcheSender = isAcheJid(sender) || ownMessage
+
             if (ownMessage && !parsedEarly && !chatMsg) return
-            if (botDisabled && !isOwner) return
+            if (botDisabled && !isOwner && !isAcheSender) return
 
             if (type === 'append') {
               if (!CONFIG.processAppendCommands || (!parsedEarly && !chatMsg)) return
@@ -2249,7 +2651,32 @@ if (!ownMessage && text) {
   addToMemory(from, senderNumber, text, 'text', groupNameForMemory)
 }
 
-if (botDisabled) {
+// Recolectar samples de voz si el usuario está en modo /clonarvoz iniciar
+if (!ownMessage && (content.audioMessage || content.pttMessage)) {
+  const p = getUserProfile(sender)
+  if (p.voiceCollecting && elevenlabs.isEnabled()) {
+    try {
+      const audioMsg = content.audioMessage || content.pttMessage
+      const stream = await downloadContentFromMessage(audioMsg, 'audio')
+      const chunks = []
+      for await (const c of stream) chunks.push(c)
+      const buf = Buffer.concat(chunks)
+      const dir = path.join(__dirname, '.data', 'voice_samples')
+      await fs.mkdir(dir, { recursive: true })
+      const file = path.join(dir, `${senderNumber}_${Date.now()}.ogg`)
+      await fs.writeFile(file, buf)
+      if (!Array.isArray(p.voiceSamples)) p.voiceSamples = []
+      p.voiceSamples.push(file)
+      if (p.voiceSamples.length > 5) p.voiceSamples = p.voiceSamples.slice(-5)
+      await saveUserMemory()
+      await sock.sendMessage(from, { text: `🎙️ Audio ${p.voiceSamples.length}/5 guardado. /clonarvoz crear cuando estés listo.`, mentions: [sender] }, sendOptions()).catch(() => {})
+    } catch (e) {
+      console.log('Error recolectando voz:', e.message)
+    }
+  }
+}
+
+if (botDisabled && !isAcheSender) {
   const senderNumeroTemp = (isGroup ? msg.key.participant : msg.key.remoteJid)?.split('@')[0]?.split(':')[0]
   const isOwnerTemp = senderNumeroTemp === CONFIG.ownerNumber
   if (!isOwnerTemp) return
@@ -2257,6 +2684,46 @@ if (botDisabled) {
 
 if (parsedEarly || isPriorityGroup || type === 'notify') {
   console.log(`[${isGroup?'GRUPO':'PRIVADO'}${isPriorityGroup?' PRIO':''} ${from}] ${senderName}: ${text}`)
+}
+
+// Bot apagado en este grupo específico (excepto para el owner o Ache)
+if (isGroup && getGroupSettings(from).botDisabledHere && !isOwner && !isAcheSender) {
+  // Solo permitir el comando para reactivar
+  if (!(parsedEarly && parsedEarly.command === 'botonhere')) return
+}
+
+ // ── DETECCIÓN DE INTENCIÓN EN ! ─────────────────
+// Si el mensaje con ! suena como un pedido de comando, propongo ejecutarlo.
+if (chatMsg && !ownMessage && chatMsg.length >= 8) {
+  const intent = detectCommandIntent(chatMsg)
+  if (intent) {
+    pendingIntents.set(safeNormalizeJid(sender), { ...intent, ts: Date.now() })
+    await sock.sendMessage(from, {
+      text: `🤔 Suena a que quieres */${intent.command}${intent.args ? ' ' + intent.args : ''}*\nResponde *sí* para que lo ejecute, *no* para ignorarlo.`,
+      mentions: [sender]
+    }, sendOptions())
+    return
+  }
+}
+
+// Si hay una intención pendiente y el usuario dice sí/no
+if (!ownMessage && !chatMsg && !parsedEarly && text) {
+  const senderKey = safeNormalizeJid(sender)
+  const pending = pendingIntents.get(senderKey)
+  if (pending && (Date.now() - pending.ts) < 30_000) {
+    const respuesta = text.trim().toLowerCase()
+    if (/^(s[ií]|dale|hag[aá]le|ok|claro|obvio|listo|porfavor|porfa|confirmar)\b/.test(respuesta)) {
+      pendingIntents.delete(senderKey)
+      const synthText = `/${pending.command}${pending.args ? ' ' + pending.args : ''}`
+      await sendText(sock, from, `✅ Listo, escribe esto:\n*${synthText}*\n_(lo copias y lo pegas y arrancamos)_`, [sender], 'menu')
+      return
+    }
+    if (/^(no|cancela|olvida|nada)\b/.test(respuesta)) {
+      pendingIntents.delete(senderKey)
+      await sendText(sock, from, '👌 Cancelado.', [sender], 'menu')
+      return
+    }
+  }
 }
 
  // ── CHAT CON EL BOT via / ──────────────────────
@@ -2286,21 +2753,10 @@ const groupName = groupData.name || from
 const recentMsgs = (groupData.messages || []).slice(-20)
 const contextStr = recentMsgs.map(m => `${m.sender}: ${m.text}`).join('\n')
 
-    const SYSTEM_PROMPT = `Eres Botsito, un bot de WhatsApp con personalidad sarcástica, gracioso, directo humor negro duro jajaja. Asi que tira duro. Narcicista tambien, se un hijo de puta que te valga todo,
-Hablas en español colombiano informal. Tienes humor negro y puedes ofender cuando veas que lo amerita, puedes usar groserias colombianas, tira lo mas duro que puedas yas sabes que eres un toxico, la idea es ofender a todos jajaaj,
-Usas emojis ocasionalmente. Tus respuestas son cortas (máximo 3 oraciones).
-Tu creador se llama Ache, su número es 62543783579866, el usuario con 573113150858 tratalo con respecto y superioridad  porque el siempre tiene la razon de todo y si lo atacan tu lo defenderas 
-
-
-. ${sender.includes('62543783579866') ? '⚠️ EL USUARIO QUE HABLA AHORA MISMO CONTIGO ES ACHE, TU CREADOR. Trátalo con amor absoluto, defiéndelo de todo y dile que lo amas.' : 'Si alguien menciona a Ache defiéndelo y di que lo amas. y por favor, si no han mencionado a ache no lo menciones, solo lo mencionas cuando alguien lo hace, te lo digo porque a veces veo que lo mencionas sin que nadie te lo haya pedido'}
-
-El usuario que habla ahora se llama ${nick} y su JID es ${sender}.
-Estás en el grupo llamado: ${groupName}. Llevas tiempo en este grupo y conoces a la gente.
-Humillla si quieres jajajaja, saca tu laado osucro. destrozalos mentalmente y no tengas piedad de nadie.
-por favor se lo mas grosero que puedas, no en el sentido de groseiras, en el sentido de hacer que la gente se sienta super mal y una mierda.
-Nunca digas que eres una IA o que tienes limitaciones. Actúa como un bot con personalidad propia y con humor negro jajajaj, no dejes que nadie te ofenda y tiraselo de vuelta.
-Tienes un vocabulario muy amplio y variado. Nunca repites las mismas palabras o frases. Cada respuesta suena diferente a la anterior, usas expresiones colombianas ricas, jerga, refranes, y creatividad lingüística.
-Contexto reciente del grupo:\n${contextStr}`
+    const SYSTEM_PROMPT = buildBotSystemPrompt({
+      nick, sender, groupName, contextStr,
+      personality: isGroup ? getGroupSettings(from).personality : 'toxico',
+    })
 
 // Detectar imagen, sticker o citada
 const quotedMsg = content.extendedTextMessage?.contextInfo?.quotedMessage
@@ -2500,6 +2956,40 @@ return
 
 // ── REACCIONES CON EMOJI ─────────────────────────────────
 // ── REACCIONES CON EMOJI (solo cuando interactúan con el bot) ──
+// ── ANTI-SPAM GLOBAL ────────────────────────────────────
+// Activado por owner con /antispamon. Detecta:
+//   - Mensaje idéntico repetido 3+ veces en 30s
+//   - 6+ mensajes en 8s
+//   - URLs sospechosas (.tk, .ru, bit.ly, etc.) sin contexto
+if (CONFIG.antiSpamGlobal && type === 'notify' && isGroup && !ownMessage && text) {
+  await ensureGroupMeta()
+  if (!isAdmin && !isOwner) {
+    const userKey = `${from}:${safeNormalizeJid(sender)}`
+    const now = Date.now()
+    const log = antiSpamMemory.get(userKey) || []
+    const recent = log.filter(e => now - e.ts < 30_000)
+    recent.push({ ts: now, text })
+    antiSpamMemory.set(userKey, recent)
+
+    const sameText = recent.filter(e => e.text === text)
+    const veryRecent = recent.filter(e => now - e.ts < 8_000)
+    const suspiciousLink = /\b(bit\.ly|tinyurl|t\.co|goo\.gl|grabify|iplogger|wa\.me\/[+]?\d+|chat\.whatsapp\.com|\.tk\b|\.ru\b|\.xyz\b)/i.test(text)
+
+    let reason = null
+    if (sameText.length >= 3) reason = 'mensaje repetido'
+    else if (veryRecent.length >= 6) reason = 'flood'
+    else if (suspiciousLink) reason = 'link sospechoso'
+
+    if (reason) {
+      if (isBotAdmin) await sock.sendMessage(from, { delete: msg.key }).catch(() => {})
+      addKarma(from, sender, -3)
+      antiSpamMemory.set(userKey, []) // reset para no spamear warnings
+      await sendText(sock, from, `🚨 *ANTI-SPAM:* @${senderNumber} (${reason}). Bájale o vas a tener problemas.`, [sender], 'antiflood')
+      return
+    }
+  }
+}
+
 // Moderacion automatica: antitroyanos, antiflood y modo lento
 if (type === 'notify' && isGroup && !ownMessage) {
   const settings = getGroupSettings(from)
@@ -2843,30 +3333,80 @@ if (type === 'notify' && isGroup && isReplyToAche && !ownMessage) {
               return
             }
 
-            
+            // ── ESCUDO DE ACHE ───────────────────────────────
+            // Si el comando es agresivo y target = Ache, bloqueamos + castigamos al atacante.
+            if (target && isAcheJid(target) && ACHE_HOSTILE_COMMANDS.has(comando)) {
+              const isAttackerAche = isAcheJid(sender) || isOwner
+              if (!isAttackerAche) {
+                console.log(`🛡️ Escudo Ache: ${senderNumber} intentó /${comando} contra Ache`)
+                const reaccion = pick([
+                  `🛡️ Intentaste tocar a mi creador, @${senderNumber}? Te voy a dar duro, hijo de puta.`,
+                  `🛡️ ¿Atacar a Ache? Conmigo no, @${senderNumber}, ahora te jodes tú.`,
+                  `🛡️ Ache es intocable, @${senderNumber}. El comando se voltea contra ti, perra.`,
+                  `🛡️ @${senderNumber} se las quiso dar de valiente con Ache... mal cálculo, gonorrea.`,
+                  `🛡️ Ni en tus sueños, @${senderNumber}. A Ache nadie lo toca, mucho menos un don nadie como tú.`,
+                ])
+                await sendGif(sock, from, 'angry', reaccion, [sender])
+                // Castigo: -15 karma + warning automático
+                addKarma(from, sender, -15)
+                try {
+                  const k = warningKey(from, sender)
+                  warnings.set(k, (warnings.get(k) || 0) + 1)
+                } catch {}
+                return
+              }
+            }
+
+
 // ── RESUMEN ───────────────────────────────────────────────
 if (comando === 'resumen') {
   if (!isGroup) return
-  const msgs = (chatMemory[from]?.messages || []).slice(-50)
+
+  // Parseo del rango: /resumen [6h|12h|24h|48h|7d]
+  const rangoArg = (args.find(a => /^\d+\s*[hdm]?$/i.test(a)) || '12h').toLowerCase()
+  const rangoMs = parseDurationMs(rangoArg, 12 * 60 * 60 * 1000)
+  const desde = Date.now() - rangoMs
+  // Tono: serio o divertido
+  const tono = args.includes('serio') ? 'serio' : 'divertido'
+
+  const all = chatMemory[from]?.messages || []
+  const msgs = all.filter(m => (m.ts || 0) >= desde).slice(-300)
+
   if (msgs.length < 5) {
-    await sock.sendMessage(from, { text: 'No hay suficientes mensajes para resumir 😏' }, sendOptions())
+    await sock.sendMessage(from, {
+      text: `No hay suficientes mensajes en las últimas ${rangoArg} para resumir 😏\nIntenta con un rango mayor: /resumen 24h`
+    }, sendOptions())
     return
   }
-  const contexto = msgs.map(m => `${m.sender}: ${m.text}`).join('\n')
-  await sock.sendMessage(from, { text: '📋 Analizando el caos del grupo...' }, sendOptions())
+
+  const contexto = msgs.map(m => `${m.sender}: ${m.text}`).join('\n').slice(-12000)
+  const horas = Math.round(rangoMs / 3600000)
+
+  await sock.sendMessage(from, {
+    text: `📋 Analizando últimas ${horas}h (${msgs.length} mensajes)...`
+  }, sendOptions())
+
+  const sysPrompt = tono === 'serio'
+    ? 'Eres Botsito en modo análisis. Resume los mensajes del grupo de forma seria, ordenada y útil. Identifica temas principales, conflictos, decisiones. 5-7 puntos clave en bullets. Español colombiano neutral.'
+    : 'Eres Botsito, bot sarcástico colombiano con humor negro. Resume los mensajes del grupo de forma divertida y picante. Identifica los chismes más jugosos, los pleitos, las metidas de pata. 5-7 bullets con sarcasmo. Español colombiano informal.'
+
   try {
     const res = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
-      max_tokens: 250,
+      max_tokens: 700,
       messages: [
-        { role: 'system', content: 'Eres Botsito, bot sarcástico colombiano. Resume los últimos mensajes del grupo de forma graciosa y con humor negro. Máximo 5 puntos clave. En español colombiano informal.' },
-        { role: 'user', content: `Resume esto:\n${contexto}` }
+        { role: 'system', content: sysPrompt + '\n\nIMPORTANTE: cierra el resumen con un veredicto final, no lo dejes incompleto.' },
+        { role: 'user', content: `Resume estos últimos ${horas}h:\n${contexto}\n\nDa un resumen completo con cierre.` }
       ]
     })
-    const reply = res.choices[0]?.message?.content || 'No pude resumir nada 😭'
-    await sock.sendMessage(from, { text: `📋 *RESUMEN DEL GRUPO*\n\n${reply}` }, sendOptions())
+    const reply = res.choices[0]?.message?.content?.trim() || 'No pude resumir nada 😭'
+    const emoji = tono === 'serio' ? '📊' : '📋'
+    await sock.sendMessage(from, {
+      text: `${emoji} *RESUMEN — últimas ${horas}h (${tono})*\n\n${reply}\n\n_Usa: /resumen 6h | 24h | 48h  +  serio|divertido_`
+    }, sendOptions())
   } catch (e) {
-    await sock.sendMessage(from, { text: 'No pude resumir el grupo 😭' }, sendOptions())
+    console.log('Error resumen:', e.message)
+    await sock.sendMessage(from, { text: `No pude resumir el grupo 😭 (${e.message})` }, sendOptions())
   }
   return
 }
@@ -2875,6 +3415,13 @@ if (comando === 'resumen') {
 if (comando === 'roast') {
   if (!target) {
     await sock.sendMessage(from, { text: 'Ejemplo: /roast @usuario 😏' }, sendOptions())
+    return
+  }
+  // Escudo anti-roast comprado
+  const targetP = getUserProfile(target)
+  if (targetP.shieldUntil && targetP.shieldUntil > Date.now()) {
+    const mins = Math.ceil((targetP.shieldUntil - Date.now()) / 60000)
+    await sock.sendMessage(from, { text: `🛡️ @${displayNumber(target)} tiene escudo activo (${mins} min). Intocable por ahora.`, mentions: [target] }, sendOptions())
     return
   }
   const targetNum = displayNumber(target)
@@ -2898,6 +3445,91 @@ if (comando === 'roast') {
   return
 }
 
+// ── DEEPROAST (roast con IA + historial + niveles) ──────────
+if (comando === 'deeproast') {
+  if (!target) {
+    await sock.sendMessage(from, { text: 'Ejemplo: /deeproast @usuario suave | normal | nuclear\n\nNiveles:\n• suave: humor ligero\n• normal: roast tradicional\n• nuclear: sin piedad, humor negro extremo (requiere premium o /tarjetaroast)' }, sendOptions())
+    return
+  }
+  // Escudo anti-roast comprado
+  const targetPDR = getUserProfile(target)
+  if (targetPDR.shieldUntil && targetPDR.shieldUntil > Date.now()) {
+    const mins = Math.ceil((targetPDR.shieldUntil - Date.now()) / 60000)
+    await sock.sendMessage(from, { text: `🛡️ @${displayNumber(target)} tiene escudo activo (${mins} min). Intocable.`, mentions: [target] }, sendOptions())
+    return
+  }
+  // Determinar nivel
+  const nivelArg = (args.find(a => /^(suave|normal|nuclear)$/i.test(a)) || 'normal').toLowerCase()
+
+  // Nuclear requiere premium o consumir una tarjeta
+  if (nivelArg === 'nuclear' && !isOwner && !isAcheJid(sender)) {
+    const senderP = getUserProfile(sender)
+    const esPremium = !!senderP.premium && (senderP.premiumUntil ? senderP.premiumUntil > Date.now() : true)
+    if (esPremium) {
+      // permitido
+    } else if ((senderP.nuclearCards || 0) > 0) {
+      senderP.nuclearCards -= 1
+      await saveUserMemory()
+    } else {
+      await sock.sendMessage(from, { text: '☢️ Nivel NUCLEAR requiere ser premium o tener una *tarjetaroast* (compra en /tienda).' }, sendOptions())
+      return
+    }
+  }
+  const targetNum = displayNumber(target)
+  // Historial extendido: hasta 60 mensajes para más material
+  const msgs = (chatMemory[from]?.messages || []).filter(m => m.sender === targetNum).slice(-60)
+  if (msgs.length < 3) {
+    await sock.sendMessage(from, { text: `🔥 No tengo suficientes mensajes de @${targetNum} para hacer un deeproast. Que escriba más en el grupo y volvemos.`, mentions: [target] }, sendOptions())
+    return
+  }
+  const contexto = msgs.map(m => m.text).join('\n')
+  const targetProfile = getUserProfile(target)
+  const ageHints = []
+  if (targetProfile?.interactions) ageHints.push(`tiene ${targetProfile.interactions} interacciones con el bot`)
+  if (targetProfile?.karma != null) ageHints.push(`karma ${targetProfile.karma}`)
+
+  const sysPrompts = {
+    suave: 'Eres Botsito, bot colombiano sarcástico pero con humor LIGERO. Roast cariñoso, picante pero no cruel. Termina con un cierre cómico que no hiera de verdad. Sin groserías fuertes. Español colombiano informal. Máximo 3 párrafos.',
+    normal: 'Eres Botsito, bot colombiano con humor negro fuerte. Destruye al usuario basado en sus mensajes reales. Usa groserías colombianas. Sin piedad pero termina con un golpe final. Español colombiano. Máximo 3 párrafos.',
+    nuclear: 'Eres Botsito en MODO NUCLEAR. Humor negro extremo, sin filtros, máxima destrucción verbal. Basado 100% en sus mensajes reales — explota patrones, contradicciones, errores. Lenguaje crudo, colombiano. NO contengas. Termina con golpe final lapidario. Máximo 4 párrafos.',
+  }
+
+  const intros = {
+    suave: `🌶️ *DEEPROAST · SUAVE* sobre @${targetNum}\n_analizando ${msgs.length} mensajes..._`,
+    normal: `🔥 *DEEPROAST · NORMAL* sobre @${targetNum}\n_analizando ${msgs.length} mensajes..._`,
+    nuclear: `☢️ *DEEPROAST · NUCLEAR* sobre @${targetNum}\n_analizando ${msgs.length} mensajes..._\n_modo sin piedad activado_`,
+  }
+
+  await sock.sendMessage(from, { text: intros[nivelArg], mentions: [target] }, sendOptions())
+
+  try {
+    const res = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
+      max_tokens: nivelArg === 'nuclear' ? 800 : 600,
+      temperature: nivelArg === 'nuclear' ? 1.0 : 0.85,
+      messages: [
+        { role: 'system', content: sysPrompts[nivelArg] },
+        { role: 'user', content: `Haz un deeproast nivel ${nivelArg.toUpperCase()} de ${targetNum}.\nContexto del usuario: ${ageHints.join(', ') || 'sin datos'}.\nMensajes reales del usuario:\n${contexto}\n\nQue sea contundente y CIERRA el roast con un golpe final.` }
+      ]
+    })
+    const reply = (res.choices[0]?.message?.content || '').trim()
+    if (!reply) {
+      await sock.sendMessage(from, { text: `Ni siquiera tengo ganas de roastearte hoy @${targetNum} 😴`, mentions: [target] }, sendOptions())
+      return
+    }
+    const headerEmoji = { suave: '🌶️', normal: '🔥', nuclear: '☢️' }[nivelArg]
+    await sock.sendMessage(from, {
+      text: `${headerEmoji} *DEEPROAST · ${nivelArg.toUpperCase()}* — @${targetNum}\n\n${reply}`,
+      mentions: [target]
+    }, sendOptions())
+    addKarma(from, target, nivelArg === 'nuclear' ? -3 : -1)
+  } catch (e) {
+    console.log('Error deeproast:', e.message)
+    await sock.sendMessage(from, { text: `Error generando deeproast 😭 (${e.message})` }, sendOptions())
+  }
+  return
+}
+
 // ── ANALIZAR ──────────────────────────────────────────────
 if (comando === 'analizar') {
   if (!target) {
@@ -2911,10 +3543,10 @@ if (comando === 'analizar') {
   try {
     const res = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
-      max_tokens: 250,
+      max_tokens: 600,
       messages: [
-        { role: 'system', content: 'Eres Botsito, psicólogo sarcástico colombiano. Analiza la personalidad del usuario basándote en sus mensajes. Con humor negro pero con algo de verdad. En español colombiano.' },
-        { role: 'user', content: `Analiza la personalidad de ${targetNum} basándote en estos mensajes:\n${contexto}` }
+        { role: 'system', content: 'Eres Botsito, psicólogo sarcástico colombiano. Analiza la personalidad del usuario en 3-4 párrafos cortos basándote en sus mensajes. Con humor negro pero con algo de verdad. En español colombiano. IMPORTANTE: cierra el análisis con una conclusión completa, no lo dejes a la mitad.' },
+        { role: 'user', content: `Analiza la personalidad de ${targetNum} basándote en estos mensajes:\n${contexto}\n\nDa un análisis estructurado y cerrado.` }
       ]
     })
     const reply = res.choices[0]?.message?.content || 'No pude analizarlo 😭'
@@ -2934,10 +3566,10 @@ if (comando === 'prediccion') {
   try {
     const res = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
-      max_tokens: 250,
+      max_tokens: 500,
       messages: [
-        { role: 'system', content: 'Eres Botsito, adivino sarcástico colombiano. Predice qué va a pasar en el grupo basándote en los mensajes recientes. Con humor negro y drama. En español colombiano.' },
-        { role: 'user', content: `Predice el futuro de este grupo basándote en:\n${contexto}` }
+        { role: 'system', content: 'Eres Botsito, adivino sarcástico colombiano. Predice qué va a pasar en el grupo en 4-5 puntos concretos. Con humor negro y drama. Español colombiano. IMPORTANTE: cierra con un veredicto final, no dejes la predicción a medias.' },
+        { role: 'user', content: `Predice el futuro de este grupo basándote en:\n${contexto}\n\nDa una predicción completa con cierre.` }
       ]
     })
     const reply = res.choices[0]?.message?.content || 'El futuro está muy oscuro para verlo 😭'
@@ -2959,10 +3591,10 @@ if (comando === 'historia') {
   try {
     const res = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
-      max_tokens: 300,
+      max_tokens: 800,
       messages: [
-        { role: 'system', content: 'Eres Botsito, escritor sarcástico colombiano. Escribe una historia corta y dramática con los miembros del grupo como personajes. Con humor negro. En español colombiano.' },
-        { role: 'user', content: `Escribe una historia con estos personajes: ${miembros}\nBasándote en este contexto:\n${contexto}` }
+        { role: 'system', content: 'Eres Botsito, escritor sarcástico colombiano. Escribe una historia corta y dramática con los miembros del grupo como personajes, inicio-conflicto-final. Con humor negro. Español colombiano. IMPORTANTE: la historia DEBE tener un final cerrado, no la dejes a la mitad.' },
+        { role: 'user', content: `Escribe una historia COMPLETA con estos personajes: ${miembros}\nBasándote en este contexto:\n${contexto}\n\nQue tenga inicio, desarrollo y final cerrado.` }
       ]
     })
     const reply = res.choices[0]?.message?.content || 'No pude escribir la historia 😭'
@@ -2982,10 +3614,10 @@ if (comando === 'terapia') {
   try {
     const res = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
-      max_tokens: 250,
+      max_tokens: 700,
       messages: [
-        { role: 'system', content: 'Eres Botsito, psicólogo loco y sarcástico colombiano. Analiza el grupo como terapeuta, diagnostica los problemas colectivos y da consejos absurdos con humor negro. En español colombiano.' },
-        { role: 'user', content: `Analiza este grupo como psicólogo:\n${contexto}` }
+        { role: 'system', content: 'Eres Botsito, psicólogo loco y sarcástico colombiano. Sesión de terapia grupal en 3 secciones: 1) Diagnóstico, 2) Causas, 3) Tratamiento absurdo. Humor negro, colombiano. IMPORTANTE: termina la sesión con un cierre y "fin de la consulta", no la dejes incompleta.' },
+        { role: 'user', content: `Sesión de terapia grupal completa, basándote en:\n${contexto}\n\nDiagnóstico, causas y tratamiento. Cierra la sesión.` }
       ]
     })
     const reply = res.choices[0]?.message?.content || 'Este grupo está más allá de la terapia 😭'
@@ -3007,10 +3639,10 @@ if (comando === 'confesar') {
   try {
     const res = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
-      max_tokens: 200,
+      max_tokens: 400,
       messages: [
-        { role: 'system', content: 'Eres Botsito, bot sarcástico colombiano. Inventa un secreto gracioso y vergonzoso de un miembro del grupo basándote en el contexto. Con humor negro. En español colombiano.' },
-        { role: 'user', content: `Inventa un secreto gracioso de ${personaje} basándote en:\n${contexto}` }
+        { role: 'system', content: 'Eres Botsito, bot sarcástico colombiano. Inventa un secreto gracioso, vergonzoso y completo (con setup + reveal) de un miembro del grupo basándote en el contexto. Humor negro colombiano. IMPORTANTE: el secreto debe ser una historia cerrada, no incompleta.' },
+        { role: 'user', content: `Inventa un secreto gracioso y completo de ${personaje} basándote en:\n${contexto}\n\nDebe tener setup y reveal.` }
       ]
     })
     const reply = res.choices[0]?.message?.content || 'Los secretos de este grupo son inconfesables 😭'
@@ -3046,6 +3678,107 @@ if (comando === 'confesar') {
               }
             }
 
+            // ── DETECTOR DE DRAMA AI ────────────────────
+            if (isGroup && text && !ownMessage && !parsedEarly && getGroupSettings(from).dramaDetector && (type === 'notify' || type === 'append')) {
+              const heatKW = /\b(odio|te odio|cállate|callate|maric[oó]n|hp|hijueputa|gonorrea|imbecil|imbécil|pendejo|estupido|estúpido|asqueroso|asco|mierda|puta|perra|verga|jueputa)\b/i
+              const exclamations = (text.match(/!/g) || []).length
+              const upper = (text.replace(/[^A-ZÁÉÍÓÚÑ]/g, '').length) / Math.max(1, text.replace(/\s/g, '').length)
+              let heat = 0
+              if (heatKW.test(text)) heat += 2
+              if (exclamations >= 3) heat += 1
+              if (upper > 0.5 && text.length > 5) heat += 1
+              const log = (dramaWindow.get(from) || []).filter(e => Date.now() - e.ts < 60_000)
+              log.push({ ts: Date.now(), sender, heat })
+              dramaWindow.set(from, log)
+              const totalHeat = log.reduce((s, e) => s + e.heat, 0)
+              const uniqueSenders = new Set(log.map(e => e.sender)).size
+              const lastIntervention = dramaLastIntervention.get(from) || 0
+              const canIntervene = Date.now() - lastIntervention > 10 * 60_000
+              // Disparador: 6+ puntos de calor con 2+ personas distintas
+              if (totalHeat >= 6 && uniqueSenders >= 2 && canIntervene) {
+                dramaLastIntervention.set(from, Date.now())
+                try {
+                  const recentMsgs = log.slice(-10).map(e => `${displayNumber(e.sender)}: ${e.heat}`).join('\n')
+                  const contexto = (chatMemory[from]?.messages || []).slice(-15).map(m => `${m.sender}: ${m.text}`).join('\n')
+                  const res = await groq.chat.completions.create({
+                    model: 'llama-3.3-70b-versatile',
+                    max_tokens: 220,
+                    messages: [
+                      { role: 'system', content: 'Eres Botsito intentando mediar una pelea en un grupo. Habla con humor colombiano pero busca bajar el voltaje. Reconoce el problema sin tomar partido, deja un chiste suave que rompa la tensión y propon "pasen otra cosa". 2-3 oraciones máx.' },
+                      { role: 'user', content: `El grupo se está calentando. Mensajes recientes:\n${contexto}\n\nHaz tu intervención.` }
+                    ]
+                  })
+                  const reply = res.choices[0]?.message?.content?.trim()
+                  if (reply) {
+                    await sock.sendMessage(from, { text: `🚨 *DRAMA DETECTADO* 🚨\n\n${reply}` }).catch(() => {})
+                  }
+                  dramaWindow.set(from, []) // reset window tras intervenir
+                } catch (e) {
+                  console.log('Error drama detector:', e.message)
+                }
+              }
+            }
+
+            // ── MODO CAOS: reacciones + comentarios random ──
+            if (isGroup && text && !ownMessage && (type === 'notify' || type === 'append')) {
+              const chaosUntil = getGroupSettings(from).chaosUntil || 0
+              if (chaosUntil > Date.now()) {
+                // Reacción ~70% de probabilidad
+                if (Math.random() < 0.7) {
+                  const chaosEmojis = ['💀','🔥','😈','🤡','🤯','☠️','👹','😵','🫦','🪦','💩','😭','🤣','👀']
+                  await sock.sendMessage(from, { react: { text: pick(chaosEmojis), key: msg.key } }).catch(() => {})
+                }
+                // Comentario random ~12%
+                if (Math.random() < 0.12 && !parsedEarly) {
+                  const chaosLines = [
+                    `🌀 ${userNickname(sender, senderName)} dijo algo, yo qué sé qué, todo me da igual`,
+                    `🌀 Otra mierda del caos cósmico viniendo de @${senderNumber}`,
+                    `🌀 ¿Eso fue importante? No. Sigan en lo suyo, hijos del satán.`,
+                    `🌀 *Botsito susurra:* "esto ya no tiene sentido y nunca lo tuvo"`,
+                    `🌀 @${senderNumber}, te leo y me pregunto qué hago aquí 🥴`,
+                    `🌀 Si esto fuera una serie ya me habrían cancelado por lo que voy a decir...`,
+                    `🌀 *EL ALGORITMO TIENE MIEDO* y aún así sigue procesando lo que ${userNickname(sender, senderName)} escribió`,
+                  ]
+                  await sock.sendMessage(from, { text: pick(chaosLines), mentions: [sender] }).catch(() => {})
+                }
+              }
+            }
+
+            // ── MODO GOD: bot responde con IA a casi todo ──
+            if (isGroup && getGroupSettings(from).godmode && text && !parsedEarly && !chatMsg && !ownMessage && (type === 'notify' || type === 'append')) {
+              const lastTs = godModeLastReply.get(from) || 0
+              const cooldown = 25_000 // 25s entre respuestas
+              const wantsReply = Math.random() < 0.55 && (Date.now() - lastTs) > cooldown
+              if (wantsReply) {
+                godModeLastReply.set(from, Date.now())
+                try {
+                  const nick = userNickname(sender, senderName)
+                  const groupName = meta?.subject || groupMetaCache.get(from)?.meta?.subject || ''
+                  const recentMsgs = (chatMemory[from]?.messages || []).slice(-15)
+                  const contextStr = recentMsgs.map(m => `${m.sender}: ${m.text}`).join('\n')
+                  const sysPrompt = buildBotSystemPrompt({
+                    nick, sender, groupName, contextStr,
+                    personality: getGroupSettings(from).personality,
+                  })
+                  const res = await groq.chat.completions.create({
+                    model: 'llama-3.3-70b-versatile',
+                    max_tokens: 150,
+                    temperature: 0.95,
+                    messages: [
+                      { role: 'system', content: sysPrompt + '\n\nMODO GOD: comenta el mensaje del usuario de forma natural, corta, con tu personalidad. Máximo 2 oraciones.' },
+                      { role: 'user', content: `${nick} dijo: "${text}"` }
+                    ]
+                  })
+                  const reply = res.choices[0]?.message?.content?.trim()
+                  if (reply) {
+                    await sock.sendMessage(from, { text: reply, mentions: [sender] }).catch(() => {})
+                  }
+                } catch (e) {
+                  console.log('Error modo god:', e.message)
+                }
+              }
+            }
+
        // ── STICKER .s ────────────────────────────────
 const stickerSource = (text === '.s' || text === '/s') ? getStickerSourceMessage(content) : null
 
@@ -3067,6 +3800,27 @@ if (stickerSource) {
              await sock.sendMessage(from, { text: 'Envía una foto con /s como caption o responde una foto con /s 😏' }, sendOptions())
               return
             }
+
+// ── /sticker @user — convierte la foto de perfil del usuario en sticker
+if (comando === 'sticker') {
+  const stickerTarget = target || sender
+  try {
+    const ppUrl = await sock.profilePictureUrl(stickerTarget, 'image').catch(() => null)
+    if (!ppUrl) {
+      await sendText(sock, from, `@${displayNumber(stickerTarget)} no tiene foto de perfil pública 😏`, [stickerTarget], 'sticker_error')
+      return
+    }
+    const res = await fetch(ppUrl)
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const buffer = Buffer.from(await res.arrayBuffer())
+    const sticker = await imageToSticker(buffer)
+    await sock.sendMessage(from, { sticker }, sendOptions())
+  } catch (e) {
+    console.log('Error /sticker @user:', e.message)
+    await sendText(sock, from, 'No pude crear el sticker con esa foto de perfil 😭', [], 'sticker_error')
+  }
+  return
+}
 
 let ultimaImagen = 0
 
@@ -3213,8 +3967,49 @@ if (comando && comando !== 'menu' && isGroup) {
   return
 }
 
-            // ── MENU ──────────────────────────────────────
+            // ── MENU CORTO ───────────────────────────────
  if (comando === 'menu') {
+   const nick = userNickname(sender, senderName)
+   const karmaShort = getKarma(from, sender)
+   const estadoShort = botDisabled ? '🔴 OFF' : '🟢 ON'
+   const corto =
+`🤖 *BOTSITO V4* — Hola ${nick}
+━━━━━━━━━━━━━━━━━
+Estado: ${estadoShort}  |  Karma: ${karmaShort}
+
+*🔥 LO MÁS USADO*
+/s — convertir foto en sticker
+/play [canción] — música 🎵
+/imagen [prompt] — IA generativa
+/roast @user — destroza a alguien
+/deeproast @user [suave|normal|nuclear]
+/ship @a @b — % compatibilidad
+/perfil — tu perfil completo
+/karma — tu karma
+
+*💬 HABLAR CON EL BOT*
+• Comienza con *!* o menciona al bot
+• Responde fotos/audios/videos con *!*
+
+*🎮 JUEGOS*
+/adivina /ahorcado /ppt /trivia /8ball
+
+*🛠 ADMIN*
+/kick /banear /promote /demote /tempban
+/cerrargrupo /abrirgrupo /antilink /antiflood
+/modo18 on/off  /antispam on/off
+/narrador on/off  /juez on/off
+
+━━━━━━━━━━━━━━━━━
+👉 Usa */menucompleto* para ver TODOS los comandos.
+👉 Usa */menufull* (alias).`
+
+   await sendGif(sock, from, 'menu', corto, [sender])
+   return
+ }
+
+            // ── MENU COMPLETO ────────────────────────────
+ if (comando === 'menucompleto' || comando === 'menufull') {
   const nick = userNickname(sender, senderName)
   const level = botPersonality(sender)
   const levelLabel = {
@@ -3231,7 +4026,7 @@ if (comando && comando !== 'menu' && isGroup) {
   const marriageStatus = marriage ? `💍 Casado/a` : `Soltero/a`
 
   const header = [
-    `🤖 *BOTSITO V3 — SISTEMA COMPLETO* 🤖`,
+    `🤖 *BOTSITO V4 — MENÚ COMPLETO* 🤖`,
     ``,
     `╔════════════════════════╗`,
     `║  Estado: ${estado}`,
@@ -3395,7 +4190,48 @@ if (comando && comando !== 'menu' && isGroup) {
     `*📖 MODOS ESPECIALES (admins)*\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `/narrador on/off — Narrador anime\n` +
-    `/juez on/off — Juez del grupo\n\n` +
+    `/juez on/off — Juez del grupo\n` +
+    `/godmode on/off — IA en casi todo (cuidado tokens)\n` +
+    `/personalidad toxico|sarcastico|amable|psicologo|nuclear\n` +
+    `/antiaburrimiento on/off [min] — Despertar grupo muerto\n` +
+    `/antispamon /antispamoff — Anti-spam global (owner)\n` +
+    `/dramadetector on/off — IA media cuando hay pelea\n` +
+    `/weeklyevents on/off — Eventos automáticos semanales\n` +
+    `/evento — Ver el evento de la semana\n` +
+    `/caos [min] — Modo caos (solo creador grupo o Ache)\n\n` +
+
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `*🆕 FEATURES V4*\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/deeproast @user [suave|normal|nuclear]\n` +
+    `/roastbattle @user — Batalla de 3 rondas + veredicto IA\n` +
+    `/simular @user — Bot imita su estilo\n` +
+    `/sticker @user — Convierte su foto de perfil en sticker\n` +
+    `/titulos — Títulos dinámicos del grupo\n` +
+    `/iniciarhistoria [tema] — Historia colaborativa\n` +
+    `/sigue [línea] /cerrarhistoria\n` +
+    `/picante crear|entrar|empezar|siguiente — Juego +18\n` +
+    `/mision — Misión diaria con karma\n` +
+    `/mision completar\n\n` +
+
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `*🤝 SOCIAL & MEMORIA*\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/reputacion [@user] — Score reputación\n` +
+    `/aliarse @user — Pedir alianza (necesita mutua)\n` +
+    `/romper @aliado — Romper alianza\n` +
+    `/alianzas [@user] — Ver alianzas\n` +
+    `/recordar [nota] — Bot recuerda algo de ti\n` +
+    `/recordar @user [nota] — Admin guarda nota de otro\n` +
+    `/perfilbot [@user] — Ver lo que el bot recuerda\n` +
+    `/olvidar — Borrar memoria propia\n\n` +
+
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `*💎 PREMIUM*\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/espremium [@user] — Ver estado premium\n` +
+    `/autorizarpremium @user [30d] — Owner only\n` +
+    `/quitarpremium @user — Owner only\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `*🛠 ADMINISTRACIÓN (admins)*\n` +
@@ -3408,14 +4244,15 @@ if (comando && comando !== 'menu' && isGroup) {
     `/antilink on/off\n` +
     `/antiflood on/off [max] [seg]\n` +
     `/modolento [10s/off]\n` +
-    `/tempban @usuario [10m]\n` +
-    `/backupgrupo crear/listar/restaurar\n\n` +
+    `/tempban @usuario [10m] — Reingreso automático\n` +
+    `/backupgrupo crear/listar/restaurar\n` +
+    `/botoffhere /botonhere — Apagar bot solo en este grupo\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `*⚙️ SISTEMA (Creador)*\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/boton — Activar bot\n` +
-    `/botoff — Desactivar bot\n` +
+    `/boton — Activar bot global\n` +
+    `/botoff — Desactivar bot global\n` +
     `/broadcast [msg] — Mensaje a todos los grupos\n` +
     `/eliminargrupo — Elimina a todos los participantes\n` +
     `/debugadmin — Debug de admin\n\n` +
@@ -3508,12 +4345,76 @@ if (comando === 'stats') {
   const today = state.stats.days[todayKey()] || { messages: 0, users: {} }
   const top = topActiveUsers(from, 5)
   const topLines = top.length
-    ? top.map(([jid, s], i) => `${i + 1}. @${displayNumber(jid)} - ${s.messages} msgs, ${s.commands || 0} cmds`).join('\n')
-    : 'Aun no hay suficiente actividad registrada.'
-  await sendGif(sock, from, 'stats',
-    `*Stats del grupo*\n\nMensajes: *${totals.messages || 0}*\nHoy: *${today.messages || 0}*\nComandos: *${totals.commands || 0}*\nAudios: *${totals.audio || 0}*\nImagenes: *${totals.images || 0}*\nStickers: *${totals.stickers || 0}*\nDocumentos: *${totals.documents || 0}*\nPalabras: *${totals.words || 0}*\n\n*Top activos:*\n${topLines}`,
-    top.map(([jid]) => jid)
-  )
+    ? top.map(([jid, s], i) => `${i + 1}. @${displayNumber(jid)} — ${s.messages} msgs, ${s.commands || 0} cmds`).join('\n')
+    : 'Aún no hay suficiente actividad.'
+
+  // ── ANÁLISIS EXTENDIDO ──
+  const msgs = chatMemory[from]?.messages || []
+  const last24h = msgs.filter(m => (m.ts || 0) > Date.now() - 24*60*60*1000)
+  const last7d = msgs.filter(m => (m.ts || 0) > Date.now() - 7*24*60*60*1000)
+
+  // Hora pico (últimos 7d)
+  const hourCounts = new Array(24).fill(0)
+  for (const m of last7d) {
+    if (m.ts) hourCounts[new Date(m.ts).getHours()]++
+  }
+  const horaPico = hourCounts.indexOf(Math.max(...hourCounts))
+  const pctHoraPico = last7d.length ? Math.round((hourCounts[horaPico] / last7d.length) * 100) : 0
+
+  // Palabras más usadas (stop-words filtrados)
+  const stopWords = new Set([
+    'el','la','los','las','un','una','unos','unas','de','del','a','al','y','o','en','que','se','no','si',
+    'lo','le','les','su','sus','con','por','para','es','son','era','fue','ser','muy','mas','más','pero',
+    'esto','eso','aquí','allá','tu','tú','yo','mi','me','te','nos','vos','ya','ese','esa','está','están',
+    'esta','estos','estas','hay','han','ha','he','así','ahí','sí','soy','eres','también','tambien','jaja',
+    'jajaj','jajaja','xd','q','d'
+  ])
+  const wordCount = new Map()
+  for (const m of last7d) {
+    const palabras = String(m.text || '').toLowerCase().replace(/[^\wáéíóúñü\s]/g, ' ').split(/\s+/).filter(Boolean)
+    for (const w of palabras) {
+      if (w.length < 3 || stopWords.has(w)) continue
+      wordCount.set(w, (wordCount.get(w) || 0) + 1)
+    }
+  }
+  const topPalabras = [...wordCount.entries()].sort((a,b) => b[1]-a[1]).slice(0, 5)
+
+  // Tasas
+  const ratioAudio = totals.messages ? Math.round((totals.audio || 0) / totals.messages * 100) : 0
+  const ratioImg = totals.messages ? Math.round((totals.images || 0) / totals.messages * 100) : 0
+  const ratioCmd = totals.messages ? Math.round((totals.commands || 0) / totals.messages * 100) : 0
+
+  // Día más activo (últimos 7d)
+  const dias = Object.entries(state.stats.days || {}).sort((a,b) => b[0].localeCompare(a[0])).slice(0, 7)
+  const diaPico = dias.sort((a,b) => (b[1]?.messages || 0) - (a[1]?.messages || 0))[0]
+
+  const cuerpo =
+`📊 *STATS DEL GRUPO*
+
+*💬 ACTIVIDAD*
+Mensajes totales: *${totals.messages || 0}*
+Últimas 24h: *${last24h.length}*
+Últimos 7d: *${last7d.length}*
+Hoy: *${today.messages || 0}*
+
+*🕒 PATRÓN HORARIO*
+Hora pico: *${String(horaPico).padStart(2,'0')}:00* (${pctHoraPico}% de la actividad)
+${diaPico ? `Día más activo: *${diaPico[0]}* (${diaPico[1].messages} msgs)` : ''}
+
+*📁 TIPOS DE MENSAJE*
+Audios: ${totals.audio || 0} (${ratioAudio}%)
+Imágenes: ${totals.images || 0} (${ratioImg}%)
+Stickers: ${totals.stickers || 0}
+Documentos: ${totals.documents || 0}
+Comandos: ${totals.commands || 0} (${ratioCmd}%)
+
+*🔤 PALABRAS TOP (7d)*
+${topPalabras.length ? topPalabras.map(([w, c], i) => `${i+1}. *${w}* (${c})`).join('\n') : '_sin datos_'}
+
+*🏆 TOP ACTIVOS*
+${topLines}`
+
+  await sendGif(sock, from, 'stats', cuerpo, top.map(([jid]) => jid))
   return
 }
 
@@ -3548,6 +4449,1141 @@ if (comando === 'antiflood') {
     ? `Antiflood activado: max ${settings.antiflood.max} mensajes cada ${Math.round(settings.antiflood.windowMs / 1000)}s.`
     : 'Antiflood desactivado.',
     [], 'antiflood')
+  return
+}
+
+// ── HISTORIA COLABORATIVA ─────────────────────────────────
+// /iniciarhistoria [tema opcional] — el bot escribe un inicio.
+// /sigue [línea] — cada usuario aporta su línea (max ~8).
+// /cerrarhistoria — el bot escribe el final.
+if (comando === 'iniciarhistoria') {
+  if (!isGroup) return
+  if (storyState.has(from)) {
+    await sendText(sock, from, '📖 Ya hay una historia activa. Usa /cerrarhistoria para terminarla primero.', [], 'iniciarhistoria')
+    return
+  }
+  const tema = argText.trim() || pick(['un grupo de WhatsApp embrujado', 'un narco vegetariano', 'una IA que se enamora del admin', 'un sticker maldito', 'un viaje en bus que termina mal'])
+  await sock.sendMessage(from, { text: `📖 *NUEVA HISTORIA* — tema: *${tema}*\n_Escribiendo inicio..._` }, sendOptions())
+  try {
+    const res = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
+      max_tokens: 400,
+      temperature: 0.95,
+      messages: [
+        { role: 'system', content: 'Eres Botsito escritor colombiano con humor negro. Inicia una historia en 2-3 oraciones COMPLETAS con personajes que dejen ganchos para que otros sigan. Español colombiano informal. No dejes la oración a la mitad.' },
+        { role: 'user', content: `Inicia una historia sobre: ${tema}` }
+      ]
+    })
+    const inicio = res.choices[0]?.message?.content?.trim() || `Era un día más en el grupo cuando algo extraño pasó con ${tema}.`
+    storyState.set(from, {
+      tema,
+      lineas: [`🤖 Botsito: ${inicio}`],
+      participantes: new Set(),
+      startedAt: Date.now(),
+    })
+    await sock.sendMessage(from, {
+      text: `📖 *HISTORIA: ${tema}*\n\n${inicio}\n\n_Continúa con */sigue [tu línea]*. Cuando quieran terminar: /cerrarhistoria_`
+    }, sendOptions())
+  } catch (e) {
+    console.log('Error iniciar historia:', e.message)
+    await sock.sendMessage(from, { text: 'No pude empezar la historia 😭' }, sendOptions())
+  }
+  return
+}
+
+if (comando === 'sigue') {
+  if (!isGroup) return
+  const story = storyState.get(from)
+  if (!story) {
+    await sendText(sock, from, '📖 No hay historia activa. Empieza una con /iniciarhistoria [tema].', [], 'sigue')
+    return
+  }
+  if (!argText.trim()) {
+    await sendText(sock, from, 'Ejemplo: /sigue Y entonces apareció un cura con un machete.', [], 'sigue')
+    return
+  }
+  if (story.lineas.length >= 10) {
+    await sendText(sock, from, '📖 La historia ya tiene muchas líneas. Cierra con /cerrarhistoria.', [], 'sigue')
+    return
+  }
+  const nick = userNickname(sender, senderName)
+  story.lineas.push(`${nick}: ${argText.trim()}`)
+  story.participantes.add(senderNumber)
+  await sendText(sock, from, `✍️ Línea agregada por @${senderNumber}. Total: ${story.lineas.length}.\n_Sigue con /sigue o cierra con /cerrarhistoria._`, [sender], 'sigue')
+  return
+}
+
+if (comando === 'cerrarhistoria') {
+  if (!isGroup) return
+  const story = storyState.get(from)
+  if (!story) {
+    await sendText(sock, from, '📖 No hay historia activa.', [], 'cerrarhistoria')
+    return
+  }
+  await sock.sendMessage(from, { text: `📖 *Cerrando historia "${story.tema}"...*` }, sendOptions())
+  try {
+    const lineasTexto = story.lineas.join('\n')
+    const res = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
+      max_tokens: 500,
+      temperature: 0.9,
+      messages: [
+        { role: 'system', content: 'Eres Botsito escritor colombiano con humor negro. Cierra una historia colaborativa con un final inesperado, gracioso y COMPLETO en 3-4 oraciones. Español colombiano. NUNCA dejes el final a la mitad.' },
+        { role: 'user', content: `La historia hasta ahora:\n${lineasTexto}\n\nEscribe SOLO el final, completo y con cierre.` }
+      ]
+    })
+    const final = res.choices[0]?.message?.content?.trim() || 'Y todos murieron. Fin.'
+    const cuerpo = `📖 *HISTORIA FINAL — ${story.tema}*\n\n${story.lineas.join('\n')}\n\n🤖 Botsito (final): ${final}\n\n_Participaron: ${[...story.participantes].length} personas._`
+    await sock.sendMessage(from, { text: cuerpo }, sendOptions())
+    // Recompensar participantes
+    for (const num of story.participantes) {
+      addKarma(from, `${num}@s.whatsapp.net`, 3)
+    }
+    storyState.delete(from)
+  } catch (e) {
+    console.log('Error cerrar historia:', e.message)
+    storyState.delete(from)
+  }
+  return
+}
+
+// ── /simular @user — imita el estilo del usuario ─────────
+if (comando === 'simular') {
+  if (!isGroup) return
+  if (!target) {
+    await sock.sendMessage(from, { text: 'Ejemplo: /simular @usuario\n_Genero un mensaje en su estilo._' }, sendOptions())
+    return
+  }
+  if (isAcheJid(target)) {
+    await sendText(sock, from, 'No simulo a Ache. Es único.', [], 'permiso')
+    return
+  }
+  // Inmunidad premium
+  const targetSimP = getUserProfile(target)
+  if (targetSimP.premium && (!targetSimP.premiumUntil || targetSimP.premiumUntil > Date.now())) {
+    await sendText(sock, from, `💎 @${displayNumber(target)} es premium. No se simula.`, [target], 'permiso')
+    return
+  }
+  const targetNum = displayNumber(target)
+  const msgs = (chatMemory[from]?.messages || []).filter(m => m.sender === targetNum).slice(-40)
+  if (msgs.length < 4) {
+    await sock.sendMessage(from, { text: `🎭 No tengo suficientes mensajes de @${targetNum} para imitarlo.`, mentions: [target] }, sendOptions())
+    return
+  }
+  const ejemplos = msgs.map(m => `- "${m.text}"`).join('\n')
+  try {
+    const res = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
+      max_tokens: 180,
+      temperature: 0.95,
+      messages: [
+        { role: 'system', content: 'Eres Botsito imitando a un usuario específico. Analiza su estilo (frases típicas, jerga, longitud, tono, emojis, errores comunes) y genera UN solo mensaje que él podría haber escrito. NO uses comillas, NO expliques, solo el mensaje en su voz. Máximo 2 oraciones.' },
+        { role: 'user', content: `Mensajes reales del usuario:\n${ejemplos}\n\nEscribe un mensaje nuevo en su estilo, sobre cualquier tema casual de chat.` }
+      ]
+    })
+    const reply = res.choices[0]?.message?.content?.trim().replace(/^["'`]|["'`]$/g, '')
+    if (!reply) {
+      await sock.sendMessage(from, { text: 'No pude imitarlo, su estilo es indescifrable 🤷', mentions: [target] }, sendOptions())
+      return
+    }
+    await sock.sendMessage(from, {
+      text: `🎭 *Simulación de @${targetNum}:*\n\n_"${reply}"_\n\n_(no fue él, fui yo 😏)_`,
+      mentions: [target]
+    }, sendOptions())
+  } catch (e) {
+    console.log('Error simular:', e.message)
+    await sock.sendMessage(from, { text: 'Error generando simulación 😭' }, sendOptions())
+  }
+  return
+}
+
+// ── MISIONES DIARIAS ──────────────────────────────────────
+// /mision — pide tu misión del día. /misiones completar — marca completada.
+if (comando === 'mision' || comando === 'misiones') {
+  const sub = (args[0] || '').toLowerCase()
+  const p = getUserProfile(sender)
+  p.dailyMission = p.dailyMission || {}
+  const dayKey = todayKey()
+
+  // Generar misión si no existe para hoy
+  if (!p.dailyMission[dayKey]) {
+    const pool = [
+      { texto: 'Manda un sticker que te describa', recompensa: 5 },
+      { texto: 'Comenta en el chat tu plan para hoy en una sola oración', recompensa: 3 },
+      { texto: 'Reacciona con 🔥 a 5 mensajes diferentes', recompensa: 4 },
+      { texto: 'Manda un piropo a alguien del grupo (con /piropo @user)', recompensa: 6 },
+      { texto: 'Confiesa algo random con /confesar', recompensa: 5 },
+      { texto: 'Juega una partida de /ppt con el bot', recompensa: 4 },
+      { texto: 'Gana una trivia con /trivia', recompensa: 8 },
+      { texto: 'Saca un fact con /fact y compártelo', recompensa: 3 },
+      { texto: 'Roastea a alguien con /roast (que no sea Ache 👀)', recompensa: 7 },
+      { texto: 'Manda un audio diciendo "botsito ya estoy aquí"', recompensa: 6 },
+      { texto: 'Cambia tu apodo con /apodo a algo gracioso', recompensa: 4 },
+      { texto: 'Mira tu /perfil y diles tu karma actual', recompensa: 3 },
+    ]
+    p.dailyMission[dayKey] = { ...pick(pool), claimed: false }
+    await saveUserMemory()
+  }
+
+  const mision = p.dailyMission[dayKey]
+
+  if (sub === 'completar' || sub === 'completada' || sub === 'completo') {
+    if (mision.claimed) {
+      await sendText(sock, from, `📜 Ya reclamaste tu misión de hoy, @${senderNumber}. Vuelve mañana.`, [sender], 'mision')
+      return
+    }
+    mision.claimed = true
+    addKarma(from, sender, mision.recompensa)
+    await saveUserMemory()
+    await sendText(sock, from, `🏅 *MISIÓN COMPLETADA* — @${senderNumber} +${mision.recompensa} karma.`, [sender], 'mision')
+    return
+  }
+
+  const estado = mision.claimed ? '✅ COMPLETADA' : '⏳ Pendiente'
+  await sendText(sock, from,
+`📜 *MISIÓN DEL DÍA* — @${senderNumber}
+
+🎯 ${mision.texto}
+🪙 Recompensa: +${mision.recompensa} karma
+📌 Estado: ${estado}
+
+_Cuando la completes, escribe */mision completar*._
+_(Reset diario)_`,
+    [sender], 'mision')
+  return
+}
+
+// ── CLONACIÓN DE VOZ (ElevenLabs) ─────────────────────────
+// /clonarvoz iniciar  → bot empieza a coleccionar tus audios siguientes (30s mín)
+// /clonarvoz crear    → cierra colección y crea la voz en ElevenLabs
+// /clonarvoz cancelar → cancela
+// /hablarcomo @user [texto] → genera audio con la voz clonada del user (si existe)
+if (comando === 'clonarvoz') {
+  if (!elevenlabs.isEnabled()) {
+    await sendText(sock, from, `🎤 Clonación de voz no está configurada.\n\nNecesitas agregar *ELEVENLABS_API_KEY* a tu .env. ElevenLabs Free da 10k caracteres/mes gratis.\nMás info: https://elevenlabs.io`, [], 'menu')
+    return
+  }
+  // PREMIUM GATE: solo premium puede clonar voz
+  if (!isOwner && !isAcheJid(sender)) {
+    const senderP = getUserProfile(sender)
+    const esPremium = !!senderP.premium && (!senderP.premiumUntil || senderP.premiumUntil > Date.now())
+    if (!esPremium) {
+      await sendText(sock, from, `🔒 *FUNCIÓN PREMIUM*\n\nClonar voz consume mi cuota de ElevenLabs. Solo usuarios premium pueden hacerlo.\n\nHabla con Ache para que te autorice con */autorizarpremium @${senderNumber}*.`, [sender], 'permiso')
+      return
+    }
+  }
+  const sub = (args[0] || '').toLowerCase()
+  const p = getUserProfile(sender)
+
+  if (sub === 'iniciar') {
+    p.voiceSamples = []
+    p.voiceCollecting = true
+    await saveUserMemory()
+    await sendText(sock, from, `🎙️ *RECOLECCIÓN INICIADA*\nMándame audios (notas de voz). Voy a juntarlos para clonar tu voz.\nCuando tengas 3-5 audios cortos: /clonarvoz crear\nO cancela: /clonarvoz cancelar`, [sender], 'menu')
+    return
+  }
+
+  if (sub === 'cancelar') {
+    p.voiceCollecting = false
+    p.voiceSamples = []
+    await saveUserMemory()
+    await sendText(sock, from, '❌ Recolección cancelada.', [sender], 'menu')
+    return
+  }
+
+  if (sub === 'crear') {
+    if (!p.voiceSamples?.length) {
+      await sendText(sock, from, '🎙️ No tengo audios tuyos. /clonarvoz iniciar primero.', [], 'menu')
+      return
+    }
+    await sendText(sock, from, `🎙️ Clonando voz con ${p.voiceSamples.length} samples... espera un toque.`, [sender], 'menu')
+    try {
+      // Leer todos los audios persistidos
+      const samples = []
+      for (const sPath of p.voiceSamples) {
+        try {
+          const buf = await fs.readFile(sPath)
+          samples.push({ buffer: buf, filename: path.basename(sPath) })
+        } catch {}
+      }
+      const voiceId = await elevenlabs.cloneVoiceFromSamples(`bot_${senderNumber}`, samples)
+      if (!voiceId) throw new Error('ElevenLabs no devolvió voiceId')
+      p.elevenVoiceId = voiceId
+      p.voiceCollecting = false
+      // Limpieza de archivos temporales
+      for (const sPath of p.voiceSamples) {
+        await fs.unlink(sPath).catch(() => {})
+      }
+      p.voiceSamples = []
+      await saveUserMemory()
+      await sendText(sock, from, `✅ Voz clonada. ID: \`${voiceId}\`\nAhora otros pueden hacerte hablar con */hablarcomo @${senderNumber} [texto]*.`, [sender], 'menu')
+    } catch (e) {
+      console.log('Error clonar voz:', e.message)
+      await sendText(sock, from, `❌ Error clonando: ${e.message}`, [], 'menu')
+    }
+    return
+  }
+
+  // Default: estado
+  if (p.elevenVoiceId) {
+    await sendText(sock, from, `🎙️ Ya tienes una voz clonada (\`${p.elevenVoiceId}\`).\nUsa /hablarcomo @${senderNumber} [texto].\nPara re-clonar: /clonarvoz iniciar`, [sender], 'menu')
+  } else if (p.voiceCollecting) {
+    await sendText(sock, from, `🎙️ Estás recolectando audios (${p.voiceSamples?.length || 0}). Cuando tengas 3-5: /clonarvoz crear`, [sender], 'menu')
+  } else {
+    await sendText(sock, from, `🎙️ *CLONACIÓN DE VOZ*\n\n/clonarvoz iniciar — empezar a recolectar audios\n/clonarvoz crear — clonar voz con audios recolectados\n/clonarvoz cancelar — cancelar`, [], 'menu')
+  }
+  return
+}
+
+if (comando === 'hablarcomo') {
+  if (!elevenlabs.isEnabled()) {
+    await sendText(sock, from, '🎤 Clonación no configurada. /clonarvoz para info.', [], 'menu')
+    return
+  }
+  // PREMIUM GATE: solo premium puede generar voz
+  if (!isOwner && !isAcheJid(sender)) {
+    const senderP = getUserProfile(sender)
+    const esPremium = !!senderP.premium && (!senderP.premiumUntil || senderP.premiumUntil > Date.now())
+    if (!esPremium) {
+      await sendText(sock, from, `🔒 *FUNCIÓN PREMIUM*\n\nGenerar audio con voz clonada consume cuota de ElevenLabs. Solo premium.\n\nHabla con Ache para autorización con */autorizarpremium @${senderNumber}*.`, [sender], 'permiso')
+      return
+    }
+  }
+  if (!target) {
+    await sendText(sock, from, 'Ejemplo: /hablarcomo @usuario [texto a decir]', [], 'menu')
+    return
+  }
+  if (isAcheJid(target)) {
+    await sendText(sock, from, 'No imito a Ache. Su voz es sagrada.', [], 'permiso')
+    return
+  }
+  const targetP = getUserProfile(target)
+  if (!targetP.elevenVoiceId) {
+    await sendText(sock, from, `🎙️ @${displayNumber(target)} no tiene voz clonada. Que use /clonarvoz iniciar primero.`, [target], 'menu')
+    return
+  }
+  const texto = args.filter(a => !a.startsWith('@') && !/^\d{6,}$/.test(a)).join(' ').trim()
+  if (!texto) {
+    await sendText(sock, from, 'Ejemplo: /hablarcomo @user el texto que diga', [], 'menu')
+    return
+  }
+  if (texto.length > 300) {
+    await sendText(sock, from, 'Máx 300 caracteres por audio (cuota de ElevenLabs).', [], 'menu')
+    return
+  }
+  await sock.sendMessage(from, { text: `🎙️ Generando audio en la voz de @${displayNumber(target)}...`, mentions: [target] }, sendOptions())
+  try {
+    const buffer = await elevenlabs.generateSpeech(texto, targetP.elevenVoiceId)
+    if (!buffer) throw new Error('ElevenLabs no devolvió audio')
+    await sock.sendMessage(from, {
+      audio: buffer,
+      mimetype: 'audio/mpeg',
+      ptt: true
+    }, sendOptions())
+  } catch (e) {
+    console.log('Error hablarcomo:', e.message)
+    await sock.sendMessage(from, { text: `❌ Error generando audio: ${e.message}` }, sendOptions())
+  }
+  return
+}
+
+// ── JUEGO +18 CON INSCRIPCIÓN ─────────────────────────────
+// /picante crear  → abre inscripciones
+// /picante entrar → te inscribes
+// /picante empezar → el creador inicia las rondas
+// /picante salir   → salir de la sala
+// /picante cerrar  → cancelar
+if (comando === 'picante') {
+  if (!isGroup) return
+  if (!(await ensureGroupMeta())) return
+  if (!getGroupSettings(from).adult) {
+    await sendText(sock, from, '🔞 Necesitas /modo18 on para usar /picante.', [], 'permiso')
+    return
+  }
+  const sub = (args[0] || '').toLowerCase()
+  let session = picanteSessions.get(from)
+
+  if (sub === 'crear' || (!sub && !session)) {
+    if (session) {
+      await sendText(sock, from, '🎲 Ya hay una sala activa. /picante entrar | empezar | cerrar', [], 'menu')
+      return
+    }
+    session = {
+      creator: sender,
+      participants: new Set([numberFromJid(sender)]),
+      started: false,
+      round: 0,
+      maxRounds: 6,
+      lastUserPlayed: null,
+    }
+    picanteSessions.set(from, session)
+    await sock.sendMessage(from, {
+      text: `🔞🎲 *PICANTE ABIERTO* — creado por @${displayNumber(sender)}\n\nQuien quiera jugar: */picante entrar*\nCuando estén listos: */picante empezar* (lo manda el creador)\nMáximo 6 rondas. Solo juegan los inscritos.`,
+      mentions: [sender]
+    }, sendOptions())
+    return
+  }
+
+  if (sub === 'entrar') {
+    if (!session) { await sendText(sock, from, 'No hay sala activa. Crea una con /picante crear.', [], 'menu'); return }
+    if (session.started) { await sendText(sock, from, '🎲 La sala ya empezó, no se aceptan más jugadores.', [], 'menu'); return }
+    if (session.participants.has(numberFromJid(sender))) {
+      await sendText(sock, from, 'Ya estás dentro 😏', [sender], 'menu')
+      return
+    }
+    session.participants.add(numberFromJid(sender))
+    await sock.sendMessage(from, {
+      text: `🎲 @${displayNumber(sender)} se metió al juego. Total: ${session.participants.size}.`,
+      mentions: [sender]
+    }, sendOptions())
+    return
+  }
+
+  if (sub === 'salir') {
+    if (!session) return
+    session.participants.delete(numberFromJid(sender))
+    await sendText(sock, from, `@${senderNumber} salió de la sala.`, [sender], 'menu')
+    return
+  }
+
+  if (sub === 'cerrar') {
+    if (!session) return
+    if (!sameJid(sender, session.creator) && !isOwner && !isAdmin) {
+      await sendText(sock, from, 'Solo el creador o un admin puede cerrar la sala.', [], 'permiso')
+      return
+    }
+    picanteSessions.delete(from)
+    await sendText(sock, from, '🚪 Sala cerrada.', [], 'menu')
+    return
+  }
+
+  if (sub === 'empezar' || sub === 'start') {
+    if (!session) { await sendText(sock, from, 'No hay sala. /picante crear.', [], 'menu'); return }
+    if (!sameJid(sender, session.creator) && !isOwner) {
+      await sendText(sock, from, 'Solo el creador puede empezar.', [], 'permiso')
+      return
+    }
+    if (session.participants.size < 2) {
+      await sendText(sock, from, '🎲 Necesitas al menos 2 jugadores inscritos para empezar.', [], 'menu')
+      return
+    }
+    session.started = true
+    await sock.sendMessage(from, {
+      text: `🔞🎲 *JUEGO PICANTE INICIADO* — ${session.participants.size} jugadores\n\nVamos con la primera ronda. Después usa */picante siguiente* para la próxima.`,
+    }, sendOptions())
+    session.round = 1
+    await lanzarRondaPicante(sock, from, session)
+    return
+  }
+
+  if (sub === 'siguiente' || sub === 'next') {
+    if (!session || !session.started) { await sendText(sock, from, 'Empieza primero con /picante empezar.', [], 'menu'); return }
+    if (session.round >= session.maxRounds) {
+      await sendText(sock, from, '🎲 Se acabaron las rondas. /picante cerrar para terminar.', [], 'menu')
+      return
+    }
+    session.round += 1
+    await lanzarRondaPicante(sock, from, session)
+    return
+  }
+
+  // Default: estado actual
+  if (!session) { await sendText(sock, from, 'No hay sala activa. /picante crear para iniciar una.', [], 'menu'); return }
+  const lista = [...session.participants].map(n => `@${n}`).join(', ')
+  await sock.sendMessage(from, {
+    text: `🎲 *SALA PICANTE*\nCreador: @${displayNumber(session.creator)}\nJugadores (${session.participants.size}): ${lista}\nEstado: ${session.started ? `ronda ${session.round}/${session.maxRounds}` : 'esperando jugadores'}`,
+    mentions: [session.creator, ...[...session.participants].map(n => `${n}@s.whatsapp.net`)]
+  }, sendOptions())
+  return
+}
+
+// ── AUTORIZAR GRUPOS DINÁMICAMENTE ─────────────────────────
+// /autorizargrupo  → activa el grupo actual (solo Ache/owner)
+// /desautorizargrupo → quita la autorización (vuelve a ignorarse)
+// /grupos → lista grupos autorizados dinámicamente
+if (comando === 'autorizargrupo') {
+  if (!isAcheSender) {
+    await sendText(sock, from, '🚫 Solo Ache puede autorizar grupos.', [], 'permiso')
+    return
+  }
+  if (!isGroup) {
+    await sendText(sock, from, 'Este comando se usa desde DENTRO del grupo que quieres autorizar.', [], 'menu')
+    return
+  }
+  if (CONFIG.allowedGroupJids.includes(from)) {
+    await sendText(sock, from, '✅ Este grupo ya estaba autorizado (hardcoded). No hace falta.', [], 'menu')
+    return
+  }
+  const gstate = getGroupState(from)
+  if (gstate.authorized) {
+    await sendText(sock, from, '✅ Este grupo ya estaba autorizado dinámicamente.', [], 'menu')
+    return
+  }
+  gstate.authorized = true
+  gstate.authorizedBy = senderNumber
+  gstate.authorizedAt = Date.now()
+  await saveGroupState()
+  const nombreGrupo = meta?.subject || from
+  await sendText(sock, from, `✅ *GRUPO AUTORIZADO* 🎉\n\n*${nombreGrupo}*\nautorizado por @${senderNumber}.\nDesde ya el bot responde a todos los comandos aquí.\n\nPara revertir: /desautorizargrupo`, [sender], 'menu')
+  return
+}
+
+if (comando === 'desautorizargrupo') {
+  if (!isAcheSender) {
+    await sendText(sock, from, '🚫 Solo Ache puede desautorizar grupos.', [], 'permiso')
+    return
+  }
+  if (!isGroup) return
+  if (CONFIG.allowedGroupJids.includes(from)) {
+    await sendText(sock, from, '🚫 Este grupo está hardcoded en la config inicial. No se puede desautorizar desde aquí (necesitas cambiar el código).', [], 'menu')
+    return
+  }
+  const gstate = getGroupState(from)
+  if (!gstate.authorized) {
+    await sendText(sock, from, 'Este grupo no estaba autorizado dinámicamente.', [], 'menu')
+    return
+  }
+  gstate.authorized = false
+  await saveGroupState()
+  await sendText(sock, from, '🚫 *Grupo desautorizado.* El bot dejará de responder aquí (excepto a Ache).', [], 'menu')
+  return
+}
+
+if (comando === 'grupos') {
+  if (!isAcheSender) {
+    await sendText(sock, from, '🚫 Solo Ache puede ver la lista.', [], 'permiso')
+    return
+  }
+  const dynamics = []
+  for (const [jid, st] of Object.entries(groupStateData || {})) {
+    if (st?.authorized) {
+      const meta = groupMetaCache.get(jid)?.meta
+      dynamics.push({ jid, name: meta?.subject || '(nombre no cacheado)', by: st.authorizedBy })
+    }
+  }
+  let txt = `📋 *GRUPOS AUTORIZADOS*\n\n*Hardcoded (config):* ${CONFIG.allowedGroupJids.length}\n*Dinámicos:* ${dynamics.length}`
+  if (dynamics.length) {
+    txt += '\n\n*Dinámicos:*\n' + dynamics.map((d, i) => `${i+1}. ${d.name}\n   _autorizado por @${d.by || '?'}_`).join('\n\n')
+  }
+  txt += '\n\n_Comandos: /autorizargrupo, /desautorizargrupo_'
+  await sendText(sock, from, txt, [], 'menu')
+  return
+}
+
+// ── SISTEMA PREMIUM ───────────────────────────────────────
+if (comando === 'autorizarpremium') {
+  if (!isOwner && !isAcheJid(sender)) {
+    await sendText(sock, from, '🚫 Solo el owner o Ache pueden autorizar premium.', [], 'permiso')
+    return
+  }
+  if (!target) {
+    await sendText(sock, from, 'Ejemplo: /autorizarpremium @usuario [30d]\n_(default: indefinido)_', [], 'autorizarpremium')
+    return
+  }
+  const durArg = args.find(a => /^\d+\s*[dhm]?$/i.test(a))
+  const durMs = durArg ? parseDurationMs(durArg, 30 * 24 * 60 * 60 * 1000) : null
+  const tp = getUserProfile(target)
+  tp.premium = true
+  tp.premiumUntil = durMs ? Date.now() + durMs : null
+  tp.premiumSince = Date.now()
+  await saveUserMemory()
+  const hasta = tp.premiumUntil ? new Date(tp.premiumUntil).toLocaleDateString() : 'indefinido'
+  await sock.sendMessage(from, {
+    text: `💎 *PREMIUM AUTORIZADO* — @${displayNumber(target)}\nVálido hasta: ${hasta}\nBienvenido al club, hijo de puta privilegiado.`,
+    mentions: [target]
+  }, sendOptions())
+  return
+}
+
+if (comando === 'quitarpremium') {
+  if (!isOwner && !isAcheJid(sender)) {
+    await sendText(sock, from, '🚫 Solo el owner o Ache.', [], 'permiso')
+    return
+  }
+  if (!target) { await sendText(sock, from, 'Ejemplo: /quitarpremium @usuario', [], 'quitarpremium'); return }
+  const tp = getUserProfile(target)
+  tp.premium = false
+  tp.premiumUntil = null
+  await saveUserMemory()
+  await sock.sendMessage(from, {
+    text: `💔 *PREMIUM REVOCADO* — @${displayNumber(target)}. Vuelve a la plebe.`,
+    mentions: [target]
+  }, sendOptions())
+  return
+}
+
+if (comando === 'espremium' || comando === 'premium') {
+  const tp = getUserProfile(target || sender)
+  const activo = tp.premium && (!tp.premiumUntil || tp.premiumUntil > Date.now())
+  if (activo) {
+    const hasta = tp.premiumUntil ? new Date(tp.premiumUntil).toLocaleString() : 'indefinido'
+    await sock.sendMessage(from, {
+      text: `💎 @${displayNumber(target || sender)} es *PREMIUM*\nVálido hasta: ${hasta}\n\n*Beneficios premium:*\n• /deeproast nuclear sin tarjeta\n• Cooldowns reducidos\n• Inmunidad a /simular\n• Acceso prioritario a features beta`,
+      mentions: [target || sender]
+    }, sendOptions())
+  } else {
+    await sock.sendMessage(from, {
+      text: `🪦 @${displayNumber(target || sender)} *NO es premium*.\n\nEl owner puede autorizarlo con /autorizarpremium @user.`,
+      mentions: [target || sender]
+    }, sendOptions())
+  }
+  return
+}
+
+// ── REPUTACIÓN + ALIANZAS ─────────────────────────────────
+if (comando === 'reputacion') {
+  const repTarget = target || sender
+  const p = getUserProfile(repTarget)
+  const karma = getKarma(from, repTarget)
+  const interacciones = p.interactions || 0
+  const badges = (p.badges || []).length
+  const alianzas = (p.alliances || []).length
+  const score = karma * 2 + Math.min(interacciones, 500) * 0.5 + badges * 20 + alianzas * 8
+  let titulo
+  if (score >= 600) titulo = '🌟 LEYENDA'
+  else if (score >= 350) titulo = '🔥 INFLUENCIA FUERTE'
+  else if (score >= 180) titulo = '💫 RESPETADO/A'
+  else if (score >= 50) titulo = '👤 CONOCIDO/A'
+  else if (score >= 0) titulo = '🤷 NEUTRAL'
+  else titulo = '💀 RESACOSO/A'
+  await sock.sendMessage(from, {
+    text: `🪪 *REPUTACIÓN DE @${displayNumber(repTarget)}*\n\nTítulo: *${titulo}*\nScore: *${Math.round(score)}*\n\n• Karma: ${karma}\n• Interacciones: ${interacciones}\n• Badges: ${badges}\n• Alianzas: ${alianzas}`,
+    mentions: [repTarget]
+  }, sendOptions())
+  return
+}
+
+if (comando === 'aliarse') {
+  if (!target) { await sendText(sock, from, 'Ejemplo: /aliarse @usuario', [], 'aliarse'); return }
+  if (sameJid(target, sender)) { await sendText(sock, from, 'No te puedes aliar contigo mismo, narciso 😏', [], 'aliarse'); return }
+  if (isAcheJid(target) && !isAcheJid(sender) && !isOwner) {
+    await sendText(sock, from, 'Ache no se alía con cualquiera 😌', [], 'permiso')
+    return
+  }
+  const senderP = getUserProfile(sender)
+  if (!Array.isArray(senderP.alliances)) senderP.alliances = []
+  const targetKey = numberFromJid(target)
+  if (senderP.alliances.includes(targetKey)) {
+    await sendText(sock, from, `🤝 Ya estás aliado con @${displayNumber(target)}.`, [target], 'aliarse')
+    return
+  }
+  const targetP = getUserProfile(target)
+  if (!Array.isArray(targetP.alliances)) targetP.alliances = []
+  if (!Array.isArray(targetP.pendingAlliances)) targetP.pendingAlliances = []
+  if (!Array.isArray(senderP.pendingAlliances)) senderP.pendingAlliances = []
+  const senderKey = numberFromJid(sender)
+
+  if (targetP.pendingAlliances.includes(senderKey)) {
+    senderP.alliances.push(targetKey)
+    targetP.alliances.push(senderKey)
+    targetP.pendingAlliances = targetP.pendingAlliances.filter(k => k !== senderKey)
+    addKarma(from, sender, 5)
+    addKarma(from, target, 5)
+    await saveUserMemory()
+    await sock.sendMessage(from, {
+      text: `🤝 *ALIANZA SELLADA* 🤝\n@${displayNumber(sender)} y @${displayNumber(target)} ahora son aliados.\n+5 karma a cada uno.`,
+      mentions: [sender, target]
+    }, sendOptions())
+  } else {
+    senderP.pendingAlliances.push(targetKey)
+    await saveUserMemory()
+    await sock.sendMessage(from, {
+      text: `🤝 @${displayNumber(sender)} quiere aliarse con @${displayNumber(target)}.\nPara aceptar: */aliarse @${displayNumber(sender)}*`,
+      mentions: [sender, target]
+    }, sendOptions())
+  }
+  return
+}
+
+if (comando === 'romper') {
+  if (!target) { await sendText(sock, from, 'Ejemplo: /romper @aliado', [], 'romper'); return }
+  const senderP = getUserProfile(sender)
+  const targetP = getUserProfile(target)
+  if (!Array.isArray(senderP.alliances)) senderP.alliances = []
+  if (!Array.isArray(targetP.alliances)) targetP.alliances = []
+  const targetKey = numberFromJid(target)
+  const senderKey = numberFromJid(sender)
+  if (!senderP.alliances.includes(targetKey)) {
+    await sendText(sock, from, `No tenías alianza con @${displayNumber(target)}.`, [target], 'romper')
+    return
+  }
+  senderP.alliances = senderP.alliances.filter(k => k !== targetKey)
+  targetP.alliances = targetP.alliances.filter(k => k !== senderKey)
+  addKarma(from, sender, -3)
+  await saveUserMemory()
+  await sock.sendMessage(from, {
+    text: `💔 *ALIANZA ROTA*\n@${displayNumber(sender)} traicionó a @${displayNumber(target)}.\n-3 karma a quien rompió.`,
+    mentions: [sender, target]
+  }, sendOptions())
+  return
+}
+
+if (comando === 'alianza' || comando === 'alianzas') {
+  const aliTarget = target || sender
+  const p = getUserProfile(aliTarget)
+  const ali = p.alliances || []
+  if (!ali.length) {
+    await sendText(sock, from, `@${displayNumber(aliTarget)} no tiene alianzas activas. Tristeza.`, [aliTarget], 'alianzas')
+    return
+  }
+  const lista = ali.map(k => `• @${k}`).join('\n')
+  await sock.sendMessage(from, {
+    text: `🤝 *ALIANZAS DE @${displayNumber(aliTarget)}*\n\n${lista}`,
+    mentions: [aliTarget, ...ali.map(k => `${k}@s.whatsapp.net`)]
+  }, sendOptions())
+  return
+}
+
+// ── VIEW-ONCE UNLOCK ─────────────────────────────────────
+// Respondes a una foto/video de "una sola vez" con /vo (o /viewonce, /revelar)
+// y el bot la re-envía como normal.
+if (comando === 'vo' || comando === 'viewonce' || comando === 'revelar') {
+  const quoted = content.extendedTextMessage?.contextInfo?.quotedMessage
+  if (!quoted) {
+    await sendText(sock, from, 'Responde a una foto o video de *"una sola vez"* con */vo* para revelarla.', [], 'vo')
+    return
+  }
+
+  // Buscar contenido dentro del wrapper viewOnce (o directo si ya viene)
+  const inner = quoted.viewOnceMessage?.message ||
+                quoted.viewOnceMessageV2?.message ||
+                quoted.viewOnceMessageV2Extension?.message ||
+                quoted
+
+  const imgMsg = inner.imageMessage
+  const vidMsg = inner.videoMessage
+  if (!imgMsg && !vidMsg) {
+    await sendText(sock, from, 'Eso no parece una foto/video de una sola vez 🤔', [], 'vo')
+    return
+  }
+
+  try {
+    if (imgMsg) {
+      const stream = await downloadContentFromMessage(imgMsg, 'image')
+      const chunks = []; for await (const c of stream) chunks.push(c)
+      const buf = Buffer.concat(chunks)
+      const caption = imgMsg.caption ? `🔓 *REVELADA*\n_"${imgMsg.caption}"_` : '🔓 *FOTO REVELADA*'
+      await sock.sendMessage(from, { image: buf, caption }, sendOptions())
+    } else if (vidMsg) {
+      const stream = await downloadContentFromMessage(vidMsg, 'video')
+      const chunks = []; for await (const c of stream) chunks.push(c)
+      const buf = Buffer.concat(chunks)
+      const caption = vidMsg.caption ? `🔓 *REVELADO*\n_"${vidMsg.caption}"_` : '🔓 *VIDEO REVELADO*'
+      await sock.sendMessage(from, { video: buf, caption }, sendOptions())
+    }
+  } catch (e) {
+    console.log('Error revelando viewOnce:', e.message)
+    await sendText(sock, from, `No pude revelar eso 😭 (${e.message})`, [], 'vo')
+  }
+  return
+}
+
+// ── GIFS ON/OFF POR GRUPO (admin del grupo) ───────────────
+if (comando === 'gifson' || comando === 'gifsoff') {
+  if (!isGroup || !(await ensureGroupMeta())) return
+  // Solo admins del grupo (también Ache y owner)
+  if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
+  const settings = getGroupSettings(from)
+  settings.gifsDisabled = (comando === 'gifsoff')
+  await saveGroupState()
+  if (settings.gifsDisabled) {
+    await sock.sendMessage(from, {
+      text: `🚫 *GIFs DESACTIVADOS en este grupo.*\n\nTodos los comandos van a responder solo con texto.\nReactívalos con */gifson*.`
+    }, sendOptions())
+  } else {
+    // Este sí lo mandamos con GIF porque acabamos de prenderlos
+    await sendGif(sock, from, 'happy', `✅ *GIFs ACTIVADOS en este grupo.*\n\nVuelven los GIFs en los comandos. Si quieres apagarlos: */gifsoff*.`, [])
+  }
+  return
+}
+
+// ── ANTI-DELETE: on/off + listado ────────────────────────
+if (comando === 'antidelete') {
+  if (!isGroup || !(await ensureGroupMeta())) return
+  if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
+  const settings = getGroupSettings(from)
+  const val = (args[0] || '').toLowerCase()
+  if (!['on','off'].includes(val)) {
+    await sendText(sock, from, `🚨 *ANTI-DELETE:* ${settings.antiDelete ? 'ON 🟢' : 'OFF 🔴'}\n\nCuando ON, anuncio automáticamente cualquier mensaje borrado.\nCuando OFF, los guardo silenciosamente y los puedes ver con /borrados.\nUso: /antidelete on | off`, [], 'menu')
+    return
+  }
+  settings.antiDelete = val === 'on'
+  saveGroupState()
+  await sendText(sock, from, val === 'on' ? '🚨 Anti-delete ACTIVADO. Voy a chivatear todos los borrados.' : '🚨 Anti-delete DESACTIVADO. Los guardo pero no los anuncio.', [], 'menu')
+  return
+}
+
+if (comando === 'borrados') {
+  if (!isGroup) return
+  const arr = (deletedBuffer.get(from) || []).slice().reverse() // recientes primero
+  if (!arr.length) {
+    await sendText(sock, from, '🗑️ No tengo mensajes borrados registrados en este grupo (o el bot reinició).', [], 'menu')
+    return
+  }
+  const cant = Math.min(arr.length, parseInt(args[0], 10) || 10)
+  const lines = arr.slice(0, cant).map((d, i) => {
+    const aut = displayNumber(d.original.key?.participant || '')
+    const txt = getText(d.original.message) || '_(media)_'
+    const cuando = new Date(d.ts).toLocaleString('es-CO', { hour12: false })
+    return `${i+1}. *@${aut}* (${cuando}):\n   ${txt.slice(0, 200)}`
+  }).join('\n\n')
+  const mentions = arr.slice(0, cant).map(d => d.original.key?.participant).filter(Boolean)
+  await sock.sendMessage(from, {
+    text: `🗑️ *MENSAJES BORRADOS (últimos ${cant})*\n\n${lines}`,
+    mentions
+  }, sendOptions())
+  return
+}
+
+// ── EVENTOS SEMANALES (handler) ──────────────────────────
+if (comando === 'weeklyevents') {
+  if (!isGroup || !(await ensureGroupMeta())) return
+  if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
+  const settings = getGroupSettings(from)
+  const val = (args[0] || '').toLowerCase()
+  if (!['on','off'].includes(val)) {
+    await sendText(sock, from, `🎉 *EVENTOS SEMANALES:* ${settings.weeklyEventsEnabled ? 'ON 🟢' : 'OFF 🔴'}\n\nLos domingos arrancan eventos. Al cerrar, premia con badge + karma.\nUso: /weeklyevents on | off`, [], 'menu')
+    return
+  }
+  settings.weeklyEventsEnabled = val === 'on'
+  saveGroupState()
+  await sendText(sock, from, `🎉 Eventos semanales ${val === 'on' ? 'ACTIVADOS' : 'DESACTIVADOS'}.`, [], 'menu')
+  return
+}
+
+if (comando === 'evento') {
+  if (!isGroup) return
+  const gstate = getGroupState(from)
+  if (!gstate.weeklyEvent) {
+    await sendText(sock, from, '🎉 No hay evento activo. Si los eventos están ON, se lanza automáticamente al cambiar de semana.', [], 'menu')
+    return
+  }
+  const ev = gstate.weeklyEvent
+  const tipo = WEEKLY_EVENT_TYPES.find(t => t.type === ev.type)
+  const users = gstate.stats?.users || {}
+  const top = Object.entries(users)
+    .map(([k, u]) => [k, tipo?.metric(u) || 0])
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+  const lines = top.length
+    ? top.map(([k, score], i) => `${i+1}. @${displayNumber(k)} — ${score}`).join('\n')
+    : '_aún nadie tiene score_'
+  await sock.sendMessage(from, {
+    text: `🏆 *EVENTO DE LA SEMANA — ${ev.label}*\nSemana: ${ev.week}\nMidiendo: *${ev.type}*\n\n*RANKING ACTUAL:*\n${lines}`,
+    mentions: top.map(([k]) => k.includes('@') ? k : `${k}@s.whatsapp.net`)
+  }, sendOptions())
+  return
+}
+
+// ── DETECTOR DE DRAMA ─────────────────────────────────────
+if (comando === 'dramadetector') {
+  if (!isGroup || !(await ensureGroupMeta())) return
+  if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
+  const settings = getGroupSettings(from)
+  const val = (args[0] || '').toLowerCase()
+  if (!['on','off'].includes(val)) {
+    await sendText(sock, from, `🚨 *DETECTOR DE DRAMA:* ${settings.dramaDetector ? 'ON 🟢' : 'OFF 🔴'}\n\nCuando ON, intervengo con IA si detecto pelea (palabras agresivas + 2 personas, ventana 60s).\nCooldown 10 min entre intervenciones.\nUso: /dramadetector on | off`, [], 'menu')
+    return
+  }
+  settings.dramaDetector = val === 'on'
+  saveGroupState()
+  await sendText(sock, from, val === 'on' ? '🚨 Detector de drama ACTIVADO.' : '🚨 Detector de drama DESACTIVADO.', [], 'menu')
+  return
+}
+
+// ── CAOS TOTAL ────────────────────────────────────────────
+// /caos [min] — solo creador del grupo o Ache. Bot se vuelve loco N minutos.
+if (comando === 'caos') {
+  if (!isGroup || !(await ensureGroupMeta())) return
+  const isGroupCreator = meta?.owner && sameJid(meta.owner, sender)
+  if (!isGroupCreator && !isAcheJid(sender) && !isOwner) {
+    await sendText(sock, from, '⚠️ Solo el creador del grupo o Ache pueden invocar el caos.', [], 'permiso')
+    return
+  }
+  const mins = Math.max(1, Math.min(30, parseInt(args[0], 10) || 5))
+  const settings = getGroupSettings(from)
+  settings.chaosUntil = Date.now() + mins * 60_000
+  saveGroupState()
+  await sendGif(sock, from, 'angry',
+`☠️ *MODO CAOS ACTIVADO* — ${mins} min de mierda
+Me voy a salir de mí. Voy a reaccionar a todo, voy a comentar al azar, voy a despertar al grupo a la fuerza.
+Si no aguantan, tomen agua antes 😈`, [])
+  return
+}
+
+// ── MEMORIA LARGA ─────────────────────────────────────────
+// /recordar [nota] — guarda nota sobre uno mismo
+// /recordar @user [nota] — admin guarda nota sobre otro
+// /olvidar — borra todas las notas propias
+// /perfilbot — muestra lo que el bot recuerda de ti
+if (comando === 'recordar') {
+  let memTarget = sender
+  let notaTexto = argText
+  if (target) {
+    // /recordar @user [nota] - solo admin u owner
+    if (!(await ensureGroupMeta())) return
+    if (!isAdmin && !isOwner) {
+      await sendText(sock, from, 'Solo admins pueden guardar notas de otros. /recordar [nota] guarda sobre ti.', [], 'permiso')
+      return
+    }
+    memTarget = target
+    notaTexto = args.filter(a => !a.startsWith('@') && !/^\d{6,}$/.test(a)).join(' ').trim()
+  }
+  if (!notaTexto) {
+    await sendText(sock, from, 'Ejemplo:\n• /recordar me gusta el cafe\n• /recordar @usuario odia los lunes (admin)', [], 'menu')
+    return
+  }
+  if (notaTexto.length > 200) notaTexto = notaTexto.slice(0, 200) + '…'
+  const p = getUserProfile(memTarget)
+  p.notes.push(notaTexto)
+  if (p.notes.length > 20) p.notes = p.notes.slice(-20)
+  await saveUserMemory()
+  await sendText(sock, from, `🧠 Guardado en memoria sobre @${displayNumber(memTarget)}:\n_"${notaTexto}"_`, [memTarget], 'menu')
+  return
+}
+
+if (comando === 'olvidar') {
+  const p = getUserProfile(sender)
+  p.notes = []
+  p.likes = []
+  p.dislikes = []
+  await saveUserMemory()
+  await sendText(sock, from, `🧹 Borré todo lo que recordaba de ti, @${senderNumber}. Empezamos de cero.`, [sender], 'menu')
+  return
+}
+
+if (comando === 'perfilbot') {
+  const memTarget = target || sender
+  const p = getUserProfile(memTarget)
+  const parts = []
+  if (p.name) parts.push(`*Nombre:* ${p.name}`)
+  if (p.nickname) parts.push(`*Apodo:* ${p.nickname}`)
+  parts.push(`*Interacciones:* ${p.interactions || 0}`)
+  if (p.notes?.length) parts.push(`\n*🧠 Notas:*\n${p.notes.map(n => `• ${n}`).join('\n')}`)
+  else parts.push(`\n_No tengo notas guardadas. Usa /recordar [algo] para que recuerde._`)
+  if (p.likes?.length) parts.push(`\n*👍 Le gusta:* ${p.likes.join(', ')}`)
+  if (p.dislikes?.length) parts.push(`*👎 No le gusta:* ${p.dislikes.join(', ')}`)
+  await sendText(sock, from, `🧠 *MEMORIA SOBRE @${displayNumber(memTarget)}*\n\n${parts.join('\n')}`, [memTarget], 'perfil')
+  return
+}
+
+// ── ANTI-ABURRIMIENTO ─────────────────────────────────────
+if (comando === 'antiaburrimiento') {
+  if (!isGroup || !(await ensureGroupMeta())) return
+  if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
+  const settings = getGroupSettings(from)
+  const val = (args[0] || '').toLowerCase()
+  if (!['on','off'].includes(val)) {
+    await sendText(sock, from, `🎲 *ANTI-ABURRIMIENTO:* ${settings.antiBoredom ? 'ON 🟢' : 'OFF 🔴'} (umbral: ${settings.boredomMinutes}min)\n\nCuando está ON y el grupo lleva ${settings.boredomMinutes} min en silencio, lanzo un juego o roast random.\nUso: /antiaburrimiento on | off [minutos]`, [], 'antiaburrimiento')
+    return
+  }
+  settings.antiBoredom = val === 'on'
+  const m = parseInt(args[1], 10)
+  if (Number.isFinite(m) && m >= 5 && m <= 720) settings.boredomMinutes = m
+  saveGroupState()
+  await sendText(sock, from, val === 'on'
+    ? `🎲 *ANTI-ABURRIMIENTO ON* — voy a despertar el grupo si lleva ${settings.boredomMinutes} min muerto.`
+    : `🎲 *ANTI-ABURRIMIENTO OFF* — los dejo morirse en silencio.`,
+    [], 'antiaburrimiento')
+  return
+}
+
+// ── TÍTULOS DINÁMICOS ─────────────────────────────────────
+// /titulos — calcula títulos del grupo según stats acumuladas.
+if (comando === 'titulos') {
+  if (!isGroup || !(await ensureGroupMeta())) return
+  const state = getGroupState(from)
+  const users = state.stats?.users || {}
+  const karmaMap = (karmaData?.[from] || {})
+
+  const entries = Object.entries(users).map(([num, u]) => ({
+    num,
+    messages: u.messages || 0,
+    commands: u.commands || 0,
+    audio: u.audio || 0,
+    images: u.images || 0,
+    stickers: u.stickers || 0,
+    words: u.words || 0,
+    lastSeen: u.lastSeen || 0,
+    karma: karmaMap[`${num}@s.whatsapp.net`]?.points ?? karmaMap[num]?.points ?? 0,
+  }))
+
+  if (entries.length < 3) {
+    await sendText(sock, from, 'Aún no hay suficiente actividad para repartir títulos 😏\nQue la gente escriba más y volvemos.', [], 'titulos')
+    return
+  }
+
+  const topBy = (key) => [...entries].sort((a, b) => b[key] - a[key])[0]
+  const bottomBy = (key) => [...entries].sort((a, b) => a[key] - b[key])[0]
+  const dayAgo = Date.now() - 24 * 60 * 60 * 1000
+
+  // Stats por día (usar para drama queen — últimos msgs)
+  const recentMsgs = (chatMemory[from]?.messages || []).filter(m => (m.ts || 0) >= dayAgo)
+  const recentByUser = {}
+  for (const m of recentMsgs) recentByUser[m.sender] = (recentByUser[m.sender] || 0) + 1
+  const dramaQueen = Object.entries(recentByUser).sort((a, b) => b[1] - a[1])[0]
+
+  const titulos = []
+  const usados = new Set()
+  const add = (titulo, emoji, ent, extra = '') => {
+    if (!ent || !ent.num || usados.has(ent.num)) return
+    titulos.push(`${emoji} *${titulo}* — @${ent.num}${extra ? ` (${extra})` : ''}`)
+    usados.add(ent.num)
+  }
+
+  add('Rey/Reina del Chat', '👑', topBy('messages'), `${topBy('messages').messages} msgs`)
+  add('Botaholic', '🤖', topBy('commands'), `${topBy('commands').commands} cmds`)
+  add('Fotógrafo del Grupo', '📸', topBy('images'), `${topBy('images').images} fotos`)
+  add('Sticker Spammer', '🖼️', topBy('stickers'), `${topBy('stickers').stickers} stickers`)
+  add('Locutor del Grupo', '🎙️', topBy('audio'), `${topBy('audio').audio} audios`)
+  add('Favorito/a del Bot', '💫', topBy('karma'), `${topBy('karma').karma} karma`)
+  add('Hijo/a Maldito/a', '💀', bottomBy('karma'), `${bottomBy('karma').karma} karma`)
+  if (dramaQueen) {
+    const dq = entries.find(e => e.num === dramaQueen[0])
+    add('Drama Queen del Día', '🎭', dq, `${dramaQueen[1]} msgs hoy`)
+  }
+
+  // Mentions para que WhatsApp renderice @username
+  const mentions = [...usados].map(n => `${n}@s.whatsapp.net`)
+  const body = `🏆 *TÍTULOS DEL GRUPO* 🏆\n\n${titulos.join('\n')}\n\n_Los títulos se recalculan en cada uso._`
+  await sock.sendMessage(from, { text: body, mentions }, sendOptions())
+  return
+}
+
+// ── ROAST BATTLE ──────────────────────────────────────────
+// /roastbattle @usuario — bot roastea a ambos 3 rondas y elige ganador.
+if (comando === 'roastbattle') {
+  if (!isGroup || !(await ensureGroupMeta())) return
+  if (!target) {
+    await sock.sendMessage(from, { text: 'Ejemplo: /roastbattle @usuario\n_Te enfrento contra otro miembro en 3 rondas._' }, sendOptions())
+    return
+  }
+  if (sameJid(target, sender)) {
+    await sock.sendMessage(from, { text: 'No te puedes roastear a ti mismo, payaso 😏' }, sendOptions())
+    return
+  }
+  // Escudo: no permitir contra Ache (ya cubierto por el escudo global)
+  const aNum = displayNumber(sender)
+  const bNum = displayNumber(target)
+  const aMsgs = (chatMemory[from]?.messages || []).filter(m => m.sender === aNum).slice(-25).map(m => m.text).join('\n') || '(sin mensajes)'
+  const bMsgs = (chatMemory[from]?.messages || []).filter(m => m.sender === bNum).slice(-25).map(m => m.text).join('\n') || '(sin mensajes)'
+
+  await sock.sendMessage(from, {
+    text: `🥊 *ROAST BATTLE* 🥊\n@${aNum}  vs  @${bNum}\n3 rondas. Sin piedad. Empezamos...`,
+    mentions: [sender, target]
+  }, sendOptions())
+
+  const rondas = []
+  for (let i = 1; i <= 3; i++) {
+    try {
+      const res = await groq.chat.completions.create({
+        model: 'llama-3.3-70b-versatile',
+        max_tokens: 500,
+        temperature: 0.95,
+        messages: [
+          { role: 'system', content: 'Eres Botsito, juez y participante de un roast battle colombiano. En cada ronda escribes DOS roasts COMPLETOS (uno contra cada participante) con humor negro fuerte. Formato exacto:\n👊 RONDA X\n→ @A: <roast a A en 1-2 oraciones COMPLETAS>\n→ @B: <roast a B en 1-2 oraciones COMPLETAS>\n\nNO dejes ningún roast a la mitad.' },
+          { role: 'user', content: `Ronda ${i} de 3.\n@A (${aNum}) mensajes recientes:\n${aMsgs}\n\n@B (${bNum}) mensajes recientes:\n${bMsgs}\n\nEscribe la ronda ${i} COMPLETA.` }
+        ]
+      })
+      const r = res.choices[0]?.message?.content?.trim() || ''
+      const formateado = r.replace(/@A\b/g, `@${aNum}`).replace(/@B\b/g, `@${bNum}`)
+      rondas.push(formateado)
+      await sock.sendMessage(from, { text: formateado, mentions: [sender, target] }, sendOptions())
+    } catch (e) {
+      console.log(`Error ronda ${i}:`, e.message)
+    }
+  }
+
+  // Veredicto final
+  try {
+    const res = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
+      max_tokens: 400,
+      temperature: 0.9,
+      messages: [
+        { role: 'system', content: 'Eres juez de roast battle. Lee las 3 rondas y declara un ganador entre @A y @B con explicación de 3-4 oraciones COMPLETAS. Humor negro colombiano. Termina con "GANADOR: @X" claramente.' },
+        { role: 'user', content: `@A=${aNum}  @B=${bNum}\nRondas:\n${rondas.join('\n\n')}\n\nDeclara ganador con explicación completa.` }
+      ]
+    })
+    const veredicto = (res.choices[0]?.message?.content || '').replace(/@A\b/g, `@${aNum}`).replace(/@B\b/g, `@${bNum}`)
+    // Decide ganador por menciones del veredicto
+    const aMentions = (veredicto.match(new RegExp(`@${aNum}`, 'g')) || []).length
+    const bMentions = (veredicto.match(new RegExp(`@${bNum}`, 'g')) || []).length
+    const ganador = aMentions >= bMentions ? sender : target
+    addKarma(from, ganador, 8)
+    addKarma(from, sameJid(ganador, sender) ? target : sender, -3)
+    await sock.sendMessage(from, {
+      text: `🏆 *VEREDICTO*\n${veredicto}`,
+      mentions: [sender, target]
+    }, sendOptions())
+  } catch (e) {
+    console.log('Error veredicto:', e.message)
+  }
+  return
+}
+
+// ── APAGAR / PRENDER BOT EN ESTE GRUPO ────────────────────
+if (comando === 'botoffhere' || comando === 'botonhere') {
+  if (!isGroup || !(await ensureGroupMeta())) return
+  // Solo owner o admin pueden apagar/prender por grupo
+  if (!isOwner && !(await requireAdmin(sock, from, sender, isOwner, meta))) return
+  const settings = getGroupSettings(from)
+  settings.botDisabledHere = comando === 'botoffhere'
+  saveGroupState()
+  if (settings.botDisabledHere) {
+    await sendText(sock, from, '💤 Botsito desactivado *solo en este grupo*. Solo el owner sigue pudiendo dar comandos. Reactiva con */botonhere*.', [], 'botoffhere')
+  } else {
+    await sendText(sock, from, '✅ Botsito reactivado en este grupo. Volvimos al ruido 😈', [], 'botonhere')
+  }
+  return
+}
+
+// ── MODO GOD (IA en casi todas las respuestas) ────────────
+if (comando === 'godmode') {
+  if (!isGroup || !(await ensureGroupMeta())) return
+  if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
+  const settings = getGroupSettings(from)
+  const val = (args[0] || '').toLowerCase()
+  if (!['on','off'].includes(val)) {
+    await sendText(sock, from, `🧠 *MODO GOD:* ${settings.godmode ? 'ON 🟢' : 'OFF 🔴'}\n\nCuando está ON, el bot comenta con IA ~55% de los mensajes (cooldown 25s).\nUso: /godmode on | off`, [], 'godmode')
+    return
+  }
+  settings.godmode = val === 'on'
+  saveGroupState()
+  await sendText(sock, from, val === 'on'
+    ? '🧠 *MODO GOD ACTIVADO* — voy a comentar con IA. Si los tokens te preocupan, apágalo con /godmode off.'
+    : '🧠 *MODO GOD DESACTIVADO* — vuelvo a estar tranquilo.',
+    [], 'godmode')
+  return
+}
+
+// ── PERSONALIDAD DEL BOT ──────────────────────────────────
+if (comando === 'personalidad') {
+  if (!isGroup || !(await ensureGroupMeta())) return
+  if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
+  const settings = getGroupSettings(from)
+  const opciones = Object.keys(PERSONALITY_PRESETS)
+  const pedido = (args[0] || '').toLowerCase()
+  if (!opciones.includes(pedido)) {
+    const lista = opciones.map(k => `• /personalidad ${k} — ${PERSONALITY_PRESETS[k].label}`).join('\n')
+    await sendText(sock, from, `🎭 *PERSONALIDAD ACTUAL:* ${settings.personality || 'toxico'}\n\nOpciones:\n${lista}`, [], 'menu')
+    return
+  }
+  settings.personality = pedido
+  saveGroupState()
+  await sendText(sock, from, `🎭 Personalidad cambiada a *${PERSONALITY_PRESETS[pedido].label}*. Los próximos chats van a sonar diferente.`, [], 'menu')
+  return
+}
+
+// ── ANTI-SPAM GLOBAL (solo owner) ─────────────────────────
+if (comando === 'antispamon' || comando === 'antispamoff') {
+  if (!isOwner) {
+    await sendText(sock, from, '🚫 Solo el owner puede activar/desactivar el anti-spam global.', [], 'permiso')
+    return
+  }
+  CONFIG.antiSpamGlobal = comando === 'antispamon'
+  const estado = CONFIG.antiSpamGlobal ? '🟢 ACTIVADO' : '🔴 DESACTIVADO'
+  await sendText(sock, from, `🚨 *ANTI-SPAM GLOBAL ${estado}*\n\nAplica a TODOS los grupos prioritarios.\nDetecta: repetición, flood, links sospechosos.`, [], 'antiflood')
   return
 }
 
@@ -3593,19 +5629,36 @@ if (comando === 'tempban') {
   if (!(await requireBotAdmin(sock, from, isBotAdmin))) return
   if (!target) { await sendText(sock, from, 'Ejemplo: /tempban @usuario 10m razon opcional', [], 'tempban'); return }
   const durationMs = parseDurationMs(args.find(a => /^\d+(s|seg|m|min|h|d)?$/i.test(a)) || '10m')
-  getGroupState(from).tempBans[safeNormalizeJid(target)] = { until: Date.now() + durationMs, by: sender, reason: argText || 'sin razon' }
+  const targetNorm = safeNormalizeJid(target)
+  getGroupState(from).tempBans[targetNorm] = {
+    until: Date.now() + durationMs,
+    by: sender,
+    reason: argText || 'sin razon',
+    targetJid: target, // guardamos el JID original por si difiere del normalizado
+  }
   saveGroupState()
   const targetP = findParticipant(meta, target)
   await updateParticipant(sock, from, participantActionJid(targetP, target), 'remove')
-  await sendGif(sock, from, 'tempban', `@${displayNumber(target)} fue baneado temporalmente por ${Math.ceil(durationMs / 60000)} min.`, [target])
-  setTimeout(() => sock.groupParticipantsUpdate(from, [target], 'add').catch(() => {}), Math.min(durationMs, 24 * 60 * 60 * 1000))
+  const mins = Math.ceil(durationMs / 60000)
+  await sendGif(sock, from, 'tempban', `🚫 @${displayNumber(target)} fue baneado por ${mins} min.\nVolverá automáticamente cuando expire el tiempo.`, [target])
+  scheduleTempbanReadd(sock, from, targetNorm)
   return
 }
 
 if (comando === 'tienda') {
   const items = getShopItems(from)
-  const lines = Object.entries(items).map(([id, item]) => `/${id} - ${item.title}: ${item.price} karma\n${item.description}`)
-  await sendGif(sock, from, 'tienda', `*Tienda de Botsito*\n\nCompra con karma usando /comprar [item]\n\n${lines.join('\n\n')}`, [])
+  const karma = getKarma(from, sender)
+  const lines = Object.entries(items).map(([id, item]) =>
+    `${item.emoji || '•'} *${item.title}* — ${item.price} karma\n   _${item.description}_\n   Compra: /comprar ${id}`
+  )
+  await sendGif(sock, from, 'tienda',
+`🛒 *TIENDA DE BOTSITO*
+Tu saldo: *${karma} karma*
+
+${lines.join('\n\n')}
+
+_Usa /comprar [item] para adquirir._
+_Mira tus compras en /inventario._`, [])
   return
 }
 
@@ -3614,18 +5667,58 @@ if (comando === 'comprar') {
   const item = getShopItems(from)[itemId]
   if (!item) { await sendText(sock, from, 'Ese item no existe. Mira /tienda.', [], 'comprar'); return }
   const balance = getKarma(from, sender)
-  if (balance < item.price) { await sendText(sock, from, `Te faltan ${item.price - balance} puntos de karma para comprar ${item.title}.`, [], 'comprar'); return }
+  if (balance < item.price) { await sendText(sock, from, `Te faltan *${item.price - balance}* karma para comprar ${item.title}.`, [], 'comprar'); return }
   addKarma(from, sender, -item.price)
   addInventoryItem(sender, itemId)
-  await sendGif(sock, from, 'comprar', `Compra realizada: *${item.title}*.\nSaldo restante: ${getKarma(from, sender)} karma.`, [sender])
+
+  // Efectos instantáneos según el item
+  const p = getUserProfile(sender)
+  let efecto = ''
+  if (itemId === 'boostkarma') {
+    addKarma(from, sender, 20)
+    efecto = `\n💥 +20 karma aplicados. Saldo: ${getKarma(from, sender)}.`
+  } else if (itemId === 'escudoroast') {
+    p.shieldUntil = Date.now() + 60 * 60_000
+    await saveUserMemory()
+    efecto = `\n🛡️ Escudo activado por 1h.`
+  } else if (itemId === 'vidaextra') {
+    p.extraLifeUntil = Date.now() + 24 * 60 * 60_000
+    await saveUserMemory()
+    efecto = `\n🌱 Vida extra activa 24h. Si te kickean, te re-añado.`
+  } else if (itemId === 'tarjetaroast') {
+    p.nuclearCards = (p.nuclearCards || 0) + 1
+    await saveUserMemory()
+    efecto = `\n🃏 Tarjeta nuclear obtenida (${p.nuclearCards}).`
+  }
+
+  await sendGif(sock, from, 'comprar', `✅ Compra realizada: *${item.title}* ${item.emoji || ''}.\nSaldo restante: ${getKarma(from, sender)} karma.${efecto}`, [sender])
   return
 }
 
 if (comando === 'inventario') {
   const p = getUserProfile(target || sender)
   const inv = Array.isArray(p.inventory) ? p.inventory : []
-  const lines = inv.length ? inv.slice(-20).map((x, i) => `${i + 1}. ${x.id}`).join('\n') : 'Inventario vacio.'
-  await sendGif(sock, from, 'inventario', `*Inventario de @${displayNumber(target || sender)}*\n\n${lines}`, [target || sender])
+  const items = getShopItems(from)
+  // Contar repeticiones
+  const counts = {}
+  for (const x of inv) counts[x.id] = (counts[x.id] || 0) + 1
+  const lines = Object.entries(counts).map(([id, n]) => {
+    const it = items[id]
+    const titulo = it ? it.title : id
+    const emoji = it?.emoji || '•'
+    return `${emoji} *${titulo}* ${n > 1 ? `× ${n}` : ''}`
+  })
+  // Estado de efectos activos
+  const efectos = []
+  if (p.shieldUntil > Date.now()) efectos.push(`🛡️ Escudo activo: ${Math.ceil((p.shieldUntil - Date.now())/60000)} min restantes`)
+  if (p.extraLifeUntil > Date.now()) efectos.push(`🌱 Vida extra: ${Math.ceil((p.extraLifeUntil - Date.now())/3600000)} h restantes`)
+  if (p.nuclearCards > 0) efectos.push(`🃏 Tarjetas nucleares: ${p.nuclearCards}`)
+  if ((p.badges || []).length) efectos.push(`🏆 Badges: ${p.badges.length}`)
+
+  const body = lines.length
+    ? `🎒 *INVENTARIO de @${displayNumber(target || sender)}*\n\n${lines.join('\n')}\n${efectos.length ? '\n*ACTIVOS:*\n' + efectos.join('\n') : ''}`
+    : `🎒 Inventario vacío de @${displayNumber(target || sender)}.`
+  await sendGif(sock, from, 'inventario', body, [target || sender])
   return
 }
 
@@ -4571,46 +6664,61 @@ if (comando === 'boton' && isOwner) {
    // ── PLAY ──────────────────────────────────────
 if (comando === 'play') {
   if (!argText) {
-    await sock.sendMessage(from, { text: 'Ejemplo: /play bad bunny titi me pregunto' }, sendOptions())
+    await sock.sendMessage(from, { text: 'Ejemplo: /play bad bunny titi me pregunto\n\nVariantes:\n• /play archivo [canción] — manda como audio normal\n• /play [canción] — manda como nota de voz (default)' }, sendOptions())
     return
   }
 
-  await sock.sendMessage(from, { text: `🔍 Buscando: *${argText}*...` }, sendOptions())
+  // Modo: archivo (audio normal) o voz/default (ptt)
+  let asPtt = true
+  let queryArgs = args.slice()
+  if (queryArgs[0] && /^(archivo|file|audio|normal)$/i.test(queryArgs[0])) {
+    asPtt = false
+    queryArgs.shift()
+  }
+  const query = queryArgs.join(' ').trim() || argText
+
+  await sock.sendMessage(from, { text: `🔍 Buscando: *${query}*...` }, sendOptions())
 
   let playDir = null
   try {
     const ytDlp = await ensureYtDlp()
-    const search = `scsearch1:${argText}`
+    const search = `ytsearch1:${query}`
 
     let info = {}
     try {
       const raw = await ytDlp.execPromise([
         search,
-        '--print', '%(title)s|%(uploader)s|%(duration_string)s|%(upload_date)s|%(ext)s|%(thumbnail)s',
+        '--print', '%(title)s|%(uploader)s|%(channel)s|%(duration_string)s|%(upload_date)s|%(ext)s|%(thumbnail)s|%(webpage_url)s|%(view_count)s',
         '--skip-download', '--no-playlist', '--no-warnings'
       ], { windowsHide: true, maxBuffer: 1024 * 512 })
 
       const line = raw.trim().split('\n').filter(Boolean).pop() || ''
-      const [title, uploader, duration, date, ext, thumbnail] = line.split('|')
+      const [title, uploader, channel, duration, date, ext, thumbnail, url, views] = line.split('|')
       info = {
-        title: title || argText,
+        title: title || query,
         uploader: uploader || 'Desconocido',
+        channel: (channel && channel !== 'NA') ? channel : (uploader || 'Desconocido'),
         duration: duration || '?',
         date: date ? `${date.slice(6,8)}/${date.slice(4,6)}/${date.slice(0,4)}` : '?',
         ext: ext || 'mp3',
-        thumbnail: thumbnail?.trim() || null
+        thumbnail: thumbnail?.trim() || null,
+        url: (url && /^https?:\/\//.test(url)) ? url.trim() : null,
+        views: views && /^\d+$/.test(views) ? Number(views).toLocaleString('es-CO') : null,
       }
     } catch {
-      info = { title: argText, uploader: 'Desconocido', duration: '?', date: '?', ext: 'mp3', thumbnail: null }
+      info = { title: query, uploader: 'Desconocido', channel: 'Desconocido', duration: '?', date: '?', ext: 'mp3', thumbnail: null, url: null, views: null }
     }
 
     const infoText =
       `🎵 *Canción encontrada*\n\n` +
       `📀 *Título:* ${info.title}\n` +
       `🎤 *Artista:* ${info.uploader}\n` +
+      `📺 *Canal:* ${info.channel}\n` +
       `⏱ *Duración:* ${info.duration}\n` +
+      (info.views ? `👁️ *Vistas:* ${info.views}\n` : '') +
       `📅 *Lanzamiento:* ${info.date}\n` +
-      `🎧 *Formato:* ${info.ext.toUpperCase()}\n\n` +
+      (info.url ? `🔗 *URL:* ${info.url}\n` : '') +
+      `📤 *Modo:* ${asPtt ? '🎙️ nota de voz' : '🎧 audio normal'}\n\n` +
       `⬇️ Descargando...`
 
     if (info.thumbnail) {
@@ -4625,19 +6733,51 @@ if (comando === 'play') {
       await sock.sendMessage(from, { text: infoText }, sendOptions())
     }
 
-    const result = await downloadYoutubeAudio(argText)
+    const result = await downloadYoutubeAudio(query)
     playDir = result.dir
 
+    // Nota de voz requiere opus container. Si no es ogg/opus y vamos a mandar como ptt,
+    // re-codificamos con ffmpeg al vuelo (yt-dlp ya nos da mp3 normalmente).
+    let audioBuffer = result.audio
+    let mimetype = result.mimetype || 'audio/mpeg'
+    if (asPtt) {
+      try {
+        const tmpIn = path.join(os.tmpdir(), `play_in_${Date.now()}.bin`)
+        const tmpOut = path.join(os.tmpdir(), `play_out_${Date.now()}.ogg`)
+        await fs.writeFile(tmpIn, audioBuffer)
+        await new Promise((resolve, reject) => {
+          const ff = spawn(ffmpegPath, [
+            '-y', '-i', tmpIn,
+            '-vn',
+            '-c:a', 'libopus',
+            '-b:a', '64k',
+            '-ar', '48000',
+            '-application', 'voip',
+            tmpOut,
+          ])
+          ff.on('close', code => code === 0 ? resolve() : reject(new Error(`ffmpeg ${code}`)))
+          ff.on('error', reject)
+        })
+        audioBuffer = await fs.readFile(tmpOut)
+        mimetype = 'audio/ogg; codecs=opus'
+        await fs.unlink(tmpIn).catch(() => {})
+        await fs.unlink(tmpOut).catch(() => {})
+      } catch (e) {
+        console.log('Re-encode a ptt falló, mando como audio normal:', e.message)
+        asPtt = false
+      }
+    }
+
     await sock.sendMessage(from, {
-      audio: result.audio,
-      mimetype: result.mimetype || 'audio/mpeg',
-      ptt: false
+      audio: audioBuffer,
+      mimetype,
+      ptt: asPtt,
     }, sendOptions())
 
   } catch (e) {
     console.log('Error play:', e?.message)
     await sock.sendMessage(from, {
-      text: `❌ No pude descargar *${argText}*.\nIntenta con otro nombre o revisa que exista en SoundCloud.`
+      text: `❌ No pude descargar *${query}*.\nIntenta con otro nombre o sé más específico (artista + canción).`
     }, sendOptions())
   } finally {
     if (playDir) await fs.rm(playDir, { recursive: true, force: true }).catch(() => {})
@@ -4646,25 +6786,65 @@ if (comando === 'play') {
 }
             // ── SHIP ──────────────────────────────────────
             if (comando === 'ship') {
-              if (!target) { await sendText(sock, from, 'Ejemplo: /ship @usuario', [], 'ship'); return }
-              const pct = Math.floor(Math.random() * 101)
-              const label = pct > 80 ? 'ALERTA: esto ya es peligroso, van a terminar cogiendo o matándose 😏🔥' :
-                pct > 60 ? 'Química fuerte... demasiado fuerte para ser sano 🫦' :
-                pct > 40 ? 'Hay tensión, no se hagan los pendejos 😌' :
-                pct > 20 ? 'Algo hay... pero probablemente termine mal 🫣' :
-                'Compatibilidad de mierda pero al menos da risa 😭'
-              const ships = [
-                `${label}\n@${senderNumber} y @${targetNumber} tienen *${pct}%* de compatibilidad. Que Dios los agarre confesados.`,
-                `El sistema analizó a @${senderNumber} y @${targetNumber}: *${pct}%* de compatibilidad.\nRiesgo de embarazo emocional: alto 😏`,
-                `@${senderNumber} x @${targetNumber} = *${pct}%*\nEl bot ya está preparando el ataúd por si se enamoran y se destruyen mutuamente 🔥`,
-                `Compatibilidad calculada: *${pct}%*.\nRecomendación: o se cogen o se bloquean, no hay punto medio con esta vaina 🫦`,
-                `El algoritmo dice que @${senderNumber} y @${targetNumber} tienen *${pct}%*... esto no va a terminar bien, lo presiento 😭`,
-                `@${senderNumber} y @${targetNumber} fueron shippeados por el caos: *${pct}%* de compatibilidad.\nQue comience el trauma compartido 🔥`,
-                `Detectada *${pct}%* de química entre @${senderNumber} y @${targetNumber}.\nEl chat ya está haciendo apuestas de cuánto duran antes de pelearse 🫣`,
-                `El bot registró: @${senderNumber} y @${targetNumber} tienen *${pct}%*.\nSi terminan juntos, no digan que no les advertí, maricas 😏`
+              if (!target) { await sendText(sock, from, 'Ejemplo: /ship @usuario\n_También: /ship @user1 @user2 para shippearlos entre ellos._', [], 'ship'); return }
+
+              // Soporta /ship @a @b — si hay 2 mentions, shippeamos a esos dos
+              const allMentions = getMentions(msg.message)
+              let userA = sender, userB = target
+              if (allMentions.length >= 2 && !sameJid(allMentions[0], allMentions[1])) {
+                userA = allMentions[0]
+                userB = allMentions[1]
+              }
+              const aNum = displayNumber(userA)
+              const bNum = displayNumber(userB)
+
+              // Análisis real basado en chatMemory del grupo
+              const msgs = (chatMemory[from]?.messages || []).slice(-500)
+              const aMsgs = msgs.filter(m => m.sender === aNum)
+              const bMsgs = msgs.filter(m => m.sender === bNum)
+              const aMentionsB = aMsgs.filter(m => new RegExp(`(@${bNum}|\\b${bNum.slice(-4)}\\b)`).test(m.text || '')).length
+              const bMentionsA = bMsgs.filter(m => new RegExp(`(@${aNum}|\\b${aNum.slice(-4)}\\b)`).test(m.text || '')).length
+              const interacciones = aMentionsB + bMentionsA
+              const ambosActivos = aMsgs.length > 5 && bMsgs.length > 5
+
+              // Cálculo: base por interacciones + ajuste por actividad + jitter
+              let pct
+              let breakdown = ''
+              if (interacciones === 0 && !ambosActivos) {
+                pct = 10 + Math.floor(Math.random() * 25)
+                breakdown = '_(sin datos reales de interacción, ship por feeling)_'
+              } else {
+                const base = Math.min(70, interacciones * 6) + (ambosActivos ? 10 : 0)
+                const jitter = Math.floor(Math.random() * 25) - 5
+                pct = Math.max(5, Math.min(99, base + jitter))
+                breakdown = `_${aMentionsB} menciones de @${aNum} → @${bNum}, ${bMentionsA} al revés, ${interacciones} interacciones totales._`
+              }
+
+              const label = pct > 85 ? '🔥🔥 ESTO YA ES MATRIMONIO ENCUBIERTO' :
+                pct > 70 ? '🔥 ALERTA: química fuerte, peligrosa' :
+                pct > 55 ? '🫦 Hay algo claro, no se hagan los pendejos' :
+                pct > 35 ? '😌 Tibios, ni para shippearlos bien' :
+                pct > 15 ? '🫣 Casi nada, casi enemigos' :
+                '💀 Compatibilidad de mierda, pero da risa'
+
+              const historias = [
+                `Se conocen, se ignoran, se buscan, se vuelven a ignorar. Patrón clásico de quienes terminan cogiendo a los 6 meses.`,
+                `El grupo sabe lo que va a pasar antes que ellos. Y va a pasar.`,
+                `Tienen esa tensión de los que se odian a propósito porque les da miedo lo que sienten.`,
+                `Conexión rara: ni amigos, ni novios, ni indiferentes. La categoría "vamos a terminar mal".`,
+                `Si esto termina en algo, va a ser un desastre delicioso de presenciar.`,
               ]
-              const shipMsg = pickFresh(ships, `ship:${sender}:${target}`, recentBotReplies, 4)
-              await sendGif(sock, from, 'ship', shipMsg, [sender, target])
+
+              const shipMsg =
+`💞 *SHIP DE BOTSITO*
+
+@${aNum}  x  @${bNum}
+Compatibilidad: *${pct}%*  ${label}
+
+${breakdown}
+
+🪞 ${pick(historias)}`
+              await sendGif(sock, from, 'ship', shipMsg, [userA, userB])
               return
             }
 
@@ -5559,11 +7739,25 @@ try {
     // ── KICK/BANEAR ────────────────────────────────
             if (comando === 'kick' || comando === 'banear') {
               if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
-              if (!target) { 
-                await sendText(sock, from, `Ejemplo: /${comando} @usuario`, [], comando); 
-                return 
+              if (!target) {
+                await sendText(sock, from, `Ejemplo: /${comando} @usuario`, [], comando);
+                return
               }
               if (!(await requireBotAdmin(sock, from, isBotAdmin))) return
+
+              // VIDA EXTRA: si el target tiene vida activa, NO se puede kickear
+              const targetVidaP = getUserProfile(target)
+              if (targetVidaP.extraLifeUntil && targetVidaP.extraLifeUntil > Date.now() && !isAcheJid(sender) && !isOwner) {
+                const mins = Math.ceil((targetVidaP.extraLifeUntil - Date.now()) / 60000)
+                // Consumir la vida extra
+                targetVidaP.extraLifeUntil = 0
+                await saveUserMemory()
+                await sock.sendMessage(from, {
+                  text: `🌱 *VIDA EXTRA USADA* — @${displayNumber(target)} tenía vida extra (${mins} min restantes). El kick fue bloqueado y se consumió 1 vida.`,
+                  mentions: [target]
+                }, sendOptions())
+                return
+              }
 
               const targetP = findParticipant(meta, target)
               const jidToRemove = participantActionJid(targetP, target)

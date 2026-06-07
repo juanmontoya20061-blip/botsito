@@ -1,0 +1,340 @@
+// ============================================================
+// POSTGRES — pool de conexión + helpers
+//
+// Se activa si existe DATABASE_URL en .env.
+// Si no está, isEnabled() devuelve false y la app sigue con JSON local.
+// ============================================================
+
+const { Pool } = require('pg')
+
+const DATABASE_URL = process.env.DATABASE_URL || ''
+
+let pool = null
+
+function isEnabled() {
+  return !!DATABASE_URL
+}
+
+function getPool() {
+  if (!isEnabled()) return null
+  if (pool) return pool
+  pool = new Pool({
+    connectionString: DATABASE_URL,
+    // Railway externa requiere SSL pero sin verificación estricta del cert.
+    ssl: { rejectUnauthorized: false },
+    max: 10,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 10_000,
+  })
+  pool.on('error', (err) => {
+    console.log('Postgres pool error:', err.message)
+  })
+  return pool
+}
+
+async function query(text, params = []) {
+  const p = getPool()
+  if (!p) return null
+  try {
+    const res = await p.query(text, params)
+    return res
+  } catch (e) {
+    console.log('Postgres query error:', e.message, '\nSQL:', text.slice(0, 120))
+    throw e
+  }
+}
+
+async function close() {
+  if (pool) {
+    await pool.end().catch(() => {})
+    pool = null
+  }
+}
+
+// ── SCHEMA: crea las tablas si no existen ──
+const SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS karma (
+  group_jid TEXT NOT NULL,
+  user_jid  TEXT NOT NULL,
+  points    INTEGER NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (group_jid, user_jid)
+);
+CREATE INDEX IF NOT EXISTS karma_user_idx ON karma(user_jid);
+
+CREATE TABLE IF NOT EXISTS marriages (
+  jid1 TEXT NOT NULL,
+  jid2 TEXT NOT NULL,
+  since TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (jid1, jid2)
+);
+CREATE INDEX IF NOT EXISTS marriages_j1_idx ON marriages(jid1);
+CREATE INDEX IF NOT EXISTS marriages_j2_idx ON marriages(jid2);
+
+CREATE TABLE IF NOT EXISTS users (
+  user_key TEXT PRIMARY KEY,
+  data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS group_state (
+  group_jid TEXT PRIMARY KEY,
+  data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS chat_memory (
+  group_jid TEXT NOT NULL,
+  msg_idx INTEGER NOT NULL,
+  sender TEXT,
+  text TEXT,
+  mtype TEXT,
+  ts BIGINT,
+  PRIMARY KEY (group_jid, msg_idx)
+);
+CREATE INDEX IF NOT EXISTS chat_memory_group_ts_idx ON chat_memory(group_jid, ts);
+
+CREATE TABLE IF NOT EXISTS chat_memory_meta (
+  group_jid TEXT PRIMARY KEY,
+  name TEXT,
+  next_msg_idx INTEGER NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+`
+
+async function ensureSchema() {
+  if (!isEnabled()) return false
+  try {
+    await query(SCHEMA_SQL)
+    console.log('Postgres schema OK')
+    return true
+  } catch (e) {
+    console.log('Postgres ensureSchema error:', e.message)
+    return false
+  }
+}
+
+// ── KARMA ──
+async function pgLoadKarma() {
+  const res = await query('SELECT group_jid, user_jid, points FROM karma')
+  if (!res) return null
+  const out = {}
+  for (const r of res.rows) {
+    if (!out[r.group_jid]) out[r.group_jid] = {}
+    out[r.group_jid][r.user_jid] = { points: r.points }
+  }
+  return out
+}
+
+async function pgSaveKarma(karmaData) {
+  if (!isEnabled()) return false
+  const entries = []
+  for (const [groupJid, users] of Object.entries(karmaData || {})) {
+    for (const [userJid, val] of Object.entries(users || {})) {
+      const points = typeof val === 'number' ? val : (val?.points ?? 0)
+      entries.push({ groupJid, userJid, points })
+    }
+  }
+  if (!entries.length) return true
+  const p = getPool()
+  const client = await p.connect()
+  try {
+    await client.query('BEGIN')
+    // Upsert batch
+    for (const e of entries) {
+      await client.query(
+        `INSERT INTO karma(group_jid, user_jid, points) VALUES($1,$2,$3)
+         ON CONFLICT (group_jid, user_jid) DO UPDATE SET points = EXCLUDED.points, updated_at = NOW()`,
+        [e.groupJid, e.userJid, e.points]
+      )
+    }
+    await client.query('COMMIT')
+    return true
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {})
+    console.log('pgSaveKarma error:', e.message)
+    return false
+  } finally {
+    client.release()
+  }
+}
+
+// ── MARRIAGES ──
+async function pgLoadMarriages() {
+  const res = await query('SELECT jid1, jid2, EXTRACT(EPOCH FROM since)*1000 AS since_ms FROM marriages')
+  if (!res) return null
+  const out = {}
+  for (const r of res.rows) {
+    out[r.jid1] = { partner: r.jid2, since: Number(r.since_ms) }
+    out[r.jid2] = { partner: r.jid1, since: Number(r.since_ms) }
+  }
+  return out
+}
+
+async function pgSaveMarriages(data) {
+  if (!isEnabled()) return false
+  // Convert structure to unique (jid1, jid2) pairs (lex order to avoid dup)
+  const pairs = new Set()
+  for (const [jid, info] of Object.entries(data || {})) {
+    if (!info?.partner) continue
+    const [a, b] = [jid, info.partner].sort()
+    pairs.add(`${a}||${b}||${info.since || Date.now()}`)
+  }
+  const p = getPool()
+  const client = await p.connect()
+  try {
+    await client.query('BEGIN')
+    await client.query('DELETE FROM marriages')
+    for (const pair of pairs) {
+      const [a, b, since] = pair.split('||')
+      await client.query(
+        `INSERT INTO marriages(jid1, jid2, since) VALUES($1,$2, to_timestamp($3/1000.0))`,
+        [a, b, since]
+      )
+    }
+    await client.query('COMMIT')
+    return true
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {})
+    console.log('pgSaveMarriages error:', e.message)
+    return false
+  } finally {
+    client.release()
+  }
+}
+
+// ── USERS (perfil completo en JSONB) ──
+async function pgLoadUsers() {
+  const res = await query('SELECT user_key, data FROM users')
+  if (!res) return null
+  const out = {}
+  for (const r of res.rows) out[r.user_key] = r.data
+  return out
+}
+
+async function pgSaveUsers(data) {
+  if (!isEnabled()) return false
+  const p = getPool()
+  const client = await p.connect()
+  try {
+    await client.query('BEGIN')
+    for (const [key, profile] of Object.entries(data || {})) {
+      await client.query(
+        `INSERT INTO users(user_key, data) VALUES($1, $2)
+         ON CONFLICT (user_key) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()`,
+        [key, profile]
+      )
+    }
+    await client.query('COMMIT')
+    return true
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {})
+    console.log('pgSaveUsers error:', e.message)
+    return false
+  } finally {
+    client.release()
+  }
+}
+
+// ── GROUP STATE ──
+async function pgLoadGroupState() {
+  const res = await query('SELECT group_jid, data FROM group_state')
+  if (!res) return null
+  const out = {}
+  for (const r of res.rows) out[r.group_jid] = r.data
+  return out
+}
+
+async function pgSaveGroupState(data) {
+  if (!isEnabled()) return false
+  const p = getPool()
+  const client = await p.connect()
+  try {
+    await client.query('BEGIN')
+    for (const [jid, state] of Object.entries(data || {})) {
+      await client.query(
+        `INSERT INTO group_state(group_jid, data) VALUES($1, $2)
+         ON CONFLICT (group_jid) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()`,
+        [jid, state]
+      )
+    }
+    await client.query('COMMIT')
+    return true
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {})
+    console.log('pgSaveGroupState error:', e.message)
+    return false
+  } finally {
+    client.release()
+  }
+}
+
+// ── CHAT MEMORY ──
+async function pgLoadChatMemory() {
+  const res = await query(`
+    SELECT cm.group_jid, cmm.name, cm.msg_idx, cm.sender, cm.text, cm.mtype, cm.ts
+    FROM chat_memory cm
+    LEFT JOIN chat_memory_meta cmm ON cmm.group_jid = cm.group_jid
+    ORDER BY cm.group_jid, cm.msg_idx
+  `)
+  if (!res) return null
+  const out = {}
+  for (const r of res.rows) {
+    if (!out[r.group_jid]) out[r.group_jid] = { name: r.name || '', messages: [] }
+    out[r.group_jid].messages.push({
+      sender: r.sender,
+      text: r.text,
+      type: r.mtype,
+      ts: Number(r.ts),
+    })
+  }
+  return out
+}
+
+async function pgSaveChatMemory(data) {
+  if (!isEnabled()) return false
+  const p = getPool()
+  const client = await p.connect()
+  try {
+    await client.query('BEGIN')
+    for (const [groupJid, info] of Object.entries(data || {})) {
+      const msgs = info?.messages || []
+      // Estrategia simple: borrar y reinsertar (los chats son chicos, <500 msgs por grupo)
+      await client.query('DELETE FROM chat_memory WHERE group_jid = $1', [groupJid])
+      await client.query(
+        `INSERT INTO chat_memory_meta(group_jid, name, next_msg_idx) VALUES($1, $2, $3)
+         ON CONFLICT (group_jid) DO UPDATE SET name = EXCLUDED.name, next_msg_idx = EXCLUDED.next_msg_idx, updated_at = NOW()`,
+        [groupJid, info?.name || '', msgs.length]
+      )
+      let idx = 0
+      for (const m of msgs) {
+        await client.query(
+          `INSERT INTO chat_memory(group_jid, msg_idx, sender, text, mtype, ts)
+           VALUES($1, $2, $3, $4, $5, $6)`,
+          [groupJid, idx++, m.sender || '', m.text || '', m.type || 'text', m.ts || 0]
+        )
+      }
+    }
+    await client.query('COMMIT')
+    return true
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {})
+    console.log('pgSaveChatMemory error:', e.message)
+    return false
+  } finally {
+    client.release()
+  }
+}
+
+module.exports = {
+  isEnabled,
+  getPool,
+  query,
+  close,
+  ensureSchema,
+  pgLoadKarma, pgSaveKarma,
+  pgLoadMarriages, pgSaveMarriages,
+  pgLoadUsers, pgSaveUsers,
+  pgLoadGroupState, pgSaveGroupState,
+  pgLoadChatMemory, pgSaveChatMemory,
+}
