@@ -121,7 +121,8 @@ async function pgLoadKarma() {
   const out = {}
   for (const r of res.rows) {
     if (!out[r.group_jid]) out[r.group_jid] = {}
-    out[r.group_jid][r.user_jid] = { points: r.points }
+    // El bot espera un número raw (no { points: N }). El JSON original así lo guarda.
+    out[r.group_jid][r.user_jid] = Number(r.points) || 0
   }
   return out
 }
@@ -165,8 +166,9 @@ async function pgLoadMarriages() {
   if (!res) return null
   const out = {}
   for (const r of res.rows) {
-    out[r.jid1] = { partner: r.jid2, since: Number(r.since_ms) }
-    out[r.jid2] = { partner: r.jid1, since: Number(r.since_ms) }
+    // Formato JSON original: { spouse, date } — mantener compatibilidad
+    out[r.jid1] = { spouse: r.jid2, date: Number(r.since_ms) }
+    out[r.jid2] = { spouse: r.jid1, date: Number(r.since_ms) }
   }
   return out
 }
@@ -176,9 +178,12 @@ async function pgSaveMarriages(data) {
   // Convert structure to unique (jid1, jid2) pairs (lex order to avoid dup)
   const pairs = new Set()
   for (const [jid, info] of Object.entries(data || {})) {
-    if (!info?.partner) continue
-    const [a, b] = [jid, info.partner].sort()
-    pairs.add(`${a}||${b}||${info.since || Date.now()}`)
+    // Acepta tanto el formato nuevo {spouse,date} como el legado {partner,since}
+    const sp = info?.spouse || info?.partner
+    const dt = info?.date || info?.since
+    if (!sp) continue
+    const [a, b] = [jid, sp].sort()
+    pairs.add(`${a}||${b}||${dt || Date.now()}`)
   }
   const p = getPool()
   const client = await p.connect()

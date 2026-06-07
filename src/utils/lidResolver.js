@@ -117,10 +117,27 @@ function rewriteContentForMentions(content) {
   return next
 }
 
+/**
+ * Registra manualmente un mapeo LID → phone. Útil para registrar al bot mismo
+ * cuando no aparece en meta.participants pero conocemos sus JIDs.
+ */
+function addMapping(lidOrAny, phoneJidOrDigits) {
+  if (!lidOrAny || !phoneJidOrDigits) return
+  const phoneDigits = numberFromJidLocal(phoneJidOrDigits)
+  if (!phoneDigits) return
+  const lidStr = String(lidOrAny)
+  const lidDigits = numberFromJidLocal(lidStr)
+  if (lidDigits && lidDigits !== phoneDigits) {
+    lidToPhone.set(lidDigits, phoneDigits)
+  }
+  lidToPhone.set(lidStr, phoneDigits)
+}
+
 module.exports = {
   lidToPhone,
   indexParticipants,
   resolveDigits,
   resolvePhoneJid,
   rewriteContentForMentions,
+  addMapping,
 }

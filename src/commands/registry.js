@@ -76,8 +76,9 @@ const COMMAND_ALIASES = {
   vozfx:'efectovoz',
 }
 
+// 'sticker' removido — ahora SÍ es comando real (/sticker @user)
 const INTERNAL_COMMAND_KEYS = new Set([
-  'bienvenida','salida','sticker','sticker_error',
+  'bienvenida','salida','sticker_error',
   'desconocido','ejemplo','permiso','bot_admin','play_error',
 ])
 

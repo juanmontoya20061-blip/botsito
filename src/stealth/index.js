@@ -13,15 +13,16 @@
 const { rewriteContentForMentions } = require('../utils/lidResolver')
 
 const STEALTH = {
-  baseDelayMs: 350,
-  perCharMs: 28,
-  jitterMs: 600,
-  minDelayMs: 250,
-  maxDelayMs: 4500,
-  showTyping: true,
-  rateLimitPerChat: 20,
+  // Delays bajados: más rápido, sigue siendo "humano" pero menos tedioso.
+  baseDelayMs: 150,        // antes 350
+  perCharMs: 12,           // antes 28 — velocidad de escritura ≈ 100 wpm
+  jitterMs: 250,           // antes 600
+  minDelayMs: 80,          // antes 250
+  maxDelayMs: 2200,        // antes 4500
+  showTyping: true,        // sigue mostrando "escribiendo..."
+  rateLimitPerChat: 25,    // antes 20 — un poco más permisivo
   rateLimitWindowMs: 60_000,
-  readReceiptProbability: 0.6,
+  readReceiptProbability: 0.55,
 }
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))
@@ -80,9 +81,14 @@ function alreadyProcessed(msgId) {
  * Aplica anti-detección a un socket de Baileys.
  * Reemplaza sock.sendMessage por una versión con typing+delay+rate-limit.
  * Devuelve la función original por si la necesitas en bypass.
+ *
+ * @param {Object} sock - socket Baileys
+ * @param {Object} opts
+ * @param {(jid: string) => boolean} [opts.isGifDisabled] - callback para bloquear GIFs en grupos donde el setting está OFF
  */
-function applyStealth(sock) {
+function applyStealth(sock, opts = {}) {
   const orig = sock.sendMessage.bind(sock)
+  const isGifDisabled = typeof opts.isGifDisabled === 'function' ? opts.isGifDisabled : () => false
 
   sock.sendMessage = function (jid, content, options) {
     // 1) Filtros sincrónicos: text vacío
@@ -92,6 +98,17 @@ function applyStealth(sock) {
         console.log('⚠️ sendMessage bloqueado: text vacío')
         return Promise.resolve(null)
       }
+    }
+
+    // 1.5) Filtro de GIFs si el grupo tiene gifsDisabled
+    // Cualquier video con gifPlayback=true es un GIF — lo convertimos a texto (caption)
+    if (content && typeof content === 'object' && content.gifPlayback === true && isGifDisabled(jid)) {
+      const fallbackText = content.caption || content.text || ''
+      if (fallbackText) {
+        return orig(jid, { text: String(fallbackText), mentions: content.mentions || [] }, options)
+      }
+      console.log('⚠️ sendMessage bloqueado: GIF en grupo con /gifsoff')
+      return Promise.resolve(null)
     }
 
     // Resolución de LIDs en mentions y texto (Bug 9)
@@ -112,13 +129,15 @@ function applyStealth(sock) {
         await rateLimitGate(jid)
 
         if (skipTyping) {
-          await sleep(80 + Math.floor(Math.random() * 220))
+          // Reacciones/deletes: pequeño delay 40-150ms
+          await sleep(40 + Math.floor(Math.random() * 110))
         } else if (STEALTH.showTyping && textForTiming) {
           try { await sock.sendPresenceUpdate('composing', jid) } catch {}
-          await sleep(Math.min(delayMs, 3500))
+          await sleep(Math.min(delayMs, 1800)) // antes 3500
           try { await sock.sendPresenceUpdate('paused', jid) } catch {}
         } else {
-          await sleep(400 + Math.floor(Math.random() * 600))
+          // Media sin caption: delay corto 200-500ms
+          await sleep(200 + Math.floor(Math.random() * 300))
         }
 
         return await orig(jid, content, options)

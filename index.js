@@ -76,8 +76,12 @@ ownerNumber: '62543783579866',
   fastMode: false,
   processOldMessages: false,
   processAppendCommands: true,
-  allowedGroupJids: ['120363428932271880@g.us', '120363408911410896@g.us','120363426224779563@g.us','120363426386164722@g.us','120363426039529201@g.us','120363325088052013@g.us','120363049304053172@g.us','120363427937244740@g.us','120363408584058648@g.us','120363406268924439@g.us','120363424802370930@g.us','120363410483212715@g.us','120363426724214053@g.us','120363408277704672@g.us','120363410002438781@g.us','120363407924096297@g.us','120363406493762111@g.us','120363428742232363@g.us','120363406975398936@g.us','120363418607928286@g.us','120363425192343628@g.us'],
-  priorityGroupNames: ['Prueba', 'Hh','Herederos de espeit 🤑','⚜️ 『 𝐕𝐀𝐍𝐓𝐀 𝐄𝐋𝐈𝐓𝐄 』⚜️','Anexó','Mucho cuck 🗣️','Matemáticas 11-4','Chismesito','⚜️✦ 𝐈𝐍𝐆 𝐱 𝐈𝐍𝐆 ✦⚜️','Grupo para hacer amistades','𝐄𝐳𝐢𝐨 𝐀𝐮𝐝𝐢𝐭𝐨𝐫𝐞 𝐇𝐲𝐩𝐞','★Amigos ★','General','♡ঔ꧁amistades y más꧂ঔ','𓆩⟡🔮⟡𓆪 ʜʏᴘᴇ『 ᴍʏsᴛɪᴄ ʏᴏᴋᴀɪ 』 𓆩⟡🔮⟡𓆪','ʜʏᴘᴇ✦ ──『 ᴛᴏᴋʏᴏ ᴇᴄʟɪᴘsᴇ』── ✦','『🌸』ʜʏᴘᴇ༒ 𝕾𝖆𝖐𝖚𝖗𝖆 𝕽𝖊𝖎𝖌𝖓 ༒『🌸』','𓆩☾🦊☽𓆪 ʜʏᴘᴇ『 ɴɪɴᴇ ᴛᴀɪʟs ᴏʀᴅᴇʀ 』 𓆩🌙🦊🌙𓆪','𖥸ʜʏᴘᴇ『 ⚔️ ᴀᴋᴀᴛsᴜᴋɪ ʀᴇʙᴏʀɴ 』𖥸','Arkal Army 👁️🔪','Recepción 𝗍һᥱ ოαɾíαs agency ˚₊‧꒰🌫️꒱ ‧'],
+  // Grupos: por defecto TODOS deshabilitados. Solo se activan con /autorizargrupo (Ache).
+  // La lista de _legacyHardcodedGroups se migra automáticamente a authorized:true al arrancar
+  // para no romper los grupos que ya estaban activos.
+  allowedGroupJids: [],
+  priorityGroupNames: [],
+  _legacyHardcodedGroups: ['120363428932271880@g.us','120363408911410896@g.us','120363426224779563@g.us','120363426386164722@g.us','120363426039529201@g.us','120363325088052013@g.us','120363049304053172@g.us','120363427937244740@g.us','120363408584058648@g.us','120363406268924439@g.us','120363424802370930@g.us','120363410483212715@g.us','120363426724214053@g.us','120363408277704672@g.us','120363410002438781@g.us','120363407924096297@g.us','120363406493762111@g.us','120363428742232363@g.us','120363406975398936@g.us','120363418607928286@g.us','120363425192343628@g.us'],
   onlyPriorityGroups: true,
   debugMessageEvents: false,
   maxMessageAgeMs: 10 * 60 * 1000,
@@ -114,6 +118,34 @@ const recentKickActors = new Map()
 // ACHE_NUMBER, ACHE_NUMBERS, isAcheJid, ACHE_HOSTILE_COMMANDS → src/constants/ache.js
 // PERSONALITY_PRESETS → src/constants/personalities.js
 
+// Lista corta de los comandos más útiles para que Groq sepa qué sugerir.
+// NO inventar otros — si el usuario pide algo que no está aquí, responder normal.
+const COMMAND_HINTS = `
+COMANDOS VÁLIDOS DEL BOT (NUNCA INVENTES OTROS):
+🎵 /play [canción] — música como nota de voz
+🎵 /play archivo [canción] — música como audio normal
+🖼️ /imagen [prompt] — genera imagen IA
+🖼️ /sticker @user — sticker de foto perfil
+🖼️ /s — convertir foto en sticker (respondiendo a una foto)
+🖼️ /vo o /viewonce — revelar foto/video de "una sola vez"
+🔥 /roast @user — roast
+🔥 /deeproast @user suave|normal|nuclear — roast IA
+🔥 /roastbattle @user — batalla 3 rondas
+💞 /ship @a @b — compatibilidad
+💞 /simular @user — imitar estilo
+🧠 /resumen [6h|12h|24h] — resumen del grupo
+🧠 /analizar @user — analizar personalidad
+🧠 /prediccion /historia /terapia /confesar
+👤 /perfil /karma /apodo /stats /topactivos /titulos /reputacion
+🎮 /trivia /adivina /ahorcado /ppt /8ball /dado /moneda /ruleta /pareja
+🎲 /mision — misión diaria
+📊 /borrados — ver mensajes borrados recientes
+🎙️ /voz [texto] — TTS / /transcribir — audio→texto
+💎 /clonarvoz /hablarcomo @user [texto] — voz clonada (PREMIUM)
+😂 /chiste /fact /consejo /horoscopo [signo] /frase
+👀 /pregunta /yonunca /reto /verdad /piropo /elogio /insulto
+SI EL USUARIO PIDE ALGO QUE NO ESTÁ AQUÍ: dile que no existe comando para eso y propón uno parecido. NUNCA inventes /comandos.`
+
 function buildBotSystemPrompt({ nick, sender, groupName = '', contextStr = '', personality = 'toxico' }) {
   const preset = PERSONALITY_PRESETS[personality] || PERSONALITY_PRESETS.toxico
   const isSenderAche = isAcheJid(sender)
@@ -129,6 +161,7 @@ function buildBotSystemPrompt({ nick, sender, groupName = '', contextStr = '', p
     `Nunca digas que eres una IA. Tu vocabulario es variado, no repites frases.`,
     memBlock ? `Lo que recuerdas del usuario:${memBlock}` : '',
     `Contexto reciente del grupo:\n${contextStr || '(vacío)'}`,
+    COMMAND_HINTS,
   ].filter(Boolean).join('\n')
 }
 const groupSettings = new Map()
@@ -286,7 +319,7 @@ const CHAT_MEMORY_FILE = path.join(DATA_DIR, 'chat_memory.json')
 
 // ── MÓDULOS EXTRAÍDOS A src/ ─────────────────────────────────
 const { applyStealth, alreadyProcessed, STEALTH } = require('./src/stealth')
-const { indexParticipants: indexLidParticipants } = require('./src/utils/lidResolver')
+const { indexParticipants: indexLidParticipants, addMapping: addLidMapping } = require('./src/utils/lidResolver')
 const elevenlabs = require('./src/voice/elevenlabs')
 const storage = require('./src/data/storage')
 const { ACHE_NUMBER, ACHE_NUMBERS, isAcheJid, ACHE_HOSTILE_COMMANDS } = require('./src/constants/ache')
@@ -294,7 +327,7 @@ const { PERSONALITY_PRESETS } = require('./src/constants/personalities')
 const { PICANTE_RETOS, PICANTE_VERDADES } = require('./src/constants/picante')
 const { isoWeekKey, WEEKLY_EVENT_TYPES } = require('./src/constants/events')
 const { NARRATOR_TEMPLATES, JUDGE_COMMENTS, BOT_STICKER_PHRASES } = require('./src/constants/phrases')
-const { detectCommandIntent } = require('./src/utils/intentDetector')
+const { detectCommandIntent, validateIntent } = require('./src/utils/intentDetector')
 let chatMemory = {} // { groupJid: [ {sender, text, type, ts} ] }
 let karmaData = {}      // { groupJid: { userJid: number } }
 let marriagesData = {} // { userJid: { spouse: userJid, date: timestamp } }
@@ -421,17 +454,32 @@ function getGroupState(groupJid) {
   if (!groupStateData[groupJid]) groupStateData[groupJid] = defaultGroupState()
   const state = groupStateData[groupJid]
   const defaults = defaultGroupState()
-  state.settings = { ...defaults.settings, ...(state.settings || {}) }
-  state.settings.antiflood = { ...defaults.settings.antiflood, ...(state.settings.antiflood || {}) }
-  state.stats = state.stats || defaults.stats
-  state.stats.users = state.stats.users || {}
-  state.stats.totals = { ...defaults.stats.totals, ...(state.stats.totals || {}) }
-  state.stats.days = state.stats.days || {}
-  state.shop = state.shop || defaults.shop
-  state.shop.items = state.shop.items || {}
-  state.bets = state.bets || defaults.bets
-  state.tempBans = state.tempBans || {}
-  state.backups = state.backups || []
+
+  // Mergear defaults SIN reemplazar el objeto settings (preservar referencias).
+  // Antes hacíamos `state.settings = {...defaults, ...state.settings}` que creaba un
+  // objeto nuevo en cada llamada y rompía el cache de groupSettings — los cambios
+  // hechos al cache (ej. /gifsoff) no se reflejaban al guardar.
+  if (!state.settings) state.settings = {}
+  for (const k of Object.keys(defaults.settings)) {
+    if (state.settings[k] === undefined) state.settings[k] = defaults.settings[k]
+  }
+  if (!state.settings.antiflood) state.settings.antiflood = {}
+  for (const k of Object.keys(defaults.settings.antiflood)) {
+    if (state.settings.antiflood[k] === undefined) state.settings.antiflood[k] = defaults.settings.antiflood[k]
+  }
+
+  if (!state.stats) state.stats = defaults.stats
+  if (!state.stats.users) state.stats.users = {}
+  if (!state.stats.totals) state.stats.totals = {}
+  for (const k of Object.keys(defaults.stats.totals)) {
+    if (state.stats.totals[k] === undefined) state.stats.totals[k] = defaults.stats.totals[k]
+  }
+  if (!state.stats.days) state.stats.days = {}
+  if (!state.shop) state.shop = defaults.shop
+  if (!state.shop.items) state.shop.items = {}
+  if (!state.bets) state.bets = defaults.bets
+  if (!state.tempBans) state.tempBans = {}
+  if (!state.backups) state.backups = []
   return state
 }
 function addToMemory(groupJid, sender, text, type = 'text', groupName = '') {
@@ -454,12 +502,16 @@ async function saveKarma() {
 
 function getKarma(groupJid, userJid) {
   if (!karmaData[groupJid]) karmaData[groupJid] = {}
-  return karmaData[groupJid][userJid] || 0
+  const v = karmaData[groupJid][userJid]
+  // Defensiva: si por alguna razón es { points: N } (formato viejo), extraerlo.
+  if (v && typeof v === 'object' && 'points' in v) return Number(v.points) || 0
+  return Number(v) || 0
 }
 
 function addKarma(groupJid, userJid, amount) {
   if (!karmaData[groupJid]) karmaData[groupJid] = {}
-  karmaData[groupJid][userJid] = (karmaData[groupJid][userJid] || 0) + amount
+  const current = getKarma(groupJid, userJid)
+  karmaData[groupJid][userJid] = current + amount
   saveKarma()
   return karmaData[groupJid][userJid]
 }
@@ -740,8 +792,10 @@ const COMMAND_ALIASES = {
   vozfx:'efectovoz',
 }
 
+// Keys de COMMAND_GIFS que NO son comandos reales (solo categorías para sendGif)
+// 'sticker' fue removido porque ahora SÍ es un comando real (/sticker @user)
 const INTERNAL_COMMAND_KEYS = new Set([
-  'bienvenida','salida','sticker','sticker_error',
+  'bienvenida','salida','sticker_error',
   'desconocido','ejemplo','permiso','bot_admin','play_error',
 ])
 
@@ -773,6 +827,8 @@ const KNOWN_COMMANDS = new Set([
   'antidelete','borrados','vo','viewonce','revelar',
   'autorizargrupo','desautorizargrupo','grupos',
   'gifson','gifsoff',
+  // OCULTO del menú a propósito:
+  'removeme','sacame','salirme',
 ])
 
 const FALLBACK_GIF_CATEGORIES = [
@@ -1039,10 +1095,9 @@ function sameJid(a, b) {
   return !!an && an === bn && (String(a).includes('@s.whatsapp.net') || String(b).includes('@s.whatsapp.net'))
 }
 function getGroupSettings(groupJid) {
-  const persisted = getGroupState(groupJid).settings
-  if (!groupSettings.has(groupJid)) groupSettings.set(groupJid, persisted)
-  else Object.assign(groupSettings.get(groupJid), persisted)
-  return groupSettings.get(groupJid)
+  // Devolver referencia DIRECTA al settings del state. Cualquier modificación
+  // se refleja en groupStateData y se persiste al hacer saveGroupState.
+  return getGroupState(groupJid).settings
 }
 function commandParts(text = '') {
   const clean = String(text).trim().replace(/^[\u200B-\u200D\uFEFF]+/, '')
@@ -2125,15 +2180,48 @@ async function sendText(sock, from, text, mentions = [], commandKey = 'desconoci
 }
 
 async function getWelcomeImage(sock, jid) {
-  // Solo usa imagen local, sin llamar a WhatsApp
+  const num = displayNumber(jid)
+  // 1) Intentar foto de perfil del usuario, redimensionada compacta (300x300)
+  let ppUrl = null
   try {
-    const files = await fs.readdir(ANIME_IMAGES_DIR)
+    ppUrl = await sock.profilePictureUrl(jid, 'image')
+    console.log(`Welcome: profilePictureUrl ${num} → ${ppUrl ? 'OK' : 'null'}`)
+  } catch (e) {
+    console.log(`Welcome: profilePictureUrl ${num} → ERROR: ${e.message}`)
+  }
+
+  if (ppUrl) {
+    try {
+      const res = await fetch(ppUrl, { headers: { 'User-Agent': 'Mozilla/5.0' } })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const orig = Buffer.from(await res.arrayBuffer())
+      if (orig.length < 1000) throw new Error('imagen muy pequeña')
+      // 300x300 — compacto sin perder claridad
+      const resized = await sharp(orig)
+        .resize(300, 300, { fit: 'cover', position: 'center' })
+        .jpeg({ quality: 85 })
+        .toBuffer()
+      console.log(`Welcome: foto perfil de ${num} procesada OK (${resized.length} bytes)`)
+      return { buffer: resized, source: 'profile' }
+    } catch (e) {
+      console.log(`Welcome: error procesando foto de ${num}: ${e.message}`)
+    }
+  }
+
+  // 2) Fallback: imágenes anime locales
+  try {
+    const files = await fs.readdir(ANIME_IMAGES_DIR).catch(() => [])
     const images = files.filter(f => /\.(jpg|jpeg|png|gif)$/i.test(f))
     if (images.length > 0) {
       const chosen = images[Math.floor(Math.random() * images.length)]
-      return await fs.readFile(path.join(ANIME_IMAGES_DIR, chosen))
+      const buffer = await fs.readFile(path.join(ANIME_IMAGES_DIR, chosen))
+      console.log(`Welcome: usando anime ${chosen} para ${num}`)
+      return { buffer, source: 'anime' }
     }
-  } catch {}
+  } catch (e) {
+    console.log(`Welcome: error fallback anime: ${e.message}`)
+  }
+  console.log(`Welcome: sin imagen disponible para ${num}, solo texto`)
   return null
 }
 
@@ -2171,13 +2259,37 @@ await loadMarriages()
 await loadChatMemory()
 await loadGroupState()
 
+// ── PRELOAD LID MAPPINGS de auth_info/ ──
+// Baileys guarda lid-mapping-<lid>_reverse.json con el teléfono real.
+// Los cargamos al inicio para que el resolver tenga todo lo que ha visto el bot.
+try {
+  const authDir = path.join(__dirname, 'auth_info')
+  const files = await fs.readdir(authDir).catch(() => [])
+  let count = 0
+  for (const f of files) {
+    const m = f.match(/^lid-mapping-(\d+)_reverse\.json$/)
+    if (!m) continue
+    const lidDigits = m[1]
+    try {
+      const raw = await fs.readFile(path.join(authDir, f), 'utf8')
+      const phone = JSON.parse(raw)
+      if (typeof phone === 'string' && /^\d+$/.test(phone)) {
+        addLidMapping(`${lidDigits}@lid`, `${phone}@s.whatsapp.net`)
+        count++
+      }
+    } catch {}
+  }
+  if (count) console.log(`LID resolver: cargados ${count} mappings desde auth_info`)
+} catch (e) {
+  console.log('No pude precargar mappings LID:', e.message)
+}
+
 // ── MIGRACIÓN: Reset weeklyEventsEnabled a false (default cambió de true → false) ──
-// Solo se ejecuta una vez. Marca el meta para no volver a correr.
 if (!groupStateData.__meta) groupStateData.__meta = {}
 if (!groupStateData.__meta.migration_weeklyEventsToFalse_v1) {
   let changed = 0
   for (const [jid, st] of Object.entries(groupStateData)) {
-    if (!String(jid).includes('@g.us')) continue // skip meta keys
+    if (!String(jid).includes('@g.us')) continue
     if (st?.settings) {
       st.settings.weeklyEventsEnabled = false
       changed++
@@ -2186,6 +2298,23 @@ if (!groupStateData.__meta.migration_weeklyEventsToFalse_v1) {
   groupStateData.__meta.migration_weeklyEventsToFalse_v1 = Date.now()
   await saveGroupState()
   if (changed) console.log(`✅ Migración weeklyEvents → OFF en ${changed} grupos`)
+}
+
+// ── MIGRACIÓN: Revocar TODAS las autorizaciones dinámicas ──
+// El usuario quiere todos los grupos disabled por default. Empezamos limpios.
+// Hay que /autorizargrupo manualmente en cada grupo donde queramos el bot.
+if (!groupStateData.__meta.migration_revokeAllAuth_v1) {
+  let revoked = 0
+  for (const [jid, st] of Object.entries(groupStateData)) {
+    if (!String(jid).includes('@g.us')) continue
+    if (st?.authorized) {
+      st.authorized = false
+      revoked++
+    }
+  }
+  groupStateData.__meta.migration_revokeAllAuth_v1 = Date.now()
+  await saveGroupState()
+  console.log(`🚫 Revoked auth en ${revoked} grupos. Todos disabled por default. Usa /autorizargrupo donde quieras activar.`)
 }
 
 await prepareAnimeImages()
@@ -2209,7 +2338,14 @@ await prepareAnimeImages()
 
   // Stealth + anti-detección (typing, delays, rate-limit, read receipts)
   // Toda la lógica vive en src/stealth — aquí solo la aplicamos al socket.
-  applyStealth(sock)
+  applyStealth(sock, {
+    isGifDisabled: (jid) => {
+      try {
+        if (!jid || !isGroupJid(jid)) return false
+        return !!getGroupSettings(jid)?.gifsDisabled
+      } catch { return false }
+    }
+  })
 
   activeSock = sock
 
@@ -2221,6 +2357,19 @@ await prepareAnimeImages()
     if (connection === 'open') {
       console.log('Bot conectado!')
       acceptMessagesAfterMs = Date.now()
+      // Registrar el LID del propio bot en el resolver, si tiene phone conocido
+      try {
+        const me = sock.user || state?.creds?.me || {}
+        const phoneJid = me.id?.includes('@s.whatsapp.net') ? me.id
+                       : me.phoneNumber?.includes('@s.whatsapp.net') ? me.phoneNumber
+                       : me.phoneNumberJid
+        const lidJid = me.lid || (me.id?.includes('@lid') ? me.id : null)
+        if (phoneJid && lidJid) {
+          addLidMapping(lidJid, phoneJid)
+          console.log(`LID resolver: bot ${lidJid} → ${phoneJid}`)
+        }
+      } catch (e) { console.log('No pude registrar LID del bot:', e.message) }
+
       syncAllGroupMetadata(sock).catch(e => console.log('Sync grupos:', e.message))
       resumeAllTempbans(sock)
       sock.sendPresenceUpdate('available').catch(() => {})
@@ -2316,15 +2465,18 @@ try {
   `¡Bienvenido/a a bordo! 🚀`,
 ]
 const welcomeText = pick(bienvenidas)
-const imageBuffer = await getWelcomeImage(sock, pid)
+const welcomeImg = await getWelcomeImage(sock, pid)
 
 try {
-  if (imageBuffer) {
+  if (welcomeImg?.buffer) {
+    // Si es foto de perfil, ya viene redimensionada 400x400 compacta.
+    // Si es anime, viene del disco al tamaño original.
     await sock.sendMessage(id, {
-      image: imageBuffer,
+      image: welcomeImg.buffer,
       caption: welcomeText,
       mentions: [pid],
     }, sendOptions())
+    console.log(`Bienvenida con foto (${welcomeImg.source}) para @${displayNumber(pid)}`)
   } else {
     await sock.sendMessage(id, {
       text: welcomeText,
@@ -2582,17 +2734,26 @@ const ensureGroupMeta = async () => {
             const _preSender = _preOwn
               ? (getBotJids(sock, state)[0] || senderFromMessage(msg, isGroup))
               : senderFromMessage(msg, isGroup)
-            // ownMessage cuenta como Ache (solo Ache tiene acceso a la cuenta del bot)
             const _isAcheEarly = isAcheJid(_preSender) || _preOwn
 
-            if (CONFIG.onlyPriorityGroups && isGroup && !isPriorityGroup && !_isAcheEarly) {
-              if (!CONFIG.allowedGroupJids.includes(from) && !CONFIG.priorityGroupNames.some(n => {
-                const cached = groupMetaCache.get(from)?.meta
-                return cached && normalizeGroupName(cached.subject||'') === normalizeGroupName(n)
-              })) return
-              const freshMeta = await getGroupMeta(sock, from)
-              if (freshMeta) { cacheGroupMeta(freshMeta); isPriorityGroup = isPriorityGroupJid(from) }
-              if (!isPriorityGroup) return
+            // Pre-parseo del comando para saber si es /autorizargrupo (única excepción)
+            const _preText = getText(msg.message)
+            const _preParsed = commandParts(_preText)
+            const _isAutorizarCmd = _preParsed?.command === 'autorizargrupo'
+
+            if (CONFIG.onlyPriorityGroups && isGroup && !isPriorityGroup) {
+              // Bypass ESTRICTO: solo Ache + SOLO el comando /autorizargrupo.
+              // Cualquier otra cosa (incluso de Ache) queda bloqueada hasta autorizar el grupo.
+              const acheBypass = _isAcheEarly && _isAutorizarCmd
+              if (!acheBypass) {
+                if (!CONFIG.allowedGroupJids.includes(from) && !CONFIG.priorityGroupNames.some(n => {
+                  const cached = groupMetaCache.get(from)?.meta
+                  return cached && normalizeGroupName(cached.subject||'') === normalizeGroupName(n)
+                })) return
+                const freshMeta = await getGroupMeta(sock, from)
+                if (freshMeta) { cacheGroupMeta(freshMeta); isPriorityGroup = isPriorityGroupJid(from) }
+                if (!isPriorityGroup) return
+              }
             }
 
             const ownMessage = isOwnMessage(msg, sock, state)
@@ -2695,7 +2856,9 @@ if (isGroup && getGroupSettings(from).botDisabledHere && !isOwner && !isAcheSend
  // ── DETECCIÓN DE INTENCIÓN EN ! ─────────────────
 // Si el mensaje con ! suena como un pedido de comando, propongo ejecutarlo.
 if (chatMsg && !ownMessage && chatMsg.length >= 8) {
-  const intent = detectCommandIntent(chatMsg)
+  // Detectar Y validar contra KNOWN_COMMANDS — nunca sugerir comandos inventados
+  const rawIntent = detectCommandIntent(chatMsg)
+  const intent = validateIntent(rawIntent, KNOWN_COMMANDS)
   if (intent) {
     pendingIntents.set(safeNormalizeJid(sender), { ...intent, ts: Date.now() })
     await sock.sendMessage(from, {
@@ -2714,8 +2877,26 @@ if (!ownMessage && !chatMsg && !parsedEarly && text) {
     const respuesta = text.trim().toLowerCase()
     if (/^(s[ií]|dale|hag[aá]le|ok|claro|obvio|listo|porfavor|porfa|confirmar)\b/.test(respuesta)) {
       pendingIntents.delete(senderKey)
-      const synthText = `/${pending.command}${pending.args ? ' ' + pending.args : ''}`
-      await sendText(sock, from, `✅ Listo, escribe esto:\n*${synthText}*\n_(lo copias y lo pegas y arrancamos)_`, [sender], 'menu')
+      // Placeholder limpio según el comando — no usamos los args detectados (suelen ser basura)
+      const placeholders = {
+        play: '[nombre de la canción]',
+        imagen: '[descripción de la imagen]',
+        roast: '@usuario',
+        deeproast: '@usuario suave|normal|nuclear',
+        roastbattle: '@usuario',
+        ship: '@user1 @user2',
+        sticker: '@usuario',
+        simular: '@usuario',
+        analizar: '@usuario',
+        resumen: '[6h|12h|24h]',
+        horoscopo: '[signo]',
+        categoria: '[tema]',
+        elegir: '[op1 | op2 | op3]',
+        '8ball': '[pregunta]',
+      }
+      const ph = placeholders[pending.command]
+      const synthText = ph ? `/${pending.command} ${ph}` : `/${pending.command}`
+      await sendText(sock, from, `✅ Listo, escribe esto:\n*${synthText}*\n_(reemplaza lo que está entre corchetes y mándalo)_`, [sender], 'menu')
       return
     }
     if (/^(no|cancela|olvida|nada)\b/.test(respuesta)) {
@@ -3044,7 +3225,10 @@ if (type === 'notify' && !ownMessage && text) {
   const esRespuestaAlBot = content.extendedTextMessage?.contextInfo?.participant &&
     getBotJids(sock, state).some(j => sameJid(j, content.extendedTextMessage?.contextInfo?.participant))
 
-  if (esBotMencionado || esChatMsg || esComando || esRespuestaAlBot) {
+  // No reaccionar con emoji random si es /comando — el dispatcher de comandos
+  // se encarga (válido = no reacciona, inválido = ❌). Si reaccionamos antes,
+  // WhatsApp solo permite UNA reacción por mensaje, perdemos el ❌.
+  if ((esBotMencionado || esChatMsg || esRespuestaAlBot) && !esComando) {
     try {
       // Elegir emoji según el tono del mensaje
       const t = text.toLowerCase()
@@ -3068,7 +3252,10 @@ if (type === 'notify' && !ownMessage && text) {
 }
 
 // ── RESPONDER CUANDO LO MENCIONAN CON @ ──────────────────
-if (type === 'notify' && !ownMessage && isGroup) {
+// IMPORTANTE: si el mensaje es un /comando, NO interceptar con IA.
+// Deja que el dispatcher de comandos lo procese (ej. /sticker @bot debe
+// generar sticker, no responder con IA).
+if (type === 'notify' && !ownMessage && isGroup && !text.startsWith('/')) {
   const botJids = getBotJids(sock, state)
   const mentions = getMentions(msg.message)
   const botMentioned = mentions.some(m => botJids.some(j => sameJid(j, m)))
@@ -3326,10 +3513,9 @@ if (type === 'notify' && isGroup && isReplyToAche && !ownMessage) {
 
 
             if (!KNOWN_COMMANDS.has(comando)) {
-              console.log(`Comando no reconocido: .${parsed.rawCommand}`)
-              if (!isGroup) {
-                await sendText(sock, from, `No conozco el comando .${parsed.rawCommand}. Usa /menu para ver la lista.\n${softInsult(sender, senderName)}`, [], 'desconocido')
-              }
+              console.log(`Comando no reconocido: /${parsed.rawCommand}`)
+              // Reacción ❌ silenciosa al mensaje original (sin texto extra)
+              await sock.sendMessage(from, { react: { text: '❌', key: msg.key } }).catch(() => {})
               return
             }
 
@@ -3969,11 +4155,11 @@ if (comando && comando !== 'menu' && isGroup) {
 
             // ── MENU CORTO ───────────────────────────────
  if (comando === 'menu') {
-   const nick = userNickname(sender, senderName)
+   if (isGroup) await ensureGroupMeta() // poblar LID resolver
    const karmaShort = getKarma(from, sender)
    const estadoShort = botDisabled ? '🔴 OFF' : '🟢 ON'
    const corto =
-`🤖 *BOTSITO V4* — Hola ${nick}
+`🤖 *BOTSITO V4* — Hola @${displayNumber(sender)}
 ━━━━━━━━━━━━━━━━━
 Estado: ${estadoShort}  |  Karma: ${karmaShort}
 
@@ -4010,7 +4196,7 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
 
             // ── MENU COMPLETO ────────────────────────────
  if (comando === 'menucompleto' || comando === 'menufull') {
-  const nick = userNickname(sender, senderName)
+  if (isGroup) await ensureGroupMeta() // poblar LID resolver
   const level = botPersonality(sender)
   const levelLabel = {
     stranger:'👶 Nuevito/a',
@@ -4023,14 +4209,14 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
   const estado = botDisabled ? '🔴 DESACTIVADO' : '🟢 ACTIVO'
   const karma = getKarma(from, sender)
   const marriage = getMarriage(sender)
-  const marriageStatus = marriage ? `💍 Casado/a` : `Soltero/a`
+  const marriageStatus = (marriage?.spouse || marriage?.partner) ? `💍 Casado/a` : `Soltero/a`
 
   const header = [
     `🤖 *BOTSITO V4 — MENÚ COMPLETO* 🤖`,
     ``,
     `╔════════════════════════╗`,
     `║  Estado: ${estado}`,
-    `║  Usuario: ${nick}`,
+    `║  Usuario: @${displayNumber(sender)}`,
     `║  Nivel: ${levelLabel}`,
     `║  Karma: ${karma} pts`,
     `║  Estado civil: ${marriageStatus}`,
@@ -4038,243 +4224,359 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
     ``
   ].join('\n')
 
+  // Permiso indicado UNA SOLA VEZ en el header de cada sección.
+  // Comandos individuales no llevan emoji al final — más limpio.
   const menuText = header +
-    `━━━━━━━━━━━━━━━━━━━━\n` +
-    `*💬 HABLAR CON EL BOT*\n` +
-    `━━━━━━━━━━━━━━━━━━━━\n` +
-    `• Inicia con *!* para chatear con el bot\n` +
-    `• Responde una *foto* con *!* para que opine\n` +
-    `• Responde un *audio* con *!* para que lo analice\n` +
-    `• Responde un *video* con *!* para que lo analice\n` +
-    `• Responde un *sticker* con *!* para que opine\n` +
-    `• Menciona al bot con *@* para que responda\n` +
-    `• Manda un audio diciendo *botsito* y responde\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `*👤 PERFIL & SOCIAL*\n` +
+    `💬 *HABLAR CON EL BOT* — Todos\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/perfil — Ver tu perfil completo\n` +
-    `/apodo [nombre] — Cambiar tu apodo\n` +
-    `/karma — Ver tus puntos de karma\n` +
-    `/topkarma — Top 5 del grupo\n` +
-    `/stats — Estadisticas completas del grupo\n` +
-    `/topactivos — Ranking de usuarios activos\n` +
-    `/marry @usuario — Proponer matrimonio\n` +
-    `/aceptar /rechazar — Responder propuesta\n` +
-    `/divorce — Divorciarse\n` +
-    `/family — Ver tu familia\n\n` +
+    `• Empieza con *!* para chatear con IA\n` +
+    `• Responde *foto/audio/video/sticker* con *!*\n` +
+    `• Menciona al bot con *@* o nómbralo en audio\n` +
+    `• Con *!* el bot detecta intenciones y propone comandos\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `*🎬 INTERACCIONES ANIME*\n` +
+    `📋 *MENÚS* — Todos\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/besar /abrazar /acariciar /morder\n` +
-    `/picar /chocar /aplaudir /regalar\n` +
-    `/cafecito /ignorar /duelo /hack\n` +
-    `/coger /crush /confesar /kill\n` +
-    `_Todos usan @usuario_\n\n` +
+    `/menu — Menú corto\n` +
+    `/menucompleto · /menufull — Este menú completo\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `*😂 REACCIONES*\n` +
+    `🎵 *MÚSICA & MEDIA* — Todos\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/llorar /bailar /feliz /sonreir /reir\n` +
-    `/asentir /pulgar /mirar /facepalm\n` +
-    `/aburrir /confundir /emocionar /nervios\n` +
-    `/orgullo /asustar /sorprender /dormir\n` +
-    `/enojar /lamer /bonk /yeet /abrazar2\n` +
-    `/comer /cringe /aullar /waifu /neko\n\n` +
+    `/play [canción] — Música como nota de voz\n` +
+    `/play archivo [canción] — Música como audio normal\n` +
+    `/imagen [prompt] — Genera imagen con IA\n` +
+    `/voz [texto] — Bot responde con TTS\n` +
+    `/video [texto] — Bot genera video\n` +
+    `/transcribir — Responde un audio para pasar a texto\n` +
+    `/efectovoz [grave/agudo/robot/eco/rapido/lento]\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `*🎨 STICKERS & MEDIOS*\n` +
+    `🎨 *STICKERS* — Todos\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `/s — Convierte foto en sticker\n` +
+    `/sticker @user — Sticker desde foto de perfil\n` +
     `/texto [frase] — Sticker con texto\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `*🛒 ECONOMIA & APUESTAS*\n` +
+    `🕵️ *VIEW-ONCE & BORRADOS* — Todos\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/tienda — Ver items del bot\n` +
-    `/comprar [item] — Comprar con karma\n` +
-    `/inventario — Ver tus compras\n` +
-    `/apuesta — Ver apuesta activa\n` +
-    `/apuesta crear pregunta | op1 | op2 — Crear apuesta (admin)\n` +
-    `/apostar [karma] [opcion] — Apostar karma\n` +
-    `/cerrarapuesta [opcion] — Cerrar apuesta (admin)\n\n` +
+    `/vo · /viewonce · /revelar — Revela foto/video de "una sola vez"\n` +
+    `/borrados [N] — Ver últimos N mensajes borrados\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `*🎙️ VOZ, VIDEO & MÚSICA*\n` +
+    `👤 *PERFIL & STATS* — Todos\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/play [canción] — Reproduce música 🎵\n` +
-    `/voz [texto] — Bot responde con audio\n` +
-    `/transcribir — Audio a texto respondiendo audio\n` +
-    `/efectovoz [grave/agudo/robot/eco/rapido/lento] — Efecto a audio\n` +
-    `/video [texto] — Bot genera un video\n` +
-    `/imagen [descripción] — Genera imagen con IA\n\n` +
-
-    `━━━━━━━━━━━━━━━━━━━━\n` +
-    `*🧠 IA & ANÁLISIS DEL GRUPO*\n` +
-    `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/resumen — Resume los últimos mensajes\n` +
-    `/prediccion — Predice el futuro del grupo\n` +
-    `/terapia — Sesión de terapia grupal\n` +
-    `/historia — Historia con los del grupo\n` +
-    `/confesar — Revela secretos inventados\n` +
-    `/roast @usuario — Botsito opina del usuario en base a sus mensajes\n` +
-    `/analizar @usuario — Analiza su personalidad\n\n` +
-
-    `━━━━━━━━━━━━━━━━━━━━\n` +
-    `*🎭 DIVERSIÓN*\n` +
-    `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/ship @usuario — % compatibilidad\n` +
-    `/piropo — Piropo caliente random\n` +
-    `/reto — Reto random\n` +
-    `/verdad — Verdad random\n` +
-    `/trivia — Pregunta de cultura\n` +
-    `/ppt [piedra/papel/tijera] — Jugar con el bot\n` +
-    `/elegir [op1|op2|op3] — El bot elige\n` +
-    `/top [tema] — Top random del grupo\n` +
-    `/pareja — Pareja random del grupo\n` +
-    `/ruleta — Víctima random del grupo\n` +
-    `/pregunta — Pregunta picante\n` +
-    `/yonunca — Yo nunca...\n` +
-    `/suerte — % de suerte del día\n` +
-    `/dado — Tirar dado\n` +
-    `/moneda — Cara o sello\n` +
-    `/8ball [pregunta] — Bola mágica\n` +
-    `/encuesta pregunta | op1 | op2 — Encuesta rapida\n\n` +
-
-    `━━━━━━━━━━━━━━━━━━━━\n` +
-    `*🌍 ENTRETENIMIENTO*\n` +
-    `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/chiste — Chiste con humor negro\n` +
-    `/curiosidad /fact — Dato curioso\n` +
-    `/consejo — Consejo del bot\n` +
-    `/horoscopo [signo] — Horóscopo\n` +
-    `/frase — Frase del día\n` +
-    `/clima — Clima del chat\n` +
-    `/insulto [@usuario] — Insulto creativo\n` +
-    `/elogio [@usuario] — Elogio caliente\n` +
-    `/miedo @usuario — Historia de terror\n` +
-    `/real — Realidad profunda\n\n` +
-
-    `━━━━━━━━━━━━━━━━━━━━\n` +
-    `*🎮 JUEGOS*\n` +
-    `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/adivina — Adivina la palabra\n` +
-    `/ahorcado — Juego del ahorcado\n` +
-    `/numero — Adivina el número\n` +
-    `/acertijo — Acertijo del bot\n` +
-    `/misterio — Misterio a resolver\n` +
-    `/categoria [tema] — Adivina por categoría\n` +
-    `/concurso — Concurso random\n` +
-    `_Responde con /letra [respuesta]_\n\n` +
-
-    `━━━━━━━━━━━━━━━━━━━━\n` +
-    `*🫦 PICANTES*\n` +
-    `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/cama /celos /mirame /tentacion\n` +
-    `/pecado /amante /zurcir /bañar\n` +
-    `/despertar /fantasía /calificame\n` +
-    `/descripcion /novio /novia\n` +
-    `/esposo /esposa /ex /dormir2\n` +
-    `_Todos usan @usuario_\n\n` +
-
-    `━━━━━━━━━━━━━━━━━━━━\n` +
-    `*🔞 ADULTO (admins)*\n` +
-    `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/modo18 on/off  (también /modo18on  /modo18off)\n` +
-    `/caliente /coquetear18 @usuario\n` +
-    `/hotship @usuario\n` +
-    `/verdad18 /reto18\n\n` +
-
-    `━━━━━━━━━━━━━━━━━━━━\n` +
-    `*📖 MODOS ESPECIALES (admins)*\n` +
-    `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/narrador on/off — Narrador anime\n` +
-    `/juez on/off — Juez del grupo\n` +
-    `/godmode on/off — IA en casi todo (cuidado tokens)\n` +
-    `/personalidad toxico|sarcastico|amable|psicologo|nuclear\n` +
-    `/antiaburrimiento on/off [min] — Despertar grupo muerto\n` +
-    `/antispamon /antispamoff — Anti-spam global (owner)\n` +
-    `/dramadetector on/off — IA media cuando hay pelea\n` +
-    `/weeklyevents on/off — Eventos automáticos semanales\n` +
-    `/evento — Ver el evento de la semana\n` +
-    `/caos [min] — Modo caos (solo creador grupo o Ache)\n\n` +
-
-    `━━━━━━━━━━━━━━━━━━━━\n` +
-    `*🆕 FEATURES V4*\n` +
-    `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/deeproast @user [suave|normal|nuclear]\n` +
-    `/roastbattle @user — Batalla de 3 rondas + veredicto IA\n` +
-    `/simular @user — Bot imita su estilo\n` +
-    `/sticker @user — Convierte su foto de perfil en sticker\n` +
+    `/perfil [@user] — Perfil completo\n` +
+    `/perfilbot [@user] — Lo que el bot recuerda\n` +
+    `/apodo [nombre] — Cambia tu apodo (o /apodo reset)\n` +
+    `/karma [@user] — Karma del usuario\n` +
+    `/topkarma — Top 5 karma del grupo\n` +
+    `/stats — Hora pico, top palabras, tasas\n` +
+    `/topactivos — Top usuarios activos\n` +
     `/titulos — Títulos dinámicos del grupo\n` +
-    `/iniciarhistoria [tema] — Historia colaborativa\n` +
-    `/sigue [línea] /cerrarhistoria\n` +
-    `/picante crear|entrar|empezar|siguiente — Juego +18\n` +
-    `/mision — Misión diaria con karma\n` +
-    `/mision completar\n\n` +
+    `/reputacion [@user] — Score de reputación\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `*🤝 SOCIAL & MEMORIA*\n` +
+    `🧠 *MEMORIA LARGA* — Todos\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/reputacion [@user] — Score reputación\n` +
-    `/aliarse @user — Pedir alianza (necesita mutua)\n` +
+    `/recordar [nota] — Bot recuerda algo de ti\n` +
+    `/olvidar — Borra TU memoria\n` +
+    `_(Para guardar notas sobre otro user, ver Moderación)_\n\n` +
+
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `💞 *SOCIAL & RELACIONES* — Todos\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/marry @user — Proponer matrimonio\n` +
+    `/aceptar · /rechazar — Responder propuesta\n` +
+    `/divorce — Divorciarse\n` +
+    `/family — Tu familia\n` +
+    `/aliarse @user — Pedir alianza (debe ser mutua)\n` +
     `/romper @aliado — Romper alianza\n` +
     `/alianzas [@user] — Ver alianzas\n` +
-    `/recordar [nota] — Bot recuerda algo de ti\n` +
-    `/recordar @user [nota] — Admin guarda nota de otro\n` +
-    `/perfilbot [@user] — Ver lo que el bot recuerda\n` +
-    `/olvidar — Borrar memoria propia\n\n` +
+    `/ship @a @b — Compatibilidad con análisis real\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `*💎 PREMIUM*\n` +
+    `🧠 *IA DEL GRUPO* — Todos\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/espremium [@user] — Ver estado premium\n` +
-    `/autorizarpremium @user [30d] — Owner only\n` +
-    `/quitarpremium @user — Owner only\n\n` +
+    `/resumen [6h|12h|24h] [serio|divertido]\n` +
+    `/prediccion — Predice el futuro del grupo\n` +
+    `/terapia — Sesión de terapia grupal\n` +
+    `/historia — Historia con miembros como personajes\n` +
+    `/confesar — Secreto inventado de alguien\n` +
+    `/analizar @user — Personalidad por sus mensajes\n` +
+    `/simular @user — Bot imita su estilo\n` +
+    `/iniciarhistoria [tema] — Historia colaborativa\n` +
+    `/sigue [línea] — Aporta a la historia activa\n` +
+    `/cerrarhistoria — Bot cierra con final\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `*🛠 ADMINISTRACIÓN (admins)*\n` +
+    `🔥 *ROASTS* — Todos\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/kick /banear @usuario\n` +
-    `/promote /demote @usuario\n` +
-    `/warn /unwarn /warnings @usuario\n` +
-    `/cerrargrupo /abrirgrupo\n` +
-    `/todos /link /del\n` +
-    `/antilink on/off\n` +
-    `/antiflood on/off [max] [seg]\n` +
-    `/modolento [10s/off]\n` +
-    `/tempban @usuario [10m] — Reingreso automático\n` +
-    `/backupgrupo crear/listar/restaurar\n` +
-    `/botoffhere /botonhere — Apagar bot solo en este grupo\n\n` +
+    `/roast @user — Roast normal con IA\n` +
+    `/deeproast @user suave|normal — Roast IA con niveles\n` +
+    `/roastbattle @user — Batalla 3 rondas + veredicto\n` +
+    `/insulto [@user] — Insulto creativo\n` +
+    `/elogio [@user] — Elogio caliente\n` +
+    `_(/deeproast nuclear requiere Premium)_\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `*⚙️ SISTEMA (Creador)*\n` +
+    `🎮 *JUEGOS* — Todos\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/boton — Activar bot global\n` +
-    `/botoff — Desactivar bot global\n` +
+    `/trivia — Pregunta de cultura\n` +
+    `/adivina · /ahorcado · /numero · /acertijo — Adivinanzas\n` +
+    `/misterio · /categoria [tema] · /concurso — Más juegos\n` +
+    `/letra [letra/palabra] — Responde a ahorcado\n` +
+    `/ppt piedra|papel|tijera — Jugar con el bot\n` +
+    `/8ball [pregunta] — Bola mágica\n` +
+    `/dado · /moneda — Suerte rápida\n` +
+    `/elegir [op1|op2|op3] — Bot elige\n` +
+    `/top [tema] — Top random del grupo\n` +
+    `/pareja · /ruleta — Pareja/víctima random\n` +
+    `/pregunta · /yonunca — Preguntas/yo nunca\n` +
+    `/suerte — % de suerte del día\n` +
+    `/encuesta preg | op1 | op2 — Encuesta\n\n` +
+
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `🎲 *MISIONES & EVENTOS* — Todos\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/mision — Tu misión diaria\n` +
+    `/mision completar — Reclamar karma\n` +
+    `/evento — Ver evento semanal activo\n` +
+    `_(/weeklyevents on/off → ver Modos del bot)_\n\n` +
+
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `🛒 *ECONOMÍA & TIENDA* — Todos\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/tienda — Ver items (escudo, vida extra, boost, etc.)\n` +
+    `/comprar [item] — Comprar con karma\n` +
+    `/inventario [@user] — Compras + efectos activos\n` +
+    `/apuesta — Ver apuesta activa\n` +
+    `/apostar [karma] [opción] — Apostar\n` +
+    `_(Crear/cerrar apuestas → ver Moderación)_\n\n` +
+
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `🌍 *ENTRETENIMIENTO* — Todos\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/chiste — Chiste con humor negro\n` +
+    `/fact · /curiosidad — Dato curioso\n` +
+    `/consejo — Consejo del bot\n` +
+    `/horoscopo [signo] — Horóscopo del día\n` +
+    `/frase — Frase del día\n` +
+    `/clima — Clima del chat\n` +
+    `/miedo @user — Historia de terror sobre @user\n` +
+    `/real — Realidad profunda\n` +
+    `/piropo [@user] — Piropo caliente\n` +
+    `/reto · /verdad — Reto o verdad random\n\n` +
+
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `🎬 *INTERACCIONES (con @user)* — Todos\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/besar · /abrazar · /acariciar · /morder · /picar · /chocar\n` +
+    `/cafecito · /ignorar · /duelo · /hack · /coger · /crush · /kill\n\n` +
+
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `😂 *REACCIONES SOLO* — Todos\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/llorar · /bailar · /feliz · /sonreir · /reir\n` +
+    `/asentir · /pulgar · /mirar · /facepalm\n` +
+    `/aburrir · /confundir · /emocionar · /nervios\n` +
+    `/orgullo · /asustar · /sorprender · /dormir\n` +
+    `/enojar · /lamer · /bonk · /yeet · /abrazar2\n` +
+    `/comer · /cringe · /aullar · /waifu · /neko\n\n` +
+
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `🫦 *PICANTES (con @user)* — Todos\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/cama · /celos · /mirame · /tentacion · /pecado\n` +
+    `/amante · /zurcir · /bañar · /despertar · /fantasía\n` +
+    `/calificame · /descripcion · /novio · /novia\n` +
+    `/esposo · /esposa · /ex · /dormir2\n\n` +
+
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `🔞 *ADULTO (+18)* — Solo Admins\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/modo18 on/off · /modo18on · /modo18off — Activar +18\n` +
+    `/caliente · /coquetear18 @user — Picante con IA\n` +
+    `/hotship @user — Ship +18\n` +
+    `/verdad18 · /reto18 — Verdad/reto +18\n` +
+    `/picante crear|entrar|empezar|siguiente|cerrar\n\n` +
+
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `💎 *CLONACIÓN DE VOZ* — Solo Premium\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/clonarvoz iniciar — Empieza a recolectar tus audios\n` +
+    `/clonarvoz crear — Crea voz clonada en ElevenLabs\n` +
+    `/clonarvoz cancelar — Cancela recolección\n` +
+    `/hablarcomo @user [texto] — Audio con voz clonada\n` +
+    `/deeproast @user nuclear — Roast IA modo nuclear\n` +
+    `_(Solo Ache autoriza premium con /autorizarpremium)_\n\n` +
+
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `⚙️ *MODOS ESPECIALES* — Solo Admins\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/narrador on/off — Narrador anime comenta mensajes\n` +
+    `/juez on/off — Juez evalúa mensajes\n` +
+    `/godmode on/off — IA en casi todo (gasta tokens)\n` +
+    `/personalidad toxico|sarcastico|amable|psicologo|nuclear\n` +
+    `/antiaburrimiento on/off [min] — Despierta grupo muerto\n` +
+    `/dramadetector on/off — IA media cuando hay pelea\n` +
+    `/weeklyevents on/off — Eventos automáticos semanales\n` +
+    `/antidelete on/off — Anuncia mensajes borrados\n` +
+    `/gifson — Activar GIFs en este grupo\n` +
+    `/gifsoff — Desactivar TODOS los GIFs en este grupo\n` +
+    `/caos [min] — Modo caos (Ache o creador del grupo)\n` +
+    `/botoffhere · /botonhere — Apagar bot solo en este grupo\n\n` +
+
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `🛠 *MODERACIÓN* — Solo Admins\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/kick @user · /banear @user — Expulsar\n` +
+    `/promote @user · /demote @user — Dar/quitar admin\n` +
+    `/warn · /unwarn · /warnings @user — Avisos\n` +
+    `/tempban @user [10m] — Banear N min con reingreso auto\n` +
+    `/del — Borra el mensaje citado\n` +
+    `/cerrargrupo · /abrirgrupo — Solo admins pueden hablar\n` +
+    `/todos — Menciona a todos\n` +
+    `/link — Link de invitación del grupo\n` +
+    `/antilink on/off — Bloquea links\n` +
+    `/antiflood on/off [max] [seg] — Anti-flood\n` +
+    `/antibinarios on/off — Bloquea ejecutables/.apk\n` +
+    `/modolento [10s/off] — Slow mode\n` +
+    `/backupgrupo crear/listar/restaurar — Backup\n` +
+    `/recordar @user [nota] — Guardar nota sobre alguien\n` +
+    `/apuesta crear preg | op1 | op2 — Crear apuesta\n` +
+    `/cerrarapuesta [opción] — Cerrar y pagar\n\n` +
+
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `👑 *SOLO ACHE *\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `_Solo el creaador del bot puede usar esto. Nadie más._\n\n` +
+    `📌 *Autorización de grupos:*\n` +
+    `/autorizargrupo — Activa el bot en este grupo\n` +
+    `/desautorizargrupo — Quita la autorización\n` +
+    `/grupos — Lista de grupos autorizados\n\n` +
+    `💎 *Premium:*\n` +
+    `/autorizarpremium @user [30d] — Da premium\n` +
+    `/quitarpremium @user — Quita premium\n` +
+    `/espremium [@user] — Ver estado premium\n\n` +
+    `🌐 *Sistema global:*\n` +
+    `/boton · /botoff — Encender/apagar bot globalmente\n` +
     `/broadcast [msg] — Mensaje a todos los grupos\n` +
-    `/eliminargrupo — Elimina a todos los participantes\n` +
-    `/debugadmin — Debug de admin\n\n` +
+    `/antispamon · /antispamoff — Anti-spam global\n` +
+    `/eliminargrupo — Expulsa a todos los integrantes (¡peligroso!)\n\n` +
+    `🔧 *Debug:*\n` +
+    `/debugadmin — Debug y remove de admins del grupo\n` +
+    `/diaggrupo — Diagnóstico del grupo\n` +
+    `/chatid — ID del chat actual\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `💻 *Creado por:* @573106013616\n` +
-    `🤖 *Versión:* Botsito V3\n` +
+    `💻 *Creado por:* @573106013616 \n` +
+    `🤖 *Versión:* Botsito V4\n` +
     `━━━━━━━━━━━━━━━━━━━━`
 
-  await sendGif(sock, from, 'menu', menuText, ['573106013616@s.whatsapp.net'])
+  await sendGif(sock, from, 'menu', menuText, [sender, '573106013616@s.whatsapp.net'])
   return
 }
 if (comando === 'perfil') {
+  if (isGroup) await ensureGroupMeta() // poblar LID resolver
   const tgt = target || sender
   const p = getUserProfile(tgt)
   const level = botPersonality(tgt)
-  const levelLabel = { stranger:'Desconocido',known:'Conocido',regular:'Regular',friend:'Amigo del bot',bestie:'Favorito del sistema' }[level]
+  const levelLabel = {
+    stranger:'👶 Desconocido/a',
+    known:'👤 Conocido/a',
+    regular:'⭐ Regular',
+    friend:'💫 Amigo/a del bot',
+    bestie:'👑 Favorito/a del sistema'
+  }[level] || '👤 Conocido/a'
+
   const karma = getKarma(from, tgt)
-  const emojiKarma = karma >= 50 ? '🌟' : karma >= 20 ? '😏' : karma >= 0 ? '😌' : '💀'
-  await sendGif(sock, from, 'perfil',
-    `*Perfil de @${displayNumber(tgt)}*\n\nApodo: ${p.nickname || 'sin apodo'}\nInteracciones: ${p.interactions || 0}\nNivel: ${levelLabel}\nKarma: ${karma} ${emojiKarma}\nÚltima actividad: ${p.lastSeen ? new Date(p.lastSeen).toLocaleString() : 'nunca'}`,
-    [tgt])
+  const emojiKarma = karma >= 100 ? '🌟🌟' : karma >= 50 ? '🌟' : karma >= 20 ? '😏' : karma >= 0 ? '😌' : karma >= -20 ? '😬' : '💀'
+
+  // Marriage (acepta ambos formatos)
+  const marriage = getMarriage(tgt)
+  const spouseJid = marriage?.spouse || marriage?.partner
+  const marrTs = marriage?.date || marriage?.since
+  let marriageStr = 'Soltero/a'
+  if (spouseJid) {
+    const dias = Math.floor((Date.now() - (marrTs || Date.now())) / 86400000)
+    marriageStr = `💍 Casado/a con @${displayNumber(spouseJid)} (${dias} días)`
+  }
+
+  // Premium
+  const esPremium = !!p.premium && (!p.premiumUntil || p.premiumUntil > Date.now())
+  const premiumStr = esPremium
+    ? (p.premiumUntil ? `💎 Premium hasta ${new Date(p.premiumUntil).toLocaleDateString('es-CO')}` : '💎 Premium INDEFINIDO')
+    : ''
+
+  // Badges
+  const badges = Array.isArray(p.badges) ? p.badges : []
+  const badgesStr = badges.length ? `\n🏆 *Badges (${badges.length}):*\n${badges.slice(-5).map(b => `   • ${b}`).join('\n')}${badges.length > 5 ? `\n   _...y ${badges.length - 5} más_` : ''}` : ''
+
+  // Alianzas
+  const alianzas = Array.isArray(p.alliances) ? p.alliances : []
+  const alianzasStr = alianzas.length ? `\n🤝 *Alianzas (${alianzas.length}):* ${alianzas.slice(0, 5).map(n => `@${n}`).join(', ')}${alianzas.length > 5 ? '...' : ''}` : ''
+
+  // Inventario (resumen)
+  const inv = Array.isArray(p.inventory) ? p.inventory : []
+  const invCounts = {}
+  for (const x of inv) invCounts[x.id] = (invCounts[x.id] || 0) + 1
+  const invStr = inv.length ? `\n🎒 *Inventario:* ${Object.entries(invCounts).map(([id, n]) => `${id}×${n}`).join(', ')}` : ''
+
+  // Efectos activos
+  const efectos = []
+  if (p.shieldUntil > Date.now()) efectos.push(`🛡️ Escudo ${Math.ceil((p.shieldUntil - Date.now())/60000)}min`)
+  if (p.extraLifeUntil > Date.now()) efectos.push(`🌱 Vida extra ${Math.ceil((p.extraLifeUntil - Date.now())/3600000)}h`)
+  if (p.nuclearCards > 0) efectos.push(`🃏 ${p.nuclearCards} tarjeta(s) nuclear`)
+  const efectosStr = efectos.length ? `\n⚡ *Activos:* ${efectos.join(' · ')}` : ''
+
+  // Notas memoria larga
+  const notes = Array.isArray(p.notes) ? p.notes : []
+  const notesStr = notes.length ? `\n🧠 *El bot recuerda:* ${notes.length} nota(s)` : ''
+
+  // Misión diaria
+  const dayKey = todayKey()
+  const mision = p.dailyMission?.[dayKey]
+  let misionStr = ''
+  if (mision) {
+    misionStr = mision.claimed ? `\n📜 Misión hoy: ✅ completada (+${mision.recompensa})` : `\n📜 Misión hoy: ⏳ ${mision.texto.slice(0, 40)}...`
+  }
+
+  // Última actividad humanizada
+  let ultima = 'nunca'
+  if (p.lastSeen) {
+    const h = (Date.now() - p.lastSeen) / 3600000
+    if (h < 1) ultima = `hace ${Math.round(h * 60)} min`
+    else if (h < 24) ultima = `hace ${Math.round(h)}h`
+    else ultima = `hace ${Math.round(h / 24)} días`
+  }
+
+  // Voz clonada
+  const vozStr = p.elevenVoiceId ? `\n🎙️ Voz clonada: sí (${p.elevenVoiceId.slice(0, 8)}...)` : ''
+
+  // Title check (Ache)
+  const acheTag = isAcheJid(tgt) ? '\n👑 *CREADOR DEL BOT*' : ''
+
+  const cuerpo =
+`╔══════════════════════╗
+║  👤 *PERFIL DE @${displayNumber(tgt)}*
+╚══════════════════════╝${acheTag}
+
+📛 *Apodo:* ${(p.nickname && !/^@?\d{5,}$/.test(p.nickname)) ? p.nickname : 'sin apodo'}
+👋 *Nombre:* ${p.name || '_sin nombre guardado_'}
+🎖️ *Nivel:* ${levelLabel}
+${emojiKarma} *Karma:* ${karma}
+💞 *Estado civil:* ${marriageStr}
+${premiumStr ? premiumStr + '\n' : ''}🕒 *Última actividad:* ${ultima}
+💬 *Interacciones con el bot:* ${p.interactions || 0}${vozStr}${notesStr}${misionStr}${badgesStr}${alianzasStr}${invStr}${efectosStr}
+
+_/perfilbot [@user] — lo que el bot recuerda
+/karma — solo karma rápido_`
+
+  await sendGif(sock, from, 'perfil', cuerpo, [tgt, ...(marriage?.partner ? [marriage.partner] : [])])
   return
 }
 
@@ -4297,13 +4599,26 @@ if (comando === 'bloquear' || comando === 'desbloquear') {
 }
 
 if (comando === 'apodo') {
-  if (!argText) {
-    const current = getUserProfile(sender).nickname
-    await sendText(sock, from, `Tu apodo actual: ${current || 'sin apodo'}\nUsa /apodo [nombre] para cambiarlo. Máximo 20 caracteres.`, [], 'apodo')
+  if (!argText || /^reset$|^borrar$|^quitar$/i.test(argText.trim())) {
+    const p0 = getUserProfile(sender)
+    if (/^reset$|^borrar$|^quitar$/i.test(argText?.trim() || '')) {
+      p0.nickname = ''
+      saveUserMemory()
+      await sendText(sock, from, '✅ Apodo borrado.', [sender], 'apodo')
+      return
+    }
+    const current = (p0.nickname && !/^@?\d{5,}$/.test(p0.nickname)) ? p0.nickname : null
+    await sendText(sock, from, `Tu apodo actual: ${current || 'sin apodo'}\n\nUsa */apodo [nombre]* para cambiarlo (máx 20 chars).\nUsa */apodo reset* para borrar el apodo.`, [], 'apodo')
+    return
+  }
+  // Validar: no permitir @<digits> ni solo dígitos (no son apodos reales)
+  const propuesto = argText.trim().slice(0, 20)
+  if (/^@?\d{5,}$/.test(propuesto) || /^@\d/.test(propuesto)) {
+    await sendText(sock, from, '🚫 Ese apodo parece un ID/número, no un nombre. Pon algo más decente.', [sender], 'apodo')
     return
   }
   const p = getUserProfile(sender)
-  p.nickname = argText.slice(0, 20)
+  p.nickname = propuesto
   saveUserMemory()
   await sendGif(sock, from, 'apodo', `✅ Listo, *${p.nickname}*. Ya quedaste registrado con ese apodo 😏`, [sender])
   return
@@ -4910,21 +5225,27 @@ if (comando === 'autorizargrupo') {
     await sendText(sock, from, 'Este comando se usa desde DENTRO del grupo que quieres autorizar.', [], 'menu')
     return
   }
+  // Forzar fetch de metadata para tener el nombre del grupo (ensureGroupMeta puede no haber corrido aún)
+  if (!meta) {
+    try { meta = await sock.groupMetadata(from); indexLidParticipants(meta) } catch {}
+  }
+  const nombreGrupo = meta?.subject || groupMetaCache.get(from)?.meta?.subject || 'grupo sin nombre'
+
   if (CONFIG.allowedGroupJids.includes(from)) {
-    await sendText(sock, from, '✅ Este grupo ya estaba autorizado (hardcoded). No hace falta.', [], 'menu')
+    await sendText(sock, from, `✅ El grupo *${nombreGrupo}* ya estaba autorizado (hardcoded). No hace falta.`, [], 'menu')
     return
   }
   const gstate = getGroupState(from)
   if (gstate.authorized) {
-    await sendText(sock, from, '✅ Este grupo ya estaba autorizado dinámicamente.', [], 'menu')
+    await sendText(sock, from, `✅ El grupo *${nombreGrupo}* ya estaba autorizado dinámicamente.`, [], 'menu')
     return
   }
   gstate.authorized = true
   gstate.authorizedBy = senderNumber
   gstate.authorizedAt = Date.now()
+  gstate.authorizedName = nombreGrupo
   await saveGroupState()
-  const nombreGrupo = meta?.subject || from
-  await sendText(sock, from, `✅ *GRUPO AUTORIZADO* 🎉\n\n*${nombreGrupo}*\nautorizado por @${senderNumber}.\nDesde ya el bot responde a todos los comandos aquí.\n\nPara revertir: /desautorizargrupo`, [sender], 'menu')
+  await sendText(sock, from, `✅ *GRUPO AUTORIZADO* 🎉\n\n📛 *${nombreGrupo}*\nAutorizado por @${senderNumber}.\nDesde ya el bot responde a todos los comandos aquí.\n\nPara revertir: */desautorizargrupo*`, [sender], 'menu')
   return
 }
 
@@ -4934,18 +5255,21 @@ if (comando === 'desautorizargrupo') {
     return
   }
   if (!isGroup) return
+  if (!meta) { try { meta = await sock.groupMetadata(from) } catch {} }
+  const nombreGrupo = meta?.subject || groupMetaCache.get(from)?.meta?.subject || getGroupState(from).authorizedName || 'grupo sin nombre'
+
   if (CONFIG.allowedGroupJids.includes(from)) {
-    await sendText(sock, from, '🚫 Este grupo está hardcoded en la config inicial. No se puede desautorizar desde aquí (necesitas cambiar el código).', [], 'menu')
+    await sendText(sock, from, `🚫 El grupo *${nombreGrupo}* está hardcoded en la config inicial. No se puede desautorizar desde aquí.`, [], 'menu')
     return
   }
   const gstate = getGroupState(from)
   if (!gstate.authorized) {
-    await sendText(sock, from, 'Este grupo no estaba autorizado dinámicamente.', [], 'menu')
+    await sendText(sock, from, `El grupo *${nombreGrupo}* no estaba autorizado.`, [], 'menu')
     return
   }
   gstate.authorized = false
   await saveGroupState()
-  await sendText(sock, from, '🚫 *Grupo desautorizado.* El bot dejará de responder aquí (excepto a Ache).', [], 'menu')
+  await sendText(sock, from, `🚫 *Grupo desautorizado:* ${nombreGrupo}\n\nEl bot dejará de responder aquí. Solo tú (Ache) podrás reactivarlo con /autorizargrupo.`, [], 'menu')
   return
 }
 
@@ -4954,18 +5278,25 @@ if (comando === 'grupos') {
     await sendText(sock, from, '🚫 Solo Ache puede ver la lista.', [], 'permiso')
     return
   }
+  // Refrescar metadata para conseguir nombres
   const dynamics = []
   for (const [jid, st] of Object.entries(groupStateData || {})) {
+    if (!String(jid).includes('@g.us')) continue
     if (st?.authorized) {
-      const meta = groupMetaCache.get(jid)?.meta
-      dynamics.push({ jid, name: meta?.subject || '(nombre no cacheado)', by: st.authorizedBy })
+      let name = groupMetaCache.get(jid)?.meta?.subject || st.authorizedName
+      if (!name) {
+        try { const fresh = await sock.groupMetadata(jid); name = fresh?.subject; if (fresh) cacheGroupMeta(fresh) } catch {}
+      }
+      dynamics.push({ jid, name: name || '(nombre no cacheado)', by: st.authorizedBy })
     }
   }
-  let txt = `📋 *GRUPOS AUTORIZADOS*\n\n*Hardcoded (config):* ${CONFIG.allowedGroupJids.length}\n*Dinámicos:* ${dynamics.length}`
+  let txt = `📋 *GRUPOS AUTORIZADOS*\n\nTotal: *${dynamics.length}*`
   if (dynamics.length) {
-    txt += '\n\n*Dinámicos:*\n' + dynamics.map((d, i) => `${i+1}. ${d.name}\n   _autorizado por @${d.by || '?'}_`).join('\n\n')
+    txt += '\n\n' + dynamics.map((d, i) => `${i+1}. 📛 *${d.name}*\n   _autorizado por @${d.by || '?'}_`).join('\n\n')
+  } else {
+    txt += '\n\n_(No hay grupos autorizados todavía)_'
   }
-  txt += '\n\n_Comandos: /autorizargrupo, /desautorizargrupo_'
+  txt += '\n\n*Para autorizar:* entra al grupo y escribe /autorizargrupo\n*Para revertir:* /desautorizargrupo'
   await sendText(sock, from, txt, [], 'menu')
   return
 }
@@ -6163,36 +6494,107 @@ if (comando === 'boton' && isOwner) {
             }
 
             if (comando === 'debugadmin') {
-              if (!isGroup || !(await ensureGroupMeta())) return
+              if (!isGroup || !(await ensureGroupMeta())) {
+                await sendText(sock, from, '🔧 Este comando solo funciona en grupos.', [], 'debugadmin')
+                return
+              }
               const botJids = getBotJids(sock, state)
-              await sendText(sock, from,
-                `Debug admin\nsenderAdmin: ${isAdmin}\nbotAdmin: ${isBotAdmin}\n` +
-                `botParticipant: ${botP ? JSON.stringify(botP) : 'no encontrado'}\n` +
-                `botJids: ${botJids.join(', ')}`, [], 'debugadmin')
+              const botParticipant = findParticipantByAny(meta, botJids)
+              const cuerpo =
+`🔧 *DEBUG DE PERMISOS*
+
+📛 *Grupo:* ${meta.subject || 'Sin nombre'}
+
+👤 *Tú (@${displayNumber(sender)}):*
+   • Eres admin: ${isAdmin ? '✅ SÍ' : '❌ NO'}
+
+🤖 *El bot:*
+   • Es admin: ${isBotAdmin ? '✅ SÍ' : '❌ NO'}
+   • Encontrado en participantes: ${botParticipant ? '✅ SÍ' : '❌ NO'}
+
+🆔 *IDs internos (técnicos):*
+   • Bot: ${botJids.slice(0,2).join(', ')}
+   • Bot rol: ${botParticipant?.admin || 'sin rol'}
+
+_Si el bot debería ser admin pero dice NO, retírale y agrégale el rol de nuevo desde WhatsApp._`
+              await sendText(sock, from, cuerpo, [], 'debugadmin')
               return
             }
 
             if (comando === 'chatid') {
-              await sendText(sock, from,
-                `Chat ID: ${from}\nTipo: ${isGroup?'grupo':'privado'}\nTu ID: ${sender}\n` +
-                `Mensaje: ${messageTypeName(msg.message)}\nEvento: ${type||'sin tipo'}\n` +
-                `Prefijos: ${CONFIG.prefixes.join(' ')}`, [], 'chatid')
+              const tipo = isGroup ? 'Grupo' : 'Chat privado'
+              const nombreGrupo = isGroup ? (meta?.subject || groupMetaCache.get(from)?.meta?.subject || 'Sin nombre') : null
+              const cuerpo =
+`🆔 *INFO DEL CHAT*
+
+📍 *Tipo:* ${tipo}
+${nombreGrupo ? `📛 *Nombre:* ${nombreGrupo}\n` : ''}👤 *Tu número:* @${displayNumber(sender)}
+
+🆔 *IDs técnicos:*
+   • Chat: \`${from}\`
+   • Tu JID: \`${sender}\`
+
+_Útil para reportes técnicos o debug._`
+              await sendText(sock, from, cuerpo, [sender], 'chatid')
               return
             }
 
 
             if (comando === 'diaggrupo') {
               if (!isGroup || !(await ensureGroupMeta())) {
-                await sendText(sock, from, 'Diagnóstico solo en grupos.', [], 'diaggrupo')
+                await sendText(sock, from, '📊 Este comando solo funciona en grupos.', [], 'diaggrupo')
                 return
               }
-              await sendText(sock, from,
-                `Diagnóstico del grupo\njid: ${from}\nnombre: ${meta.subject||'sin nombre'}\n` +
-                `soloAdmins: ${!!meta.announce}\nparticipantes: ${meta.participants?.length||0}\n` +
-                `botAdmin: ${isBotAdmin}\nmodo18: ${getGroupSettings(from).adult?'on':'off'}\n` +
-                `narrador: ${CONFIG.narratorEnabled.get(from)?'on':'off'}\n` +
-                `juez: ${CONFIG.judgeEnabled.get(from)?'on':'off'}\n` +
-                `prioridad: ${isPriorityGroup?'si':'no'}`, [], 'diaggrupo')
+              const s = getGroupSettings(from)
+              const gstate = getGroupState(from)
+              const onOff = (b) => b ? '🟢 ON' : '🔴 OFF'
+
+              const totalParticipantes = meta.participants?.length || 0
+              const totalAdmins = meta.participants?.filter(p => p.admin === 'admin' || p.admin === 'superadmin').length || 0
+              const yoSoyAdmin = isAdmin ? 'Sí ✅' : 'No ❌'
+              const botEsAdmin = isBotAdmin ? 'Sí ✅' : 'No ❌'
+              const autorizado = gstate.authorized ? 'Sí ✅' : 'No ❌'
+              const cerrado = meta.announce ? '🔒 Cerrado (solo admins escriben)' : '🔓 Abierto'
+
+              const cuerpo =
+`📊 *DIAGNÓSTICO DEL GRUPO*
+
+📛 *Nombre:* ${meta.subject || 'Sin nombre'}
+${meta.desc ? `📝 *Descripción:* ${meta.desc.slice(0, 100)}${meta.desc.length > 100 ? '...' : ''}\n` : ''}👥 *Miembros:* ${totalParticipantes} (${totalAdmins} admin)
+🚪 *Estado:* ${cerrado}
+
+🤖 *DEL BOT:*
+• Autorizado: ${autorizado}
+• Bot es admin: ${botEsAdmin}
+• Tú eres admin: ${yoSoyAdmin}
+
+⚙️ *MODOS ACTIVOS:*
+• Modo +18: ${onOff(s.adult)}
+• Narrador: ${onOff(CONFIG.narratorEnabled.get(from))}
+• Juez: ${onOff(CONFIG.judgeEnabled.get(from))}
+• God mode (IA): ${onOff(s.godmode)}
+• Anti-aburrimiento: ${onOff(s.antiBoredom)} ${s.antiBoredom ? `(${s.boredomMinutes}min)` : ''}
+• Drama detector: ${onOff(s.dramaDetector)}
+• Anti-delete: ${onOff(s.antiDelete)}
+• Eventos semanales: ${onOff(s.weeklyEventsEnabled)}
+• GIFs en comandos: ${onOff(!s.gifsDisabled)}
+• Bot apagado aquí: ${s.botDisabledHere ? '🔴 SÍ' : '🟢 NO'}
+• Personalidad: *${s.personality || 'toxico'}*
+
+🛡️ *MODERACIÓN:*
+• Antilink: ${onOff(s.antilink)}
+• Antiflood: ${onOff(s.antiflood?.enabled)} ${s.antiflood?.enabled ? `(max ${s.antiflood.max}/${Math.round((s.antiflood.windowMs||8000)/1000)}s)` : ''}
+• Antibinarios: ${onOff(s.antitroyanos)}
+• Modo lento: ${s.slowModeSeconds > 0 ? `🟢 ${s.slowModeSeconds}s` : '🔴 OFF'}
+• Comandos bloqueados: ${onOff(s.commandsLocked)}
+
+🎉 *EVENTO ACTIVO:*
+${gstate.weeklyEvent ? `• ${gstate.weeklyEvent.label} (semana ${gstate.weeklyEvent.week})` : '• Ninguno'}
+
+⚖️ *TEMPBANS:* ${Object.keys(gstate.tempBans || {}).length}
+💾 *BACKUPS:* ${(gstate.backups || []).length}`
+
+              await sendText(sock, from, cuerpo, [], 'diaggrupo')
               return
             }
 
@@ -7737,6 +8139,33 @@ try {
   return
 }
     // ── KICK/BANEAR ────────────────────────────────
+            // ── /removeme — auto-kick (oculto del menú) ──
+            if (comando === 'removeme' || comando === 'sacame' || comando === 'salirme') {
+              if (!isGroup) {
+                await sock.sendMessage(from, { react: { text: '❌', key: msg.key } }).catch(() => {})
+                return
+              }
+              if (!(await ensureGroupMeta())) return
+              if (!(await requireBotAdmin(sock, from, isBotAdmin))) return
+              // Ache no se puede sacar a sí mismo via este comando (escudo).
+              if (isAcheJid(sender)) {
+                await sock.sendMessage(from, { text: '👑 Ache no se va de aquí, mi amor.', mentions: [sender] }, sendOptions())
+                return
+              }
+              const targetP = findParticipant(meta, sender)
+              const jidToRemove = participantActionJid(targetP, sender)
+              try {
+                await sock.sendMessage(from, {
+                  text: `👋 @${displayNumber(sender)} se sacó del grupo a sí mismo. Respect.`,
+                  mentions: [sender]
+                }, sendOptions())
+                await updateParticipant(sock, from, jidToRemove, 'remove')
+              } catch (e) {
+                await sock.sendMessage(from, { text: `No pude sacarte 😭 (${e.message})` }, sendOptions())
+              }
+              return
+            }
+
             if (comando === 'kick' || comando === 'banear') {
               if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
               if (!target) {
