@@ -1799,7 +1799,76 @@ async function ensureYtDlp() {
 }
 
 
+// Instancias públicas de Piped API (rotamos si una falla)
+const PIPED_INSTANCES = [
+  'https://pipedapi.kavin.rocks',
+  'https://pipedapi.adminforge.de',
+  'https://pipedapi.in.projectsegfau.lt',
+]
+
+async function downloadViaPiped(query) {
+  let lastErr = null
+  for (const instance of PIPED_INSTANCES) {
+    try {
+      // 1. Buscar
+      const searchUrl = `${instance}/search?q=${encodeURIComponent(query)}&filter=music_songs`
+      const searchRes = await fetch(searchUrl, { signal: AbortSignal.timeout(15000) })
+      if (!searchRes.ok) continue
+      const searchData = await searchRes.json()
+      const items = searchData.items || searchData
+      const video = items.find(i => i.type === 'stream' && i.duration > 0 && i.duration <= 600)
+      if (!video) continue
+
+      const videoId = (video.url || '').replace('/watch?v=', '')
+      if (!videoId) continue
+
+      // 2. Obtener streams
+      const streamUrl = `${instance}/streams/${videoId}`
+      const streamRes = await fetch(streamUrl, { signal: AbortSignal.timeout(15000) })
+      if (!streamRes.ok) continue
+      const streamData = await streamRes.json()
+
+      // 3. Elegir mejor audio (< 16MB, preferir opus/mp4a)
+      const audioStreams = (streamData.audioStreams || [])
+        .filter(s => s.contentLength && s.contentLength < 16 * 1024 * 1024)
+        .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))
+
+      if (!audioStreams.length) continue
+      const chosen = audioStreams[0]
+
+      // 4. Descargar audio
+      const audioRes = await fetch(chosen.url, {
+        signal: AbortSignal.timeout(60000),
+        redirect: 'follow'
+      })
+      if (!audioRes.ok) continue
+      const audio = Buffer.from(await audioRes.arrayBuffer())
+      if (audio.length < 10000) continue
+
+      const mime = chosen.mimeType || chosen.format || 'audio/mp4'
+      const mimetype = mime.includes('opus') ? 'audio/ogg; codecs=opus'
+        : mime.includes('mp4') ? 'audio/mp4'
+        : 'audio/mpeg'
+
+      return { title: streamData.title || video.title || query, audio, dir: null, mimetype }
+    } catch (e) {
+      lastErr = e
+      continue
+    }
+  }
+  throw lastErr || new Error('PIPED_ALL_FAILED')
+}
+
 async function downloadYoutubeAudio(query) {
+  // Método 1: Piped API (no requiere auth, funciona en servidores)
+  try {
+    const result = await downloadViaPiped(query)
+    if (result) return result
+  } catch (e) {
+    console.log('Piped falló, intentando yt-dlp:', e.message)
+  }
+
+  // Método 2: yt-dlp (fallback, funciona con cookies o IP residencial)
   const ytDlp = await ensureYtDlp()
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bot-play-'))
   const output = path.join(dir, '%(title).80s.%(ext)s')
@@ -1821,7 +1890,6 @@ async function downloadYoutubeAudio(query) {
       title = raw.trim().split('\n').filter(Boolean).pop() || title
     } catch {}
 
-    // Intentar con conversión a mp3
     let converted = false
     try {
       await ytDlp.execPromise([
@@ -1835,10 +1903,9 @@ async function downloadYoutubeAudio(query) {
       ], { windowsHide: true, maxBuffer: 1024 * 1024 * 16 })
       converted = true
     } catch (e) {
-      console.log('Conversión mp3 falló, intentando sin conversión:', e.message)
+      console.log('yt-dlp mp3 falló:', e.message)
     }
 
-    // Si falló la conversión, descargar sin convertir
     if (!converted) {
       await ytDlp.execPromise([
         search,
@@ -7442,8 +7509,8 @@ if (comando === 'play') {
     console.log('Error play:', e?.message)
     const errMsg = String(e?.message || '')
     let userMsg
-    if (errMsg.includes('Sign in') || errMsg.includes('confirm') || errMsg.includes('bot')) {
-      userMsg = `⚠️ YouTube bloqueó la descarga temporalmente.\n\n⏳ Intenta de nuevo en unos minutos. Si sigue fallando, avísale a Ache.`
+    if (errMsg.includes('Sign in') || errMsg.includes('confirm') || errMsg.includes('bot') || errMsg.includes('PIPED_ALL_FAILED')) {
+      userMsg = `⚠️ No se pudo descargar de YouTube ahora.\n\n⏳ Intenta de nuevo en unos minutos. Si sigue fallando, avísale a Ache.`
     } else if (errMsg.includes('NO_AUDIO_FILE') || errMsg.includes('no video') || errMsg.includes('No video')) {
       userMsg = `❌ No encontré resultados para *${query}*.\n\n💡 *Intenta:*\n• Ser más específico: artista + nombre de canción\n• Revisar si el nombre está bien escrito\n• Ejemplo: /play bad bunny titi me pregunto`
     } else if (errMsg.includes('HTTP Error 429') || errMsg.includes('Too Many Requests')) {
