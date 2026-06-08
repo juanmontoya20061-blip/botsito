@@ -2794,7 +2794,17 @@ async function downloadViaYtDlp(query, cookiesFile) {
   const search = `ytsearch1:${query}`
   const baseFlags = [
     '--no-check-certificates', '--no-playlist', '--no-warnings', '--socket-timeout', '30',
-    '--extractor-args', 'youtube:player_client=mediaconnect',
+    // Múltiples player_clients en cascada (yt-dlp prueba el siguiente si uno falla)
+    '--extractor-args', 'youtube:player_client=mediaconnect,web,android,ios,tv',
+    // User-Agent de Chrome real para parecer un navegador
+    '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
+    // Headers extra que un navegador real envía
+    '--add-header', 'Accept-Language:es-CO,es;q=0.9,en;q=0.8',
+    '--add-header', 'Accept-Encoding:gzip, deflate, br',
+    // Reintentos automáticos con backoff
+    '--retries', '3', '--fragment-retries', '3',
+    // Pausa aleatoria para no parecer bot rápido (0.5-2 segundos)
+    '--sleep-requests', '1',
     ...(cookiesFile ? ['--cookies', cookiesFile] : []),
   ]
 
