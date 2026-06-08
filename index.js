@@ -2821,11 +2821,54 @@ async function downloadYoutubeAudio(query) {
   throw new Error('PIPED_ALL_FAILED')
 }
 
+// Busca en YouTube scrapeando el HTML (workaround para el bug del endpoint
+// ytsearch: que da JSONDecodeError). Devuelve el primer videoId encontrado.
+async function youtubeWebSearch(query) {
+  try {
+    const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`
+    const r = await axios.get(url, {
+      timeout: 12000,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
+        'Accept-Language': 'es-CO,es;q=0.9,en;q=0.8',
+      },
+    })
+    // Extraer todos los videoIds y filtrar duplicados manteniendo orden
+    const ids = []
+    const seen = new Set()
+    for (const m of r.data.matchAll(/"videoId":"([a-zA-Z0-9_-]{11})"/g)) {
+      if (!seen.has(m[1])) { seen.add(m[1]); ids.push(m[1]) }
+      if (ids.length >= 5) break
+    }
+    return ids[0] || null
+  } catch (e) {
+    console.log('youtubeWebSearch error:', e.message?.slice(0, 100))
+    return null
+  }
+}
+
 async function downloadViaYtDlp(query, cookiesFile) {
   const ytDlp = await ensureYtDlp()
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bot-play-'))
   const output = path.join(dir, '%(title).80s.%(ext)s')
-  const search = `ytsearch1:${query}`
+
+  // Primero buscar por web scraping para obtener URL directa
+  // (evita el bug 'Failed to parse JSON' del endpoint ytsearch:)
+  let search
+  const isAlreadyUrl = /^https?:\/\/(www\.)?(youtube\.com|youtu\.be)\//i.test(query)
+  if (isAlreadyUrl) {
+    search = query
+  } else {
+    const videoId = await youtubeWebSearch(query)
+    if (videoId) {
+      search = `https://www.youtube.com/watch?v=${videoId}`
+      console.log(`🔍 Web search: "${query}" → ${videoId}`)
+    } else {
+      // Fallback al ytsearch1 (puede dar JSONDecodeError pero por si acaso)
+      search = `ytsearch1:${query}`
+      console.log(`⚠️ Web search falló, usando ytsearch1: como fallback`)
+    }
+  }
   const baseFlags = [
     '--no-check-certificates', '--no-playlist', '--no-warnings', '--socket-timeout', '30',
     // Múltiples player_clients en cascada (yt-dlp prueba el siguiente si uno falla)
@@ -8717,13 +8760,22 @@ if (comando === 'play') {
   let playDir = null
   try {
     const ytDlp = await ensureYtDlp()
-    const search = `ytsearch1:${query}`
+    // Web search para obtener URL directa (evita bug del endpoint ytsearch:)
+    const isAlreadyUrl = /^https?:\/\/(www\.)?(youtube\.com|youtu\.be)\//i.test(query)
+    let search
+    if (isAlreadyUrl) {
+      search = query
+    } else {
+      const videoId = await youtubeWebSearch(query)
+      search = videoId ? `https://www.youtube.com/watch?v=${videoId}` : `ytsearch1:${query}`
+    }
 
     const cookiesPath = path.join(__dirname, 'cookies.txt')
     const hasCookiesFile = await pathExists(cookiesPath)
     const searchFlags = [
       '--no-check-certificates', '--no-playlist', '--no-warnings', '--socket-timeout', '30',
-      '--extractor-args', 'youtube:player_client=mediaconnect',
+      '--extractor-args', 'youtube:player_client=mediaconnect,web,android,ios,tv',
+      '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
       ...(hasCookiesFile ? ['--cookies', cookiesPath] : []),
     ]
 
