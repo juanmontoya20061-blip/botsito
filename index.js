@@ -186,6 +186,11 @@ function sanitizeForAI(text) {
 const webSearchCache = new Map()
 const WEB_CACHE_TTL = 10 * 60 * 1000
 
+// Memoria de canciones enviadas por /play: msgId → { title, query, ts }
+// Cuando alguien hace reply a un audio enviado por /play y pregunta con !,
+// el bot sabe exactamente qué canción es (no tiene que transcribirla).
+const sentPlaySongs = new Map()
+
 // User-Agent requerido por Wikipedia (regla de su API)
 const WEB_HEADERS = {
   'User-Agent': 'BotsitoV4/1.0 (https://github.com/ache/botsito-v4; ache@bot.local) axios/1.x',
@@ -252,6 +257,127 @@ async function searchDuckDuckGo(query) {
   } catch (e) {
     return null
   }
+}
+
+// Busca la letra de una canción. Acepta "artista - canción" o "canción de artista"
+async function searchLyrics(artist, song) {
+  try {
+    const cacheKey = `lyrics:${artist.toLowerCase()}:${song.toLowerCase()}`
+    const cached = webSearchCache.get(cacheKey)
+    if (cached && Date.now() - cached.ts < WEB_CACHE_TTL) return cached.data
+
+    const url = `https://api.lyrics.ovh/v1/${encodeURIComponent(artist)}/${encodeURIComponent(song)}`
+    const r = await axios.get(url, { timeout: 12000, validateStatus: () => true, headers: WEB_HEADERS })
+    if (r.status === 200 && r.data?.lyrics) {
+      const data = {
+        artist, song,
+        lyrics: r.data.lyrics.trim().slice(0, 2500), // recortar para no llenar el prompt
+      }
+      webSearchCache.set(cacheKey, { data, ts: Date.now() })
+      return data
+    }
+    return null
+  } catch (e) {
+    return null
+  }
+}
+
+// Detecta si el usuario pregunta sobre una canción/letra y extrae artista + canción
+// Patrones: "qué opinas de X de Y", "qué piensas de la letra de X de Y",
+//           "letra de X de Y", "analiza X de Y"
+function extractSongQuery(text) {
+  if (!text) return null
+  const t = String(text).trim()
+  if (t.length < 8 || t.length > 250) return null
+
+  // "letra de [canción] de [artista]"
+  let m = t.match(/letra\s+de\s+(?:la\s+canci[oó]n\s+)?["']?([^"'\n]+?)["']?\s+de\s+(.+?)[?¿!¡.]?$/i)
+  if (m) return { song: m[1].trim(), artist: m[2].trim() }
+
+  // "qué opinas/piensas (de la letra)? de [canción] de [artista]"
+  m = t.match(/(?:qu[eé]\s+(?:opinas|piensas|dices|me\s+dices|sabes)|opina|opin[aá]s)\s+(?:sobre\s+|de\s+|del?\s+)(?:la\s+)?(?:letra\s+(?:de\s+(?:la\s+canci[oó]n\s+)?)?|canci[oó]n\s+)?["']?([^"'\n]+?)["']?\s+de\s+(.+?)[?¿!¡.]?$/i)
+  if (m) {
+    let song = m[1].trim().replace(/^(la\s+canci[oó]n\s+|canci[oó]n\s+|el\s+tema\s+|tema\s+|el\s+song\s+)/i, '').trim()
+    return { song, artist: m[2].trim() }
+  }
+
+  // "analiza/explícame [canción] de [artista]"
+  m = t.match(/(?:analiza|expl[ií]came|interpreta)\s+(?:la\s+(?:canci[oó]n|letra)\s+(?:de\s+)?)?["']?([^"'\n]+?)["']?\s+de\s+(.+?)[?¿!¡.]?$/i)
+  if (m) return { song: m[1].trim(), artist: m[2].trim() }
+
+  // "[canción] - [artista]" o "[artista] - [canción]"  (ambiguo, asumir primero=artista)
+  m = t.match(/^!?\s*(?:opinas?|piensas?|analiza|letra)\s+([^-\n]+?)\s+[-—]\s+(.+?)[?¿!¡.]?$/i)
+  if (m) return { artist: m[1].trim(), song: m[2].trim() }
+
+  return null
+}
+
+// Detecta "compara X de Y con Z de W" o "X de Y vs Z de W"
+function extractCompareQuery(text) {
+  if (!text) return null
+  const t = String(text).trim()
+  if (t.length < 15) return null
+
+  // "compara X de Y con Z de W"
+  let m = t.match(/(?:compara|compar[aá]me|diferencia(?:s)?\s+entre)\s+(.+?)\s+de\s+(.+?)\s+(?:con|y|vs|contra)\s+(.+?)\s+de\s+(.+?)[?¿!¡.]?$/i)
+  if (m) return {
+    song1: m[1].trim().replace(/^(la\s+canci[oó]n\s+|canci[oó]n\s+|el\s+tema\s+)/i, '').trim(),
+    artist1: m[2].trim(),
+    song2: m[3].trim().replace(/^(la\s+canci[oó]n\s+|canci[oó]n\s+|el\s+tema\s+)/i, '').trim(),
+    artist2: m[4].trim(),
+  }
+
+  // "X de Y vs Z de W"
+  m = t.match(/!?\s*(.+?)\s+de\s+(.+?)\s+(?:vs\.?|versus|contra)\s+(.+?)\s+de\s+(.+?)[?¿!¡.]?$/i)
+  if (m) return {
+    song1: m[1].trim().replace(/^!?\s*(la\s+canci[oó]n\s+|canci[oó]n\s+|el\s+tema\s+)?/i, '').trim(),
+    artist1: m[2].trim(),
+    song2: m[3].trim(),
+    artist2: m[4].trim(),
+  }
+  return null
+}
+
+// Detecta si el usuario quiere la respuesta en audio (voz)
+function wantsAudioReply(text) {
+  if (!text) return false
+  const t = String(text).toLowerCase()
+  // Trigger verbs + (en/con) + (audio/voz)
+  const hasTrigger = /\b(responde|resp[oó]ndeme|cont[eé]sta|cont[eé]stame|d[ií]me|d[ií]melo|cu[eé]ntame|cu[eé]nta|m[aá]ndame|env[ií]ame|env[ií]a|h[aá]z(?:lo|melo|me))\b/i.test(t)
+  const hasAudio = /\b(?:en|con|usando|en\s+forma\s+de|en\s+modo)\s+(?:audio|voz|nota\s+de\s+voz|hablado|hablando|audio\s+de\s+voz)\b/i.test(t)
+  if (hasTrigger && hasAudio) return true
+  // Patrones especiales
+  if (/\bh[aá]blame\b/i.test(t)) return true
+  if (/\bres?p[oó]nde(?:me)?\s+hablando\b/i.test(t)) return true
+  return false
+}
+
+// Detecta "recomiéndame canciones como X" o "canciones similares a X"
+function extractRecommendQuery(text) {
+  if (!text) return null
+  const t = String(text).trim()
+  if (t.length < 12) return null
+
+  // "recomiéndame/recomienda canciones (similares/como/parecidas a) X (de Y)?"
+  let m = t.match(/(?:recom[ií]e?nda(?:me)?|sug(?:i[eé]reme|erencia))\s+(?:canciones?|temas?|m[uú]sica)?\s*(?:como|similares?\s+a|parecidas?\s+a|tipo|al\s+estilo\s+de)\s+(.+?)(?:\s+de\s+(.+?))?[?¿!¡.]?$/i)
+  if (m) {
+    const song = m[1].trim().replace(/^(la\s+canci[oó]n\s+|canci[oó]n\s+)/i, '').trim()
+    return { song, artist: m[2]?.trim() || '' }
+  }
+
+  // "qué canciones se parecen/son similares a X (de Y)?"
+  m = t.match(/qu[eé]\s+(?:canciones?|temas?|m[uú]sica)\s+(?:se\s+parecen?|son\s+similares?|hay\s+similares?)\s+(?:a\s+)?(.+?)(?:\s+de\s+(.+?))?[?¿!¡.]?$/i)
+  if (m) {
+    return { song: m[1].trim(), artist: m[2]?.trim() || '' }
+  }
+
+  // "música/canciones parecidas a X"
+  m = t.match(/(?:m[uú]sica|canciones?|temas?)\s+(?:parecidas?|similares?|como)\s+(?:a\s+)?(.+?)(?:\s+de\s+(.+?))?[?¿!¡.]?$/i)
+  if (m) {
+    return { song: m[1].trim(), artist: m[2]?.trim() || '' }
+  }
+
+  return null
 }
 
 // Busca en Wikipedia y DuckDuckGo en paralelo, devuelve el mejor resultado
@@ -3344,22 +3470,31 @@ if (chatMsg && !ownMessage && chatMsg.length >= 4) {
  // ── CHAT CON EL BOT via / ──────────────────────
 if (chatMsg && !ownMessage) {
   try {
-    // Si respondió un audio con !, transcribirlo y usarlo como contexto
-const quotedAudioMsg = content.extendedTextMessage?.contextInfo?.quotedMessage?.audioMessage ||
-                       content.extendedTextMessage?.contextInfo?.quotedMessage?.pttMessage
-let quotedAudioText = null
-if (quotedAudioMsg) {
-  try {
-    const stream = await downloadContentFromMessage(quotedAudioMsg, 'audio')
-    const chunks = []
-    for await (const chunk of stream) chunks.push(chunk)
-    const buffer = Buffer.concat(chunks)
-    const transcribed = await transcribeAudio(buffer, quotedAudioMsg.mimetype || 'audio/ogg')
-    if (transcribed) quotedAudioText = transcribed
-  } catch (e) {
-    console.log('Error transcribiendo audio citado:', e.message)
-  }
-}
+    // Si respondió un audio con !, primero verificar si fue una canción que el bot envió
+    const quotedStanzaId = content.extendedTextMessage?.contextInfo?.stanzaId
+    const quotedAudioMsg = content.extendedTextMessage?.contextInfo?.quotedMessage?.audioMessage ||
+                           content.extendedTextMessage?.contextInfo?.quotedMessage?.pttMessage
+
+    let playedSong = null
+    if (quotedStanzaId && sentPlaySongs.has(quotedStanzaId)) {
+      playedSong = sentPlaySongs.get(quotedStanzaId)
+      console.log(`🎵 Reply a canción del bot: "${playedSong.title}"`)
+    }
+
+    let quotedAudioText = null
+    // Solo transcribir si NO es una canción conocida (las canciones se transcriben mal)
+    if (quotedAudioMsg && !playedSong) {
+      try {
+        const stream = await downloadContentFromMessage(quotedAudioMsg, 'audio')
+        const chunks = []
+        for await (const chunk of stream) chunks.push(chunk)
+        const buffer = Buffer.concat(chunks)
+        const transcribed = await transcribeAudio(buffer, quotedAudioMsg.mimetype || 'audio/ogg')
+        if (transcribed) quotedAudioText = transcribed
+      } catch (e) {
+        console.log('Error transcribiendo audio citado:', e.message)
+      }
+    }
     const nick = userNickname(sender, senderName)
 
     // Memoria reciente del grupo
@@ -3468,17 +3603,96 @@ return
       }
     }
 
-    // ── BÚSQUEDA WEB si la pregunta lo requiere ──
+    // ── BÚSQUEDA WEB / LETRAS si la pregunta lo requiere ──
     let webInfo = ''
-    const searchTerm = extractSearchQuery(chatMsg)
-    if (searchTerm) {
+
+    // 0) Si hizo reply a una canción que el bot envió: buscar letra de ESA canción
+    if (playedSong) {
       try {
-        const result = await webSearch(searchTerm)
-        if (result?.content) {
-          webInfo = `\n\n📚 INFORMACIÓN REAL (${result.source}) sobre "${result.title}":\n${result.content}\n\nUsa esta información para responder con datos REALES. Cita la fuente al final con: _Fuente: ${result.source}_`
-          console.log(`🔍 Búsqueda web: "${searchTerm}" → ${result.source} (${result.content.length} chars)`)
+        // Parsear "title" para extraer artista y canción (formato común: "Artista - Canción" o "Canción - Artista")
+        const parts = String(playedSong.title).split(/\s*[-–—]\s*/)
+        let artist = '', song = playedSong.title
+        if (parts.length >= 2) {
+          // Heurística: el lado más corto suele ser el artista
+          if (parts[0].length < parts[1].length) { artist = parts[0]; song = parts.slice(1).join(' - ') }
+          else { song = parts[0]; artist = parts.slice(1).join(' - ') }
+        } else {
+          // Si no hay separador, usar el query original que probablemente es "artista canción"
+          const qp = playedSong.query.split(/\s+/)
+          if (qp.length >= 3) { artist = qp.slice(0, 2).join(' '); song = qp.slice(2).join(' ') }
+          else { artist = qp[0] || ''; song = qp.slice(1).join(' ') || playedSong.title }
         }
-      } catch (e) { console.log('Error web search:', e.message) }
+        if (artist && song) {
+          const result = await searchLyrics(artist, song)
+          if (result?.lyrics) {
+            webInfo = `\n\n🎵 LETRA REAL de "${result.song}" de ${result.artist} (la canción que te acabo de mandar):\n${result.lyrics}\n\nEl usuario te pregunta sobre esta canción. Responde con tu personalidad, puedes citar líneas. NO inventes versos.`
+            console.log(`🎵 Letra (reply a /play): "${song}" - ${artist}`)
+          } else {
+            // No encontró la letra pero sabe la canción
+            webInfo = `\n\n🎵 CONTEXTO: El usuario está respondiendo al audio de "${playedSong.title}" que le mandaste con /play. Habla sobre esa canción específica con tu personalidad. No tienes acceso a la letra exacta, comenta lo que sepas de la canción/artista.`
+            console.log(`🎵 Reply a /play sin letra: "${playedSong.title}"`)
+          }
+        }
+      } catch (e) { console.log('Error lyrics reply:', e.message) }
+    }
+
+    // 1) Si pregunta por una canción/letra explícita
+    if (!webInfo) {
+      const songQuery = extractSongQuery(chatMsg)
+      if (songQuery) {
+        try {
+          const result = await searchLyrics(songQuery.artist, songQuery.song)
+          if (result?.lyrics) {
+            webInfo = `\n\n🎵 LETRA REAL de "${result.song}" de ${result.artist}:\n${result.lyrics}\n\nAnaliza/comenta esta letra REAL con tu personalidad. Puedes citar líneas. NO inventes versos.`
+            console.log(`🎵 Letra encontrada: "${songQuery.song}" - ${songQuery.artist}`)
+          } else {
+            console.log(`🎵 Letra NO encontrada: "${songQuery.song}" - ${songQuery.artist}`)
+          }
+        } catch (e) { console.log('Error lyrics:', e.message) }
+      }
+    }
+
+    // 2) Si pregunta por comparar canciones
+    if (!webInfo) {
+      const comparison = extractCompareQuery(chatMsg)
+      if (comparison) {
+        try {
+          const [r1, r2] = await Promise.allSettled([
+            searchLyrics(comparison.artist1, comparison.song1),
+            searchLyrics(comparison.artist2, comparison.song2),
+          ])
+          const l1 = r1.status === 'fulfilled' ? r1.value : null
+          const l2 = r2.status === 'fulfilled' ? r2.value : null
+          if (l1?.lyrics || l2?.lyrics) {
+            webInfo = `\n\n🎵 COMPARACIÓN DE CANCIONES:\n\n--- "${l1?.song || comparison.song1}" de ${l1?.artist || comparison.artist1} ---\n${l1?.lyrics || '(letra no disponible, comenta lo que sepas)'}\n\n--- "${l2?.song || comparison.song2}" de ${l2?.artist || comparison.artist2} ---\n${l2?.lyrics || '(letra no disponible, comenta lo que sepas)'}\n\nCompara ambas canciones (estilo, tema, letra, vibe) con tu personalidad. Sé conciso pero detallado.`
+            console.log(`🎵 Comparando: ${comparison.song1} vs ${comparison.song2}`)
+          }
+        } catch (e) { console.log('Error compare lyrics:', e.message) }
+      }
+    }
+
+    // 3) Si pregunta por recomendar canciones similares
+    if (!webInfo) {
+      const recoQuery = extractRecommendQuery(chatMsg)
+      if (recoQuery) {
+        // No usamos API externa, solo pasamos contexto a la IA para que recomiende
+        webInfo = `\n\n🎵 PEDIDO DE RECOMENDACIÓN: El usuario quiere canciones similares a "${recoQuery.song}"${recoQuery.artist ? ' de ' + recoQuery.artist : ''}. Recomienda 5-7 canciones similares en estilo/género/vibe. Da artista y nombre de canción. Sé específico y variado. Con tu personalidad.`
+        console.log(`🎵 Recomendación pedida: "${recoQuery.song}"`)
+      }
+    }
+
+    // 4) Si no era canción, intentar búsqueda factual general
+    if (!webInfo) {
+      const searchTerm = extractSearchQuery(chatMsg)
+      if (searchTerm) {
+        try {
+          const result = await webSearch(searchTerm)
+          if (result?.content) {
+            webInfo = `\n\n📚 INFORMACIÓN REAL (${result.source}) sobre "${result.title}":\n${result.content}\n\nUsa esta información para responder con datos REALES. Cita la fuente al final con: _Fuente: ${result.source}_`
+            console.log(`🔍 Búsqueda web: "${searchTerm}" → ${result.source} (${result.content.length} chars)`)
+          }
+        } catch (e) { console.log('Error web search:', e.message) }
+      }
     }
 
     // Incluir texto citado si existe
@@ -3490,7 +3704,7 @@ return
 
     const completion = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
-      max_tokens: webInfo ? 350 : 150,
+      max_tokens: webInfo ? 500 : 150,
       temperature: 0.9,
       messages: [
         { role: 'system', content: SYSTEM_PROMPT },
@@ -3498,8 +3712,33 @@ return
       ]
     })
 const reply = sanitizeForAI(completion.choices[0]?.message?.content) || 'El sistema no supo qué decir... raro 😏'
-await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
-addToMemory(from, 'Botsito', reply, 'bot')
+
+// Si el usuario pidió respuesta en audio, generar TTS
+if (wantsAudioReply(chatMsg) && reply.length < 800) {
+  try {
+    console.log('🎙️ Respuesta en audio pedida')
+    const audioBuf = await textToSpeech(reply)
+    if (audioBuf && audioBuf.length > 1000) {
+      await sock.sendMessage(from, {
+        audio: audioBuf,
+        mimetype: 'audio/ogg; codecs=opus',
+        ptt: true,
+      }, sendOptions())
+      addToMemory(from, 'Botsito', reply, 'bot')
+    } else {
+      // Fallback a texto si TTS falla
+      await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
+      addToMemory(from, 'Botsito', reply, 'bot')
+    }
+  } catch (e) {
+    console.log('Error TTS chat:', e.message)
+    await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
+    addToMemory(from, 'Botsito', reply, 'bot')
+  }
+} else {
+  await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
+  addToMemory(from, 'Botsito', reply, 'bot')
+}
 
   } catch (e) {
     console.log('Error Groq:', e.message)
@@ -3868,18 +4107,31 @@ if (!imageBase64 && content.videoMessage) {
         })
         reply = completion.choices[0]?.message?.content
       } else {
-        // Búsqueda web si la mención incluye una pregunta factual
+        // Búsqueda web/letras si la mención incluye una pregunta factual o sobre canción
         let webInfo = ''
         const cleanText = (text || '').replace(/@\d+/g, '').replace(/@[\w.]+/g, '').trim()
-        const searchTerm = extractSearchQuery(cleanText)
-        if (searchTerm) {
+
+        const songQuery = extractSongQuery(cleanText)
+        if (songQuery) {
           try {
-            const result = await webSearch(searchTerm)
-            if (result?.content) {
-              webInfo = `\n\n📚 INFORMACIÓN REAL (${result.source}) sobre "${result.title}":\n${result.content}\n\nUsa esta información para responder con datos REALES. Cita la fuente al final con: _Fuente: ${result.source}_`
-              console.log(`🔍 Búsqueda web (mención): "${searchTerm}" → ${result.source}`)
+            const result = await searchLyrics(songQuery.artist, songQuery.song)
+            if (result?.lyrics) {
+              webInfo = `\n\n🎵 LETRA REAL de "${result.song}" de ${result.artist}:\n${result.lyrics}\n\nAnaliza/comenta esta letra REAL con tu personalidad. Puedes citar líneas. NO inventes versos.`
+              console.log(`🎵 Letra (mención): "${songQuery.song}" - ${songQuery.artist}`)
             }
-          } catch (e) { console.log('Error web search mención:', e.message) }
+          } catch (e) { console.log('Error lyrics mención:', e.message) }
+        }
+        if (!webInfo) {
+          const searchTerm = extractSearchQuery(cleanText)
+          if (searchTerm) {
+            try {
+              const result = await webSearch(searchTerm)
+              if (result?.content) {
+                webInfo = `\n\n📚 INFORMACIÓN REAL (${result.source}) sobre "${result.title}":\n${result.content}\n\nUsa esta información para responder con datos REALES. Cita la fuente al final con: _Fuente: ${result.source}_`
+                console.log(`🔍 Búsqueda web (mención): "${searchTerm}" → ${result.source}`)
+              }
+            } catch (e) { console.log('Error web search mención:', e.message) }
+          }
         }
 
         const userMessage = (extraContext
@@ -3888,7 +4140,7 @@ if (!imageBase64 && content.videoMessage) {
 
         const completion = await groq.chat.completions.create({
           model: 'llama-3.3-70b-versatile',
-          max_tokens: webInfo ? 350 : 150,
+          max_tokens: webInfo ? 500 : 150,
           messages: [
             { role: 'system', content: systemPrompt },
             { role: 'user', content: userMessage }
@@ -7691,11 +7943,27 @@ if (comando === 'play') {
       }
     }
 
-    await sock.sendMessage(from, {
+    const sentMsg = await sock.sendMessage(from, {
       audio: audioBuffer,
       mimetype,
       ptt: asPtt,
     }, sendOptions())
+
+    // Guardar info de la canción para que al hacer reply al audio, el bot sepa qué canción es
+    if (sentMsg?.key?.id) {
+      sentPlaySongs.set(sentMsg.key.id, {
+        title: result.title || query,
+        query,
+        ts: Date.now(),
+      })
+      // Limpiar entradas viejas (>2h)
+      if (sentPlaySongs.size > 200) {
+        const now = Date.now()
+        for (const [k, v] of sentPlaySongs) {
+          if (now - v.ts > 2 * 60 * 60 * 1000) sentPlaySongs.delete(k)
+        }
+      }
+    }
 
   } catch (e) {
     console.log('Error play:', e?.message)
