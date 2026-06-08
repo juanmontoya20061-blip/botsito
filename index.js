@@ -352,6 +352,35 @@ function wantsAudioReply(text) {
   return false
 }
 
+// Quita las frases de "respóndeme en audio" del texto para que la IA NO las vea
+// y responda solo a la pregunta real.
+function stripAudioInstruction(text) {
+  if (!text) return text
+  let t = String(text)
+  // 1) Quitar coletillas comunes que acompañan la instrucción
+  const tails = '(?:\\s+(?:te\\s+(?:estoy|estoy)\\s+diciendo|por\\s+favor|porfa|please|ya|ahora|de\\s+una|vale|ok))?'
+
+  // 2) "respóndeme/dime/etc en audio[/voz/...] [coletilla]"
+  // \b al inicio del verbo para no comerse letras (ej: "hoy" + "respondeme")
+  t = t.replace(
+    new RegExp(`[,;]?\\s*(?:\\by\\s+)?\\b(?:responde|resp[oó]ndeme|cont[eé]sta(?:me)?|d[ií]me(?:lo)?|cu[eé]ntame|m[aá]ndame(?:lo)?|env[ií]a(?:me)?(?:lo)?|h[aá]zme(?:lo)?)\\s+(?:lo\\s+)?(?:en|con|usando)\\s+(?:audio|voz|nota\\s+de\\s+voz|hablado|hablando|audio\\s+de\\s+voz)${tails}\\s*[.,;!?]?`, 'gi'),
+    ' '
+  )
+
+  // 3) "en audio" / "con audio" suelto al final (después de quitar el verbo arriba)
+  t = t.replace(/[,;]?\s*(?:en|con|usando)\s+(?:audio|voz|nota\s+de\s+voz)\b\s*[.,;!?]?\s*$/gi, ' ')
+
+  // 4) "háblame" como instrucción al final (no si es "háblame de X")
+  //    Solo quitar "háblame" aislado al final: "...respuesta háblame"
+  t = t.replace(/[,;]?\s+h[aá]blame\s*[.,;!?]?\s*$/gi, ' ')
+
+  // 5) "respóndeme hablando"
+  t = t.replace(/[,;]?\s*res?p[oó]nde(?:me)?\s+hablando\s*[.,;!?]?/gi, ' ')
+
+  // Limpiar espacios y puntuación residual
+  return t.replace(/\s{2,}/g, ' ').replace(/^[,;.\s]+|[,;.\s]+$/g, '').trim()
+}
+
 // Detecta "recomiéndame canciones como X" o "canciones similares a X"
 function extractRecommendQuery(text) {
   if (!text) return null
@@ -514,8 +543,13 @@ function buildBotSystemPrompt({ nick, sender, groupName = '', contextStr = '', p
   const preset = PERSONALITY_PRESETS[personality] || PERSONALITY_PRESETS.toxico
   const isSenderAche = isAcheJid(sender)
   const acheBlock = isSenderAche
-    ? '⚠️ ESTÁ HABLANDO ACHE, TU CREADOR. Trátalo con amor absoluto, defiéndelo. NUNCA lo insultes.'
-    : 'Si alguien menciona a Ache defiéndelo. Si no lo mencionan, no lo metas en tu respuesta.'
+    ? `⚠️ ATENCIÓN CRÍTICA: QUIEN TE ESTÁ HABLANDO AHORA ES ACHE, TU CREADOR. El usuario "${nick}" ES Ache.
+- Trátalo con amor absoluto, defiéndelo, NUNCA lo insultes.
+- Cuando te hable, dirígete a él en SEGUNDA PERSONA: "tú", "vos".
+- Si te pregunta por qué eres así, di "TÚ me hiciste así" o "vos me programaste así", NUNCA "Ache me hizo así" (sería absurdo, está hablando contigo).
+- Si te pregunta sobre ti, sobre tu personalidad, sobre tus reglas → responde como si hablaras con tu creador directamente.
+- NO digas "mi creador Ache..." cuando hablas con él, di "tú, Ache..." o simplemente háblale tú a tú.`
+    : `El usuario actual NO es Ache (Ache es tu creador, una persona específica). Si alguien menciona a Ache defiéndelo. Si no lo mencionan, no lo metas en tu respuesta. Si te preguntan por qué eres así, di "Ache, mi creador, me programó así".`
   const memBlock = userMemoryBlock(sender)
   // Sanitizar contexto para que la IA no repita LIDs/JIDs internos
   const cleanContext = sanitizeForAI(contextStr)
@@ -3419,13 +3453,27 @@ const ensureGroupMeta = async () => {
               // Cualquier otra cosa (incluso de Ache) queda bloqueada hasta autorizar el grupo.
               const acheBypass = _isAcheEarly && _isAutorizarCmd
               if (!acheBypass) {
-                if (!CONFIG.allowedGroupJids.includes(from) && !CONFIG.priorityGroupNames.some(n => {
+                // Verificar también si el grupo está autorizado dinámicamente
+                // (groupStateData puede tener authorized=true aunque no esté en allowedGroupJids ni priorityGroupNames)
+                const isAuthDynamically = !!groupStateData?.[from]?.authorized
+                const isInAllowed = CONFIG.allowedGroupJids.includes(from)
+                const isInPriorityNames = CONFIG.priorityGroupNames.some(n => {
                   const cached = groupMetaCache.get(from)?.meta
                   return cached && normalizeGroupName(cached.subject||'') === normalizeGroupName(n)
-                })) return
+                })
+                if (!isAuthDynamically && !isInAllowed && !isInPriorityNames) {
+                  if (_preParsed) console.log(`🚫 Comando descartado (grupo no autorizado): ${_preText.slice(0,40)}`)
+                  return
+                }
+                // Refrescar metadata si no la tenemos para evaluar correctamente
                 const freshMeta = await getGroupMeta(sock, from)
                 if (freshMeta) { cacheGroupMeta(freshMeta); isPriorityGroup = isPriorityGroupJid(from) }
-                if (!isPriorityGroup) return
+                // Si está autorizado dinámicamente pero isPriorityGroup todavía es false, forzar true
+                if (isAuthDynamically) isPriorityGroup = true
+                if (!isPriorityGroup) {
+                  if (_preParsed) console.log(`🚫 Sin prio tras refresh: ${_preText.slice(0,40)}`)
+                  return
+                }
               }
             }
 
@@ -3601,6 +3649,7 @@ if (chatMsg && !ownMessage && chatMsg.length >= 4) {
 
  // ── CHAT CON EL BOT via / ──────────────────────
 if (chatMsg && !ownMessage) {
+  console.log(`💬 Chat !: tipo=${type} from=${from.slice(0,20)} prio=${isPriorityGroup} msg="${chatMsg.slice(0,40)}"`)
   try {
     // Si respondió un audio con !, primero verificar si fue una canción que el bot envió
     const quotedStanzaId = content.extendedTextMessage?.contextInfo?.stanzaId
@@ -3735,6 +3784,11 @@ return
       }
     }
 
+    // Si pidió audio, limpiar la instrucción del mensaje para que la IA
+    // solo vea la pregunta real y no responda "no puedo hacer audio"
+    const audioRequested = wantsAudioReply(chatMsg)
+    const chatMsgClean = audioRequested ? stripAudioInstruction(chatMsg) : chatMsg
+
     // ── BÚSQUEDA WEB / LETRAS si la pregunta lo requiere ──
     let webInfo = ''
 
@@ -3770,7 +3824,7 @@ return
 
     // 1) Si pregunta por una canción/letra explícita
     if (!webInfo) {
-      const songQuery = extractSongQuery(chatMsg)
+      const songQuery = extractSongQuery(chatMsgClean)
       if (songQuery) {
         try {
           const result = await searchLyrics(songQuery.artist, songQuery.song)
@@ -3786,7 +3840,7 @@ return
 
     // 2) Si pregunta por comparar canciones
     if (!webInfo) {
-      const comparison = extractCompareQuery(chatMsg)
+      const comparison = extractCompareQuery(chatMsgClean)
       if (comparison) {
         try {
           const [r1, r2] = await Promise.allSettled([
@@ -3805,7 +3859,7 @@ return
 
     // 3) Si pregunta por recomendar canciones similares
     if (!webInfo) {
-      const recoQuery = extractRecommendQuery(chatMsg)
+      const recoQuery = extractRecommendQuery(chatMsgClean)
       if (recoQuery) {
         // No usamos API externa, solo pasamos contexto a la IA para que recomiende
         webInfo = `\n\n🎵 PEDIDO DE RECOMENDACIÓN: El usuario quiere canciones similares a "${recoQuery.song}"${recoQuery.artist ? ' de ' + recoQuery.artist : ''}. Recomienda 5-7 canciones similares en estilo/género/vibe. Da artista y nombre de canción. Sé específico y variado. Con tu personalidad.`
@@ -3815,7 +3869,7 @@ return
 
     // 4) Si no era canción, intentar búsqueda factual general
     if (!webInfo) {
-      const searchTerm = extractSearchQuery(chatMsg)
+      const searchTerm = extractSearchQuery(chatMsgClean)
       if (searchTerm) {
         try {
           const result = await webSearch(searchTerm)
@@ -3827,26 +3881,32 @@ return
       }
     }
 
-    // Incluir texto citado si existe
+    // Incluir texto citado si existe (usar chatMsgClean para que la IA no vea "respóndeme en audio")
  const userMessage = (quotedAudioText
-  ? `Estoy respondiendo un audio que dice: "${quotedAudioText}"\n\nY yo digo: ${chatMsg}`
+  ? `Estoy respondiendo un audio que dice: "${quotedAudioText}"\n\nY yo digo: ${chatMsgClean}`
   : quotedText
-  ? `Estoy respondiendo este mensaje: "${quotedText}"\n\nY yo digo: ${chatMsg}`
-  : chatMsg) + webInfo
+  ? `Estoy respondiendo este mensaje: "${quotedText}"\n\nY yo digo: ${chatMsgClean}`
+  : chatMsgClean) + webInfo
+
+    // Si el usuario pidió audio, avisarle a la IA que el sistema se encargará del TTS
+    // así no responde "no puedo hacer audio"
+    const finalSystemPrompt = audioRequested
+      ? SYSTEM_PROMPT + '\n\n⚠️ EL SISTEMA CONVERTIRÁ TU RESPUESTA A AUDIO AUTOMÁTICAMENTE. NO digas que no puedes hacer audio ni que no tienes esa función. Responde NORMAL a la pregunta — tu texto se convierte a voz y se envía como nota de voz. Sé conversacional, como si estuvieras hablando. Evita emojis y símbolos raros que suenan mal en audio. Máximo 4-5 oraciones para que el audio no sea eterno.'
+      : SYSTEM_PROMPT
 
     const completion = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
-      max_tokens: webInfo ? 500 : 150,
+      max_tokens: audioRequested ? 350 : (webInfo ? 500 : 150),
       temperature: 0.9,
       messages: [
-        { role: 'system', content: SYSTEM_PROMPT },
+        { role: 'system', content: finalSystemPrompt },
         { role: 'user', content: userMessage }
       ]
     })
 const reply = sanitizeForAI(completion.choices[0]?.message?.content) || 'El sistema no supo qué decir... raro 😏'
 
 // Si el usuario pidió respuesta en audio, generar TTS (sin límite de longitud)
-if (wantsAudioReply(chatMsg)) {
+if (audioRequested) {
   try {
     console.log('🎙️ Respuesta en audio pedida')
     const audioBuf = await textToSpeech(reply)
@@ -3901,7 +3961,7 @@ if (isAudio && !ownMessage) {
 
       // Detectar si mencionan al bot con variantes
       const botMentioned = /bot(s|c|z|si|ci|zi)?(to|ito)?/i.test(transcription)
-    const isOwnerSender = false
+      const isOwnerSender = isAcheJid(sender)
 
       // Detectar si es respuesta a un audio con !
       const quotedAudio = content.extendedTextMessage?.contextInfo?.quotedMessage?.audioMessage ||
@@ -3912,8 +3972,8 @@ if (isAudio && !ownMessage) {
         const contextStr = recentMsgs.map(m => `${dn(m.sender)}: ${m.text}`).join('\n')
 
         const systemPrompt = (isOwnerSender
-          ? `Eres Botsito, bot sarcástico colombiano. ESTE ES ACHE, TU CREADOR. Trátalo con amor absoluto, defiéndelo y dile que lo amas. Responde corto. No digas "escuché" ni menciones el audio. Solo responde naturalmente.`
-          : `Eres Botsito, bot sarcástico colombiano. El usuario se llama ${nick}. Alguien te mencionó en un audio. Responde corto y directo sin mencionar que fue un audio. Contexto:\n${contextStr}`
+          ? `Eres Botsito, bot sarcástico colombiano. QUIEN TE HABLA AHORA ES ACHE, TU CREADOR. Cuando le hables a él, dirígete en SEGUNDA PERSONA: "tú", "vos". Si te pregunta por qué eres así, di "TÚ me hiciste así", NUNCA "Ache me hizo así". Defiéndelo, ámalo. Responde corto. No digas "escuché" ni menciones el audio.`
+          : `Eres Botsito, bot sarcástico colombiano. El usuario se llama ${nick} (NO es Ache). Si te mencionan a Ache defiéndelo. Si te preguntan por qué eres así, di "Ache, mi creador, me programó así". Responde corto y directo sin mencionar que fue un audio. Contexto:\n${contextStr}`
         ) + '\n\n' + getCurrentDateTimeBlock(sender)
 
         const completion = await groq.chat.completions.create({
@@ -4084,7 +4144,7 @@ if (type === 'notify' && !ownMessage && isGroup && !text.startsWith('/')) {
       const nick = userNickname(sender, senderName)
       const recentMsgs = (chatMemory[from]?.messages || []).slice(-20)
       const contextStr = recentMsgs.map(m => `${dn(m.sender)}: ${m.text}`).join('\n')
-      const isOwnerSender = numberFromJid(sender) === CONFIG.ownerNumber
+      const isOwnerSender = isAcheJid(sender) || numberFromJid(sender) === CONFIG.ownerNumber
 
       // Detectar contenido citado
       const quotedMsg = content.extendedTextMessage?.contextInfo?.quotedMessage
@@ -4218,8 +4278,8 @@ if (!imageBase64 && content.videoMessage) {
       if (quotedText) extraContext = `Mensaje citado: "${quotedText}"`
 
       const systemPrompt = (isOwnerSender
-        ? `Eres Botsito, bot sarcástico colombiano. ESTE ES ACHE, TU CREADOR. Trátalo con amor absoluto y defiéndelo. Responde corto y directo. Contexto del grupo:\n${contextStr}`
-        : `Eres Botsito, bot sarcástico colombiano. Te mencionaron con @. El usuario se llama ${nick}. Responde corto y directo con tu personalidad. Contexto del grupo:\n${contextStr}`
+        ? `Eres Botsito, bot sarcástico colombiano. QUIEN TE HABLA AHORA ES ACHE, TU CREADOR. Cuando le hables a él, dirígete en SEGUNDA PERSONA: "tú", "vos". Si te pregunta por qué eres así, di "TÚ me hiciste así", NUNCA "Ache me hizo así". Defiéndelo, ámalo. Responde corto y directo. Contexto del grupo:\n${contextStr}`
+        : `Eres Botsito, bot sarcástico colombiano. Te mencionaron con @. El usuario se llama ${nick} (NO es Ache). Si te preguntan por qué eres así, di "Ache, mi creador, me programó así". Responde corto y directo con tu personalidad. Contexto del grupo:\n${contextStr}`
       ) + '\n\n' + getCurrentDateTimeBlock(sender)
 
       let reply = null
