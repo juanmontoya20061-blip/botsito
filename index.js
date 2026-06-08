@@ -328,25 +328,32 @@ function extractProfilePicQuery(text, mentions = [], hasBotMention = false, repl
   // "cómo se ve la foto de @user"
   const askingPic = /(?:qu[eé]\s+(?:opinas|piensas|dices|te\s+parece)|opina|describe|analiza|mira|c[oó]mo\s+(?:se\s+ve|es|luce|me\s+veo))\s+(?:de\s+|sobre\s+|del?\s+)?(?:la\s+|el\s+|mi\s+|tu\s+|esa\s+|esta\s+|su\s+)?(?:foto|pp|imagen|perfil|profile|avatar|pic|picture)/i.test(t)
 
+  // "tu foto/pp/perfil/avatar" — "tu" siempre se refiere al bot (es a quien le hablan)
+  const referringToBot = /\btu\s+(?:foto|pp|perfil|avatar|imagen|profile|pic|picture)\b/i.test(t) ||
+                         /\b(?:foto|pp|perfil|avatar)\s+(?:tuy[ao]|del\s+bot|de\s+botsito)\b/i.test(t)
+
   // Indicadores de que se refiere a OTRO (no a sí mismo, no al bot): "esa foto", "su foto",
   // "la foto de este(a)/ese(a)/él/ella/este man/esta chica/este pelado/esta pelada"
   const referringToOther = /(?:esa\s+foto|esta\s+foto|ese\s+(?:perfil|avatar)|esta\s+(?:imagen|pp)|su\s+(?:foto|perfil|pp|avatar|imagen)|la\s+foto\s+(?:de\s+(?:[eé]l|ella|este\s+(?:man|chico|pelado|tipo|wey)|esta\s+(?:chica|pelada|tipa|wey)|ese|esa)))/i.test(t)
 
-  // "y esa foto?", "la foto del bot", "tu foto"
-  const askingBotPic = hasBotMention && /(?:y\s+esa\s+foto|tu\s+foto|tu\s+perfil|tu\s+pp|tu\s+avatar|esa\s+foto\s+fachera|esa\s+foto|del?\s+bot)\b/i.test(t)
+  // "y esa foto?", "la foto del bot", "tu foto" (con o sin mención del bot)
+  const askingBotPicExplicit = /(?:y\s+esa\s+foto|esa\s+foto\s+fachera|del?\s+bot|de\s+botsito)\b/i.test(t)
   // "mi foto" / "como me veo"
   const askingOwnPic = /(?:mi\s+foto|mi\s+pp|mi\s+perfil|mi\s+avatar|c[oó]mo\s+me\s+veo|c[oó]mo\s+luzco)/i.test(t)
 
   // Prioridad:
-  // 1) Si menciona explícitamente al bot/su foto → modo bot
-  if (askingBotPic) return { mode: 'bot' }
-  // 2) Si hay mención de usuario y se pregunta por foto → modo mentioned
+  // 1) "tu foto/pp/perfil" SIEMPRE es el bot (independientemente de hasBotMention)
+  if (referringToBot && askingPic) return { mode: 'bot' }
+  if (referringToBot) return { mode: 'bot' }  // ej: "tu foto" suelto, ya es bot
+  // 2) Explícitamente al bot/foto del bot
+  if (askingBotPicExplicit && (askingPic || hasBotMention)) return { mode: 'bot' }
+  // 3) Si hay mención de usuario y se pregunta por foto → modo mentioned
   if (askingPic && mentions.length > 0) return { mode: 'mentioned', target: mentions[0] }
-  // 3) Si hay reply Y (askingPic || referringToOther) → usar el dueño del mensaje citado
+  // 4) Si hay reply Y (askingPic || referringToOther) → usar el dueño del mensaje citado
   if (replyTarget && (askingPic || referringToOther)) return { mode: 'reply', target: replyTarget }
-  // 4) Habla de sí mismo
+  // 5) Habla de sí mismo
   if (askingOwnPic) return { mode: 'self' }
-  // 5) Mención implícita al bot
+  // 6) Mención implícita al bot
   if (askingPic && hasBotMention) return { mode: 'bot' }
   return null
 }
@@ -412,20 +419,34 @@ function extractSongQuery(text) {
   let m = t.match(/letra\s+de\s+(?:la\s+canci[oó]n\s+)?["']?([^"'\n]+?)["']?\s+de\s+(.+?)[?¿!¡.]?$/i)
   if (m) return { song: m[1].trim(), artist: m[2].trim() }
 
+  // Palabras que NO son canción/artista — evita falsos positivos
+  // ("qué opinas de tu foto de perfil" → NO es "tu foto" de "perfil")
+  const NOT_SONG_WORDS = /^(?:foto|pp|perfil|imagen|avatar|profile|pic|picture|cara|trasero|cuerpo|cosa|tema|caso|grupo|chat|d[ií]a|momento|todo|nada|esto|eso|aquello|este|esta|ese|esa|m[ií]|t[uú]|nosotros|ellos|m[uú]sica|reggaeton|trap|rap|pop|rock|salsa|cumbia|bachata|merengue|vallenato|bolero|jazz|electronic[ao]|cl[aá]sica)$/i
+  const isLikelyNotSong = (song, artist) =>
+    NOT_SONG_WORDS.test(song.trim()) || NOT_SONG_WORDS.test(artist.trim()) ||
+    song.trim().length < 3 || artist.trim().length < 2
+
   // "qué opinas/piensas (de la letra)? de [canción] de [artista]"
   m = t.match(/(?:qu[eé]\s+(?:opinas|piensas|dices|me\s+dices|sabes)|opina|opin[aá]s)\s+(?:sobre\s+|de\s+|del?\s+)(?:la\s+)?(?:letra\s+(?:de\s+(?:la\s+canci[oó]n\s+)?)?|canci[oó]n\s+)?["']?([^"'\n]+?)["']?\s+de\s+(.+?)[?¿!¡.]?$/i)
   if (m) {
     let song = m[1].trim().replace(/^(la\s+canci[oó]n\s+|canci[oó]n\s+|el\s+tema\s+|tema\s+|el\s+song\s+)/i, '').trim()
-    return { song, artist: m[2].trim() }
+    const artist = m[2].trim()
+    if (!isLikelyNotSong(song, artist)) return { song, artist }
   }
 
   // "analiza/explícame [canción] de [artista]"
   m = t.match(/(?:analiza|expl[ií]came|interpreta)\s+(?:la\s+(?:canci[oó]n|letra)\s+(?:de\s+)?)?["']?([^"'\n]+?)["']?\s+de\s+(.+?)[?¿!¡.]?$/i)
-  if (m) return { song: m[1].trim(), artist: m[2].trim() }
+  if (m) {
+    const song = m[1].trim(), artist = m[2].trim()
+    if (!isLikelyNotSong(song, artist)) return { song, artist }
+  }
 
   // "[canción] - [artista]" o "[artista] - [canción]"  (ambiguo, asumir primero=artista)
   m = t.match(/^!?\s*(?:opinas?|piensas?|analiza|letra)\s+([^-\n]+?)\s+[-—]\s+(.+?)[?¿!¡.]?$/i)
-  if (m) return { artist: m[1].trim(), song: m[2].trim() }
+  if (m) {
+    const artist = m[1].trim(), song = m[2].trim()
+    if (!isLikelyNotSong(song, artist)) return { artist, song }
+  }
 
   return null
 }

@@ -108,12 +108,26 @@ function applyStealth(sock, opts = {}) {
   const isGifDisabled = typeof opts.isGifDisabled === 'function' ? opts.isGifDisabled : () => false
 
   sock.sendMessage = function (jid, content, options) {
-    // 1) Filtros sincrónicos: text vacío
+    // 1) Filtros sincrónicos: text vacío o solo símbolos sin sentido
     if (content && typeof content === 'object' && 'text' in content) {
       const t = content.text
-      if (t == null || (typeof t === 'string' && !t.trim())) {
-        console.log('⚠️ sendMessage bloqueado: text vacío')
+      if (t == null) {
+        console.log('⚠️ sendMessage bloqueado: text null/undefined', new Error().stack?.split('\n').slice(1,4).join(' | '))
         return Promise.resolve(null)
+      }
+      if (typeof t === 'string') {
+        const cleaned = t
+          .replace(/[​-‍﻿]/g, '')  // chars invisibles
+          .replace(/^[\s ]+|[\s ]+$/g, '')  // whitespace incluido nbsp
+        if (!cleaned) {
+          console.log(`⚠️ sendMessage bloqueado: text vacío/whitespace ("${t.slice(0,30)}")`, new Error().stack?.split('\n').slice(1,4).join(' | '))
+          return Promise.resolve(null)
+        }
+        // Bloquear si solo tiene 1-3 caracteres no alfanuméricos (ej. ".", "..", "·")
+        if (cleaned.length <= 3 && !/[\w]/u.test(cleaned)) {
+          console.log(`⚠️ sendMessage bloqueado: solo símbolos ("${cleaned}")`)
+          return Promise.resolve(null)
+        }
       }
     }
 
