@@ -9,7 +9,10 @@ function detectCommandIntent(text, knownCommands) {
 
   // SKIP heurísticas si el mensaje parece una pregunta directa a la IA
   // (preguntas, conversación, no intent de comando)
-  if (/^(qu[eé]|qui[eé]n|d[oó]nde|cu[aá]ndo|c[oó]mo|por\s*qu[eé]|cu[aá]l|cu[aá]nto|sab[eé]s|conoces|opinas|piensas|crees|recuerdas|hola|hey|oye|ey|buenos|buenas|gracias|saludos|chao|adi[oó]s|si|no|tal\s*vez|quiz[aá]s|claro|obvio|ok|listo|dale|exacto|en\s*serio|jajaja?|jeje|xd|lol)\b/i.test(t)) {
+  // EXCEPCIÓN: si después de "que/cómo" viene un verbo de play, NO skipear
+  //   (ej: "que me descargues la canción de X" → SÍ es pedido de play)
+  const isPlayConversational = /\b(?:desc[aá]rgu?(?:es|ame|enme)|baj(?:es|ame)|pong(?:as|ame)|toque|reproduzca|busque|consigu?(?:es|ame|en)|m[aá]nd(?:es|ame)|env[ií]e(?:s|me)?)\s+/i.test(t)
+  if (/^(qu[eé]|qui[eé]n|d[oó]nde|cu[aá]ndo|c[oó]mo|por\s*qu[eé]|cu[aá]l|cu[aá]nto|sab[eé]s|conoces|opinas|piensas|crees|recuerdas|hola|hey|oye|ey|buenos|buenas|gracias|saludos|chao|adi[oó]s|si|no|tal\s*vez|quiz[aá]s|claro|obvio|ok|listo|dale|exacto|en\s*serio|jajaja?|jeje|xd|lol)\b/i.test(t) && !isPlayConversational) {
     return null
   }
   // SKIP si parece chat casual (interjecciones, saludos, expresiones)
@@ -26,16 +29,62 @@ function detectCommandIntent(text, knownCommands) {
   }
 
   // ── MÚSICA / PLAY ──
-  // descargar, bajar, poner, tocar canción/música
-  let m = t.match(/(descarga|descargame|baja|bajame|pon|ponme|toca|reproduce|busca|quiero)\s+(la\s+)?(canci[oó]n\s+|m[uú]sica\s+|el\s+tema\s+|el\s+audio\s+)?(de\s+)?(.+)/i)
-  if (m && /(canci[oó]n|m[uú]sica|tema|reggaeton|bachata|pop|rock|trap|salsa|cumbia|merengue|vallenato|audio)/.test(t)) {
-    const arg = m[5].replace(/\b(canci[oó]n|m[uú]sica|tema|audio)\b/g, '').trim()
-    return { command: 'play', args: arg.slice(0, 100) }
+  // Limpieza de "ruido conversacional" para extraer solo el nombre real de la canción.
+  // Quita insultos cariñosos al inicio, frases parásitas, modificadores extra.
+  function cleanSongQuery(raw) {
+    let s = String(raw).trim()
+    // Quitar prefijos conversacionales/frases parásitas
+    s = s.replace(/^(?:que\s+me\s+(?:descargues|bajes|pongas|consigas|busques|reproduzcas|toques|mandes|env[ií]es)\s+)/i, '')
+    s = s.replace(/^(?:la\s+canci[oó]n|el\s+tema|el\s+audio|la\s+m[uú]sica)\s+/i, '')
+    s = s.replace(/^(?:que\s+se\s+llama|llamada|titulada|del?\s+nombre)\s+/i, '')
+    s = s.replace(/^(?:de\s+nombre|que\s+dice|donde\s+dice)\s+/i, '')
+    s = s.replace(/^(?:una|un)\s+(?:canci[oó]n|tema|audio)\s+/i, '')
+    // Quitar coletillas al final
+    s = s.replace(/\s+(?:por\s+favor|porfa|please|ya|ahora|ahorita|ahorrita|ahora\s+mismo|de\s+una|por\s+fa)\.?$/i, '')
+    s = s.replace(/\s+(?:gracias|bro|parcero|parce|chamo|wey|guey)\.?$/i, '')
+    // Limpiar puntuación y espacios
+    s = s.replace(/\s{2,}/g, ' ').replace(/^[,;.\s]+|[,;.\s!?¡¿]+$/g, '').trim()
+    return s
   }
-  if (/^(descargar|descargame|baja|bajame)\s+/.test(t) && t.length > 12) {
-    // "descargar bad bunny" sin la palabra "música" explícita
-    const arg = t.replace(/^(descargar|descargame|baja|bajame)\s+/, '').trim()
-    return { command: 'play', args: arg.slice(0, 100) }
+
+  // Verbos triggers de play (con y sin tilde)
+  const PLAY_VERBS = '(?:desc[aá]rgame|desc[aá]rgales|desc[aá]rganos|desc[aá]rga|descargues|baj[aá]me|baja|bajes|p[oó]nme|p[oó]n|pongas|toca|toque|reproduce|reproduzcas|reproduzca|busca|busques|quiero|necesito|d[eé]jame|d[ií]me|consigues|conseguir|cons[ií]gueme|m[aá]ndame|env[ií]ame)'
+
+  // Lista expandida de palabras que indican intención musical
+  const HAS_MUSIC_WORD = /(canci[oó]n|m[uú]sica|tema|reggaeton|bachata|pop|rock|trap|salsa|cumbia|merengue|vallenato|audio|reggae|bolero|cumbia|ranchera|rancher[aá]|cl[aá]sico|cl[aá]sica)/i.test(t)
+
+  // Caso 1: "X de Y" en frases conversacionales — "que me descargues la canción que se llama X de Y"
+  let m = t.match(new RegExp(`${PLAY_VERBS}(?:[^.]*?(?:llama|llamada|titulada|nombre|titulado))?\\s+(.+?)\\s+de\\s+([\\wáéíóúñü\\s.&'"-]+?)[?¿!¡.]?$`, 'i'))
+  if (m && HAS_MUSIC_WORD) {
+    const song = cleanSongQuery(m[1])
+    const artist = cleanSongQuery(m[2])
+    if (song && artist && song.length > 1 && artist.length > 1) {
+      return { command: 'play', args: `${song} ${artist}`.slice(0, 100) }
+    }
+  }
+
+  // Caso 1b: "verbo X de Y" SIN necesidad de palabra de música (más relajado)
+  // — "reproduce despacito de luis fonsi", "pon shape of you de ed sheeran"
+  m = t.match(new RegExp(`^!?\\s*${PLAY_VERBS}\\s+(?:la\\s+canci[oó]n\\s+|el\\s+tema\\s+|el\\s+audio\\s+|la\\s+m[uú]sica\\s+)?(?:que\\s+se\\s+llama\\s+|llamada\\s+|titulada\\s+)?(.+?)\\s+de\\s+([\\wáéíóúñü\\s.&'"-]+?)[?¿!¡.]?$`, 'i'))
+  if (m) {
+    const song = cleanSongQuery(m[1])
+    const artist = cleanSongQuery(m[2])
+    if (song && artist && song.length >= 2 && artist.length >= 2) {
+      return { command: 'play', args: `${song} ${artist}`.slice(0, 100) }
+    }
+  }
+
+  // Caso 2: forma original "(verbo) (la canción)? de? X"
+  m = t.match(new RegExp(`${PLAY_VERBS}\\s+(la\\s+)?(canci[oó]n\\s+|m[uú]sica\\s+|el\\s+tema\\s+|el\\s+audio\\s+)?(de\\s+)?(.+)`, 'i'))
+  if (m && HAS_MUSIC_WORD) {
+    const arg = cleanSongQuery(m[4].replace(/\b(canci[oó]n|m[uú]sica|tema|audio)\b/g, '').trim())
+    if (arg && arg.length > 1) return { command: 'play', args: arg.slice(0, 100) }
+  }
+
+  // Caso 3: "descargar X" sin palabra de música explícita
+  if (/^(descargar|desc[aá]rgame|baj[aá]me|baja)\s+/.test(t) && t.length > 12) {
+    const arg = cleanSongQuery(t.replace(/^(descargar|desc[aá]rgame|baj[aá]me|baja)\s+/, '').trim())
+    if (arg && arg.length > 1) return { command: 'play', args: arg.slice(0, 100) }
   }
 
   // ── IMAGEN ──
