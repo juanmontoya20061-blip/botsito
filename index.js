@@ -42,7 +42,7 @@ const fs = require('fs/promises')
 const os = require('os')
 const path = require('path')
 // Cliente Groq centralizado en src/services/groq.js
-const { groq } = require('./src/services/groq')
+const { groq, chatWithFallback: groqChatWithFallback } = require('./src/services/groq')
 
 // ── silenciar ruido de Baileys ──────────────────────────────
 const originalConsole = {
@@ -3894,14 +3894,13 @@ return
       ? SYSTEM_PROMPT + '\n\n⚠️ EL SISTEMA CONVERTIRÁ TU RESPUESTA A AUDIO AUTOMÁTICAMENTE. NO digas que no puedes hacer audio ni que no tienes esa función. Responde NORMAL a la pregunta — tu texto se convierte a voz y se envía como nota de voz. Sé conversacional, como si estuvieras hablando. Evita emojis y símbolos raros que suenan mal en audio. Máximo 4-5 oraciones para que el audio no sea eterno.'
       : SYSTEM_PROMPT
 
-    const completion = await groq.chat.completions.create({
-      model: 'llama-3.3-70b-versatile',
-      max_tokens: audioRequested ? 350 : (webInfo ? 500 : 150),
-      temperature: 0.9,
+    const completion = await groqChatWithFallback({
       messages: [
         { role: 'system', content: finalSystemPrompt },
         { role: 'user', content: userMessage }
-      ]
+      ],
+      max_tokens: audioRequested ? 350 : (webInfo ? 500 : 150),
+      temperature: 0.9,
     })
 const reply = sanitizeForAI(completion.choices[0]?.message?.content) || 'El sistema no supo qué decir... raro 😏'
 
@@ -3934,10 +3933,45 @@ if (audioRequested) {
 
   } catch (e) {
     console.log('Error Groq:', e.message)
-    const topic = detectChatTopic(chatMsg)
-    const pool = BOT_CHAT_RESPONSES[topic] || BOT_CHAT_RESPONSES.default
-    const reply = pickFresh(pool, `chat:${sender}`, recentBotReplies, 5)
-    await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
+    // Si TODOS los modelos están agotados, dar respuesta diferente
+    const isRateLimited = e?.status === 429 || /rate_limit|429/.test(String(e?.message || ''))
+    let fallbackReply
+    if (isRateLimited) {
+      // Respuestas humanizadas para cuando se acabaron los tokens — el TTS sigue funcionando!
+      const pool = [
+        'Ufff parcero, mi cerebro se quemó por hoy. Reseteo en unas horas. Mientras, solo respondo a comandos directos.',
+        'Estoy con el cerebro fundido por exceso de chamba. Vuelve en un ratico o usa los comandos con barra.',
+        'Sin tokens, sin neuronas, sin nada. Se me acabaron las palabras buenas por hoy. Espera un rato y vuelve.',
+        'Mi creador no me dio cerebro infinito todavía. Se acabó el cupo del día. Toca esperar el reseteo.',
+        'Estoy en modo zombie. Sin tokens no pienso. Vuelve en unas horas y respondo bonito otra vez.',
+      ]
+      fallbackReply = pool[Math.floor(Math.random() * pool.length)]
+    } else {
+      const topic = detectChatTopic(chatMsg)
+      const pool = BOT_CHAT_RESPONSES[topic] || BOT_CHAT_RESPONSES.default
+      fallbackReply = pickFresh(pool, `chat:${sender}`, recentBotReplies, 5)
+    }
+
+    // Si el usuario pidió audio, intentar TTS SIEMPRE (endpoint separado, tiene su
+    // propio contador de tokens y sigue funcionando aunque chat esté agotado).
+    const wantsAudio = typeof wantsAudioReply === 'function' ? wantsAudioReply(chatMsg) : false
+    if (wantsAudio) {
+      try {
+        const audioBuf = await textToSpeech(fallbackReply)
+        if (audioBuf && audioBuf.length > 1000) {
+          await sock.sendMessage(from, {
+            audio: audioBuf,
+            mimetype: 'audio/ogg; codecs=opus',
+            ptt: true,
+          }, sendOptions())
+          console.log(isRateLimited ? '🎙️ Audio fallback (rate-limited)' : '🎙️ Audio fallback')
+          return
+        }
+      } catch (ttsErr) {
+        console.log('Error TTS fallback:', ttsErr.message)
+      }
+    }
+    await sock.sendMessage(from, { text: fallbackReply, mentions: [sender] }, sendOptions())
   }
   return
 }
