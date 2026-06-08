@@ -259,6 +259,112 @@ async function searchDuckDuckGo(query) {
   }
 }
 
+// ============================================================
+// CLIMA (Open-Meteo, gratis sin API key)
+// ============================================================
+const WEATHER_CODES = {
+  0: 'cielo despejado', 1: 'mayormente despejado', 2: 'parcialmente nublado', 3: 'nublado',
+  45: 'niebla', 48: 'niebla con escarcha',
+  51: 'llovizna ligera', 53: 'llovizna moderada', 55: 'llovizna intensa',
+  56: 'llovizna helada ligera', 57: 'llovizna helada intensa',
+  61: 'lluvia ligera', 63: 'lluvia moderada', 65: 'lluvia fuerte',
+  66: 'lluvia helada ligera', 67: 'lluvia helada fuerte',
+  71: 'nieve ligera', 73: 'nieve moderada', 75: 'nieve fuerte',
+  77: 'granos de nieve',
+  80: 'chubascos ligeros', 81: 'chubascos moderados', 82: 'chubascos violentos',
+  85: 'nevadas ligeras', 86: 'nevadas fuertes',
+  95: 'tormenta', 96: 'tormenta con granizo ligero', 99: 'tormenta con granizo fuerte',
+}
+
+async function searchWeather(city) {
+  try {
+    const cacheKey = `weather:${city.toLowerCase()}`
+    const cached = webSearchCache.get(cacheKey)
+    if (cached && Date.now() - cached.ts < 10 * 60 * 1000) return cached.data
+
+    // Geocoding
+    const g = await axios.get(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=es&format=json`, { timeout: 10000, headers: WEB_HEADERS })
+    const loc = g.data?.results?.[0]
+    if (!loc) return null
+
+    // Clima actual + pronóstico
+    const w = await axios.get(`https://api.open-meteo.com/v1/forecast?latitude=${loc.latitude}&longitude=${loc.longitude}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max&timezone=auto&forecast_days=2`, { timeout: 10000, headers: WEB_HEADERS })
+    const cur = w.data?.current
+    const daily = w.data?.daily
+    if (!cur) return null
+
+    const data = {
+      city: loc.name,
+      country: loc.country || '',
+      admin: loc.admin1 || '',
+      temp: Math.round(cur.temperature_2m),
+      feelsLike: Math.round(cur.apparent_temperature),
+      humidity: cur.relative_humidity_2m,
+      wind: cur.wind_speed_10m,
+      condition: WEATHER_CODES[cur.weather_code] || 'desconocido',
+      tomorrow: daily ? {
+        maxTemp: Math.round(daily.temperature_2m_max?.[1] || 0),
+        minTemp: Math.round(daily.temperature_2m_min?.[1] || 0),
+        condition: WEATHER_CODES[daily.weather_code?.[1]] || 'desconocido',
+        rainChance: daily.precipitation_probability_max?.[1] || 0,
+      } : null,
+    }
+    webSearchCache.set(cacheKey, { data, ts: Date.now() })
+    return data
+  } catch (e) {
+    console.log('Error clima:', e.message)
+    return null
+  }
+}
+
+// Detecta si el usuario pide opinión sobre la foto de perfil de alguien.
+// Devuelve { mode: 'mentioned'|'self'|'bot' } o null
+function extractProfilePicQuery(text, mentions = [], hasBotMention = false) {
+  if (!text) return null
+  const t = String(text).toLowerCase().trim()
+
+  // "qué te parece/opinas/dices (de|sobre) la foto/pp/perfil de @user"
+  // "describe la foto de perfil de @user"
+  // "cómo se ve la foto de @user"
+  const askingPic = /(?:qu[eé]\s+(?:opinas|piensas|dices|te\s+parece)|opina|describe|analiza|mira|c[oó]mo\s+(?:se\s+ve|es|luce|me\s+veo))\s+(?:de\s+|sobre\s+|del?\s+)?(?:la\s+|el\s+|mi\s+|tu\s+)?(?:foto|pp|imagen|perfil|profile|avatar|pic|picture)/i.test(t)
+  // "y esa foto?", "la foto del bot", "tu foto"
+  const askingBotPic = hasBotMention && /(?:y\s+esa\s+foto|tu\s+foto|tu\s+perfil|tu\s+pp|tu\s+avatar|esa\s+foto\s+fachera|esa\s+foto)\b/i.test(t)
+  // "mi foto" / "como me veo"
+  const askingOwnPic = /(?:mi\s+foto|mi\s+pp|mi\s+perfil|mi\s+avatar|c[oó]mo\s+me\s+veo|c[oó]mo\s+luzco)/i.test(t)
+
+  if (askingBotPic) return { mode: 'bot' }
+  if (askingPic && mentions.length > 0) return { mode: 'mentioned', target: mentions[0] }
+  if (askingOwnPic) return { mode: 'self' }
+  if (askingPic && hasBotMention) return { mode: 'bot' }
+  return null
+}
+
+// Descarga la foto de perfil de un JID y devuelve buffer
+async function getProfilePicBuffer(sock, jid) {
+  try {
+    const url = await sock.profilePictureUrl(jid, 'image').catch(() => null)
+    if (!url) return null
+    const r = await axios.get(url, { responseType: 'arraybuffer', timeout: 10000 })
+    return Buffer.from(r.data)
+  } catch (e) {
+    console.log('Error descargando profile pic:', e.message)
+    return null
+  }
+}
+
+// Detecta "qué clima/tiempo/temperatura hay en X" y extrae la ciudad
+function extractWeatherQuery(text) {
+  if (!text) return null
+  const t = String(text).trim()
+  // "qué clima/tiempo/temperatura hay/hace en X"
+  let m = t.match(/(?:qu[eé]\s+(?:clima|tiempo|temperatura|frio|frío|calor)(?:\s+hace|\s+hay|\s+est[aá])?\s+(?:en|por)\s+|c[oó]mo\s+est[aá]\s+(?:el\s+)?(?:clima|tiempo|temperatura)\s+(?:en|por)\s+|clima\s+(?:de|en)\s+|tiempo\s+(?:en|de)\s+|temperatura\s+(?:de|en)\s+)([\wáéíóúñü\s,]+?)[?¿!¡.]?$/i)
+  if (m) return m[1].trim().replace(/^(la\s+ciudad\s+de\s+|el\s+pueblo\s+de\s+|mi\s+ciudad\s+)/i, '').trim()
+  // "clima X" / "tiempo X" al inicio
+  m = t.match(/^!?\s*(?:clima|tiempo)\s+([\wáéíóúñü\s]+?)[?¿!¡.]?$/i)
+  if (m) return m[1].trim()
+  return null
+}
+
 // Busca la letra de una canción. Acepta "artista - canción" o "canción de artista"
 async function searchLyrics(artist, song) {
   try {
@@ -3835,13 +3941,73 @@ const quotedMsg = content.extendedTextMessage?.contextInfo?.quotedMessage
 
 const stickerMsg = content.stickerMessage || quotedMsg?.stickerMessage || null
 
-const imgMsg = content.imageMessage || 
-               quotedMsg?.imageMessage || 
+const imgMsg = content.imageMessage ||
+               quotedMsg?.imageMessage ||
                quotedMsg?.viewOnceMessage?.message?.imageMessage || null
 
     // Detectar texto citado
-    const quotedText = quotedMsg?.conversation || 
+    const quotedText = quotedMsg?.conversation ||
                        quotedMsg?.extendedTextMessage?.text || null
+
+// ── FOTO DE PERFIL: opinar ───────────────────────────────────
+// "!opina de la foto de @user" / "!qué te parece mi foto" / "!y esa foto bot?"
+{
+  const msgMentions = getMentions(msg.message) || []
+  const botJidsForMention = getBotJids(sock, state)
+  const hasBotMention = msgMentions.some(m => botJidsForMention.some(j => sameJid(j, m))) ||
+                        /\bbot(?:sito|si|cito)?\b/i.test(chatMsg)
+  // Mentions sin contar al bot
+  const userMentions = msgMentions.filter(m => !botJidsForMention.some(j => sameJid(j, m)))
+
+  const picQuery = !stickerMsg && !imgMsg ? extractProfilePicQuery(chatMsg, userMentions, hasBotMention) : null
+  if (picQuery) {
+    try {
+      let targetJid, targetLabel
+      if (picQuery.mode === 'self') { targetJid = sender; targetLabel = 'tuya' }
+      else if (picQuery.mode === 'bot') { targetJid = botJidsForMention[0] || sock.user?.id; targetLabel = 'mía (del bot)' }
+      else { targetJid = picQuery.target; targetLabel = `de @${dn(targetJid)}` }
+
+      const picBuf = await getProfilePicBuffer(sock, targetJid)
+      if (!picBuf) {
+        // Sin foto de perfil
+        const noPic = picQuery.mode === 'bot'
+          ? 'No tengo foto de perfil en este momento, parcero. Le pediré a Ache que me ponga una bien fachera.'
+          : picQuery.mode === 'self'
+            ? 'No te pude ver la foto de perfil, parcero. ¿La tienes oculta?'
+            : `No pude ver la foto de @${dn(targetJid)}. Puede que esté oculta o sin foto.`
+        await sock.sendMessage(from, { text: noPic, mentions: [sender, targetJid].filter(Boolean) }, sendOptions())
+        return
+      }
+
+      // Convertir y pasar a modelo de visión
+      let picPng = picBuf
+      try { picPng = await sharp(picBuf).resize(512, 512, { fit: 'inside' }).png().toBuffer() } catch {}
+      const b64 = picPng.toString('base64')
+      const visionPrompt = picQuery.mode === 'bot'
+        ? `Esta es TU PROPIA foto de perfil. Descríbela con orgullo y sarcasmo, como si te miraras al espejo. Comenta el estilo, el outfit, lo que se vea. No digas "no tengo foto" — la estás viendo. Máximo 3-4 oraciones.`
+        : `Opina sobre la foto de perfil ${targetLabel}. Sé descriptivo, sarcástico (sin pasarte si es Ache), comenta lo que ves: ropa, pose, ambiente, vibra. Máximo 3-4 oraciones.`
+
+      const completion = await groqChatWithFallback({
+        model: 'meta-llama/llama-4-scout-17b-16e-instruct',
+        max_tokens: 300,
+        messages: [
+          { role: 'system', content: SYSTEM_PROMPT + '\n\n' + visionPrompt },
+          { role: 'user', content: [
+            { type: 'image_url', image_url: { url: `data:image/png;base64,${b64}` } },
+            { type: 'text', text: chatMsg }
+          ]}
+        ]
+      })
+      const reply = sanitizeForAI(completion.choices[0]?.message?.content) || 'No supe qué decir de esa foto 😏'
+      await sock.sendMessage(from, { text: reply, mentions: [sender, targetJid].filter(Boolean) }, sendOptions())
+      addToMemory(from, 'Botsito', reply, 'bot', meta?.subject || '')
+      console.log(`📸 Foto perfil (${picQuery.mode}) analizada`)
+      return
+    } catch (e) {
+      console.log('Error análisis foto perfil:', e.message)
+    }
+  }
+}
 
                        // ── STICKER: opinar ──────────────────────────────────────
 if (stickerMsg) {
@@ -4009,7 +4175,27 @@ return
       }
     }
 
-    // 4) Si no era canción, intentar búsqueda factual general
+    // 4) Si pregunta por clima
+    if (!webInfo) {
+      const city = extractWeatherQuery(chatMsgClean)
+      if (city) {
+        try {
+          const w = await searchWeather(city)
+          if (w) {
+            const tomorrowStr = w.tomorrow
+              ? `Mañana: ${w.tomorrow.condition}, ${w.tomorrow.minTemp}°C a ${w.tomorrow.maxTemp}°C, ${w.tomorrow.rainChance}% probabilidad de lluvia.`
+              : ''
+            webInfo = `\n\n🌤️ CLIMA REAL en ${w.city}${w.admin ? ', '+w.admin : ''}${w.country ? ', '+w.country : ''}:\n` +
+              `Ahora: ${w.condition}, ${w.temp}°C (se siente como ${w.feelsLike}°C), humedad ${w.humidity}%, viento ${w.wind} km/h.\n` +
+              (tomorrowStr ? tomorrowStr + '\n' : '') +
+              `\nUsa estos datos REALES. Comenta con tu personalidad. Fuente: Open-Meteo.`
+            console.log(`🌤️ Clima: ${w.city} → ${w.temp}°C ${w.condition}`)
+          }
+        } catch (e) { console.log('Error clima:', e.message) }
+      }
+    }
+
+    // 5) Si no era nada de lo anterior, intentar búsqueda factual general
     if (!webInfo) {
       const searchTerm = extractSearchQuery(chatMsgClean)
       if (searchTerm) {
