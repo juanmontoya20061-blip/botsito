@@ -131,6 +131,19 @@ function applyStealth(sock, opts = {}) {
       }
     }
 
+    // 1.1) Bloquear si NO hay ningún tipo de contenido visible
+    // (ej: solo mentions sin texto/imagen/audio)
+    if (content && typeof content === 'object') {
+      const VISIBLE_KEYS = ['text', 'image', 'video', 'audio', 'sticker', 'document',
+        'react', 'poll', 'location', 'contacts', 'delete', 'forward',
+        'buttons', 'templateButtons', 'listMessage', 'edit', 'caption']
+      const hasAnyVisible = VISIBLE_KEYS.some(k => k in content && content[k] != null)
+      if (!hasAnyVisible) {
+        console.log('⚠️ sendMessage bloqueado: sin contenido visible. Keys:', Object.keys(content).join(','))
+        return Promise.resolve(null)
+      }
+    }
+
     // 1.5) Filtro de GIFs si el grupo tiene gifsDisabled
     // Cualquier video con gifPlayback=true es un GIF — lo convertimos a texto (caption)
     if (content && typeof content === 'object' && content.gifPlayback === true && isGifDisabled(jid)) {

@@ -696,6 +696,26 @@ async function botHasProfilePic(sock) {
 }
 
 // Construye bloque con info del grupo (nombre, descripción, admins, miembros)
+// Devuelve el mejor nombre humano disponible para un participante de grupo.
+// Prioridad: nickname guardado > pushName/notify > name del meta > dn() (puede ser número)
+function getBestParticipantName(participant) {
+  if (!participant) return ''
+  // 1) Intentar obtener perfil guardado (nickname o name de memoria)
+  const jidForLookup = participant.id || participant.lid || participant.phoneNumber || ''
+  if (jidForLookup) {
+    const profile = getUserProfile(jidForLookup)
+    if (profile?.nickname) return profile.nickname
+    if (profile?.name && !/^\d+$/.test(profile.name)) return profile.name
+  }
+  // 2) pushName/notify/name del meta del grupo
+  const fromMeta = participant.notify || participant.name || participant.subject || participant.pushName
+  if (fromMeta && typeof fromMeta === 'string' && fromMeta.trim() && !/^\d+$/.test(fromMeta.trim())) {
+    return fromMeta.trim()
+  }
+  // 3) Fallback al dn() (número o lo que sea)
+  return dn(jidForLookup) || ''
+}
+
 function buildGroupInfoBlock(from, meta) {
   if (!meta) return ''
   const subject = meta.subject || ''
@@ -704,16 +724,23 @@ function buildGroupInfoBlock(from, meta) {
   const admins = participants.filter(p => p.admin === 'admin' || p.admin === 'superadmin')
   const members = participants.filter(p => !p.admin)
 
-  // Resolver nombres con dn() y filtrar al bot
-  const adminNames = admins.slice(0, 15).map(p => dn(p.id)).filter(Boolean)
+  // Obtener nombres reales (no números)
+  const adminEntries = admins.slice(0, 15).map(p => {
+    const name = getBestParticipantName(p)
+    return name
+  }).filter(n => n && n.length > 0)
+
   const memberCount = members.length
   const totalCount = participants.length
 
-  const parts = [`Estás en el grupo de WhatsApp "${subject || 'sin nombre'}".`]
+  const parts = [`Estás en el grupo de WhatsApp llamado "${subject || 'sin nombre'}".`]
   if (desc) parts.push(`Descripción del grupo: ${String(desc).slice(0, 300)}`)
-  parts.push(`Total miembros: ${totalCount}.`)
-  if (adminNames.length) parts.push(`Administradores (${admins.length}): ${adminNames.join(', ')}.`)
-  parts.push(`Miembros normales: ${memberCount}.`)
+  parts.push(`Total de miembros: ${totalCount}.`)
+  if (adminEntries.length) {
+    parts.push(`Administradores (${admins.length} en total): ${adminEntries.join(', ')}.`)
+    parts.push(`Al mencionar a los admins usa SOLO sus nombres/apodos, NUNCA números de teléfono ni IDs.`)
+  }
+  parts.push(`Miembros normales (no admins): ${memberCount}.`)
   return parts.join('\n')
 }
 

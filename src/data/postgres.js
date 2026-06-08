@@ -296,7 +296,16 @@ async function pgLoadChatMemory() {
   return out
 }
 
+// Lock global para serializar saves concurrentes y evitar PK conflicts
+let _saveChatMemoryLock = Promise.resolve()
 async function pgSaveChatMemory(data) {
+  // Encadenar para serializar
+  const myTurn = _saveChatMemoryLock.then(() => _doSaveChatMemory(data))
+  _saveChatMemoryLock = myTurn.catch(() => {}) // no propagar fallos
+  return myTurn
+}
+
+async function _doSaveChatMemory(data) {
   if (!isEnabled()) return false
   const p = getPool()
   const client = await p.connect()
@@ -304,7 +313,6 @@ async function pgSaveChatMemory(data) {
     await client.query('BEGIN')
     for (const [groupJid, info] of Object.entries(data || {})) {
       const msgs = info?.messages || []
-      // Estrategia simple: borrar y reinsertar (los chats son chicos, <500 msgs por grupo)
       await client.query('DELETE FROM chat_memory WHERE group_jid = $1', [groupJid])
       await client.query(
         `INSERT INTO chat_memory_meta(group_jid, name, next_msg_idx) VALUES($1, $2, $3)
@@ -313,9 +321,12 @@ async function pgSaveChatMemory(data) {
       )
       let idx = 0
       for (const m of msgs) {
+        // ON CONFLICT como defensa contra race conditions
         await client.query(
           `INSERT INTO chat_memory(group_jid, msg_idx, sender, text, mtype, ts)
-           VALUES($1, $2, $3, $4, $5, $6)`,
+           VALUES($1, $2, $3, $4, $5, $6)
+           ON CONFLICT (group_jid, msg_idx) DO UPDATE SET
+             sender = EXCLUDED.sender, text = EXCLUDED.text, mtype = EXCLUDED.mtype, ts = EXCLUDED.ts`,
           [groupJid, idx++, m.sender || '', m.text || '', m.type || 'text', m.ts || 0]
         )
       }
@@ -324,7 +335,10 @@ async function pgSaveChatMemory(data) {
     return true
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {})
-    console.log('pgSaveChatMemory error:', e.message)
+    // Silenciar errores de PK duplicate (race esperada)
+    if (!/duplicate key|chat_memory_pkey/i.test(e.message || '')) {
+      console.log('pgSaveChatMemory error:', e.message)
+    }
     return false
   } finally {
     client.release()
