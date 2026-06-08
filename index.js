@@ -2848,7 +2848,7 @@ async function downloadYoutubeAudio(query) {
 }
 
 // Busca en YouTube scrapeando el HTML (workaround para el bug del endpoint
-// ytsearch: que da JSONDecodeError). Devuelve el primer videoId encontrado.
+// ytsearch: que da JSONDecodeError). Devuelve TODOS los videoIds encontrados.
 async function youtubeWebSearch(query) {
   try {
     const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`
@@ -2866,10 +2866,10 @@ async function youtubeWebSearch(query) {
       if (!seen.has(m[1])) { seen.add(m[1]); ids.push(m[1]) }
       if (ids.length >= 5) break
     }
-    return ids[0] || null
+    return ids // devolver hasta 5 candidatos
   } catch (e) {
     console.log('youtubeWebSearch error:', e.message?.slice(0, 100))
-    return null
+    return []
   }
 }
 
@@ -2878,23 +2878,24 @@ async function downloadViaYtDlp(query, cookiesFile) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bot-play-'))
   const output = path.join(dir, '%(title).80s.%(ext)s')
 
-  // Primero buscar por web scraping para obtener URL directa
+  // Primero buscar por web scraping para obtener URLs directas
   // (evita el bug 'Failed to parse JSON' del endpoint ytsearch:)
-  let search
+  let urls = []
   const isAlreadyUrl = /^https?:\/\/(www\.)?(youtube\.com|youtu\.be)\//i.test(query)
   if (isAlreadyUrl) {
-    search = query
+    urls = [query]
   } else {
-    const videoId = await youtubeWebSearch(query)
-    if (videoId) {
-      search = `https://www.youtube.com/watch?v=${videoId}`
-      console.log(`🔍 Web search: "${query}" → ${videoId}`)
+    const videoIds = await youtubeWebSearch(query)
+    if (videoIds.length > 0) {
+      urls = videoIds.map(id => `https://www.youtube.com/watch?v=${id}`)
+      console.log(`🔍 Web search: "${query}" → ${videoIds.length} candidatos: ${videoIds.join(', ')}`)
     } else {
-      // Fallback al ytsearch1 (puede dar JSONDecodeError pero por si acaso)
-      search = `ytsearch1:${query}`
+      urls = [`ytsearch1:${query}`]
       console.log(`⚠️ Web search falló, usando ytsearch1: como fallback`)
     }
   }
+  // Variable de uso interno — se va sobreescribiendo en el loop
+  let search = urls[0]
   const baseFlags = [
     '--no-check-certificates', '--no-playlist', '--no-warnings', '--socket-timeout', '30',
     // Múltiples player_clients en cascada (yt-dlp prueba el siguiente si uno falla)
@@ -2913,39 +2914,61 @@ async function downloadViaYtDlp(query, cookiesFile) {
 
   try {
     let title = query
-    try {
-      const raw = await ytDlp.execPromise([
-        search, '--print', '%(title)s', '--skip-download', ...baseFlags
-      ], { windowsHide: true, maxBuffer: 1024 * 512 })
-      title = raw.trim().split('\n').filter(Boolean).pop() || title
-    } catch {}
 
-    let converted = false
-    try {
-      // Cascada de formatos: primero más selectivo, luego cada vez más permisivo.
-      // ffmpeg recodea a mp3 con quality 5 (~128kbps) — un track de 4min ≈ 4MB.
-      // Permitimos hasta 30MB de archivo fuente (luego se recodea a mp3 más pequeño).
-      await ytDlp.execPromise([
-        search,
-        '--format', 'bestaudio[filesize<30M]/bestaudio*[filesize<30M]/worstaudio[filesize>1M]/bestaudio/best',
-        '--extract-audio', '--audio-format', 'mp3', '--audio-quality', '5',
-        '--ffmpeg-location', ffmpegPath,
-        '-o', output,
-        ...baseFlags,
-      ], { windowsHide: true, maxBuffer: 1024 * 1024 * 16 })
-      converted = true
-    } catch (e) {
-      console.log('yt-dlp mp3 falló:', e.message?.slice(0, 200))
+    // Loop sobre los candidatos: si el primero falla, prueba el siguiente
+    let downloadOk = false
+    let lastError = null
+    for (let i = 0; i < urls.length; i++) {
+      const candidateUrl = urls[i]
+      search = candidateUrl
+      if (i > 0) console.log(`🔁 Reintentando con candidato ${i + 1}: ${candidateUrl.slice(-15)}`)
+
+      try {
+        const raw = await ytDlp.execPromise([
+          candidateUrl, '--print', '%(title)s', '--skip-download', ...baseFlags
+        ], { windowsHide: true, maxBuffer: 1024 * 512 })
+        title = raw.trim().split('\n').filter(Boolean).pop() || title
+      } catch {}
+
+      try {
+        await ytDlp.execPromise([
+          candidateUrl,
+          '--format', 'bestaudio[filesize<30M]/bestaudio*[filesize<30M]/worstaudio[filesize>1M]/bestaudio/best',
+          '--extract-audio', '--audio-format', 'mp3', '--audio-quality', '5',
+          '--ffmpeg-location', ffmpegPath,
+          '-o', output,
+          ...baseFlags,
+        ], { windowsHide: true, maxBuffer: 1024 * 1024 * 16 })
+        downloadOk = true
+        break
+      } catch (e) {
+        lastError = e
+        // Loguear el ERROR REAL (no el comando completo)
+        const errLines = String(e?.message || '').split('\n')
+        const realError = errLines.find(l => l.includes('ERROR')) || errLines.find(l => l.trim()) || ''
+        console.log(`❌ Candidato ${i + 1} mp3 falló:`, realError.slice(0, 200))
+      }
+
+      // Si la conversión a mp3 falló, intentar SIN conversión
+      try {
+        await ytDlp.execPromise([
+          candidateUrl,
+          '--format', 'bestaudio/bestaudio*/worstaudio/best',
+          '-o', output,
+          ...baseFlags,
+        ], { windowsHide: true, maxBuffer: 1024 * 1024 * 32 })
+        downloadOk = true
+        break
+      } catch (e) {
+        lastError = e
+        const errLines = String(e?.message || '').split('\n')
+        const realError = errLines.find(l => l.includes('ERROR')) || errLines.find(l => l.trim()) || ''
+        console.log(`❌ Candidato ${i + 1} sin convert falló:`, realError.slice(0, 200))
+      }
     }
 
-    if (!converted) {
-      // Plan B: bajar SIN convertir (acepta cualquier audio)
-      await ytDlp.execPromise([
-        search,
-        '--format', 'bestaudio/bestaudio*/worstaudio/best',
-        '-o', output,
-        ...baseFlags,
-      ], { windowsHide: true, maxBuffer: 1024 * 1024 * 32 })
+    if (!downloadOk) {
+      throw lastError || new Error('Todos los candidatos fallaron')
     }
 
     const files = await fs.readdir(dir)
