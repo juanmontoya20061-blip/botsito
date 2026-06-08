@@ -7,6 +7,16 @@
 function detectCommandIntent(text, knownCommands) {
   const t = String(text).toLowerCase().trim()
 
+  // SKIP heurísticas si el mensaje parece una pregunta directa a la IA
+  // (preguntas, conversación, no intent de comando)
+  if (/^(qu[eé]|qui[eé]n|d[oó]nde|cu[aá]ndo|c[oó]mo|por\s*qu[eé]|cu[aá]l|cu[aá]nto|sab[eé]s|conoces|opinas|piensas|crees|recuerdas|hola|hey|oye|ey|buenos|buenas|gracias|saludos|chao|adi[oó]s|si|no|tal\s*vez|quiz[aá]s|claro|obvio|ok|listo|dale|exacto|en\s*serio|jajaja?|jeje|xd|lol)\b/i.test(t)) {
+    return null
+  }
+  // SKIP si parece chat casual (interjecciones, saludos, expresiones)
+  if (/^(ah|eh|oh|uy|ay|mmm|jum|ja|wow|guau|que\s*bien|que\s*mal|wtf|omg|nada|no\s*s[eé]|ni\s*idea)/i.test(t)) {
+    return null
+  }
+
   // Si el usuario escribe directamente "play bad bunny" o "imagen un gato",
   // detectarlo como intención de comando directo
   const firstWord = t.split(/\s+/)[0]
@@ -59,10 +69,10 @@ function detectCommandIntent(text, knownCommands) {
   if (/(stats|estad[ií]sticas|datos)\s+(del\s+)?(grupo|chat)/i.test(t)) return { command: 'stats', args: '' }
 
   // ── JUEGOS ──
-  if (/jugar\s+trivia|haz\s+trivia|trivia/i.test(t)) return { command: 'trivia', args: '' }
-  if (/jugar\s+ahorcado|ahorcado/i.test(t)) return { command: 'ahorcado', args: '' }
-  if (/jugar\s+ppt|piedra\s+papel\s+tijera/i.test(t)) return { command: 'ppt', args: '' }
-  if (/adivina|adivinar/i.test(t) && t.length < 40) return { command: 'adivina', args: '' }
+  if (/(jugar|hacer|hagamos|haz|hazme|empieza|comencemos)\s+(una?\s+)?trivia/i.test(t)) return { command: 'trivia', args: '' }
+  if (/(jugar|hacer|hagamos|haz|hazme|empieza)\s+(al\s+)?ahorcado/i.test(t)) return { command: 'ahorcado', args: '' }
+  if (/(jugar|haz|hagamos)\s+(al\s+)?ppt|piedra\s+papel\s+tijera/i.test(t)) return { command: 'ppt', args: '' }
+  if (/(jugar|haz|hagamos)\s+(al\s+)?adivina/i.test(t) && t.length < 40) return { command: 'adivina', args: '' }
 
   // ── MISIÓN ──
   if (/dame\s+(una\s+)?misi[oó]n|misi[oó]n\s+del\s+d[ií]a/i.test(t)) return { command: 'mision', args: '' }

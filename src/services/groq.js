@@ -10,6 +10,54 @@ const groq = new Groq({ apiKey: process.env.GROQ_API_KEY })
 
 const DEFAULT_MODEL = 'llama-3.3-70b-versatile'
 
+// Modelos de fallback cuando el principal se agota (rate limit 429).
+// Cada modelo tiene contador de tokens INDEPENDIENTE en Groq, así que si uno
+// se agota, los otros siguen funcionando.
+const FALLBACK_MODELS = [
+  'llama-3.3-70b-versatile',     // principal
+  'llama-3.1-8b-instant',        // rápido, ligero
+  'llama-3.2-90b-text-preview',  // alternativo grande
+  'gemma2-9b-it',                // Google
+  'mixtral-8x7b-32768',          // Mistral
+]
+
+/**
+ * Intenta una completion en orden con varios modelos. Si un modelo da 429
+ * (rate limit), prueba el siguiente. Si TODOS fallan, lanza el último error.
+ *
+ * Acepta cualquier opción de chat.completions.create (messages, max_tokens, etc).
+ * Si no se pasa `model`, se usa la cascada FALLBACK_MODELS.
+ */
+async function chatWithFallback(opts = {}) {
+  const { model, models: customModels, ...rest } = opts
+  // Si pasaron un modelo específico, ese va primero
+  const tryList = customModels?.length
+    ? customModels
+    : (model ? [model, ...FALLBACK_MODELS.filter(m => m !== model)] : FALLBACK_MODELS)
+
+  let lastErr = null
+  for (const m of tryList) {
+    try {
+      const res = await groq.chat.completions.create({ ...rest, model: m })
+      if (m !== tryList[0]) {
+        console.log(`✅ Groq fallback exitoso con modelo: ${m}`)
+      }
+      return res
+    } catch (e) {
+      lastErr = e
+      const msg = String(e?.message || '')
+      // Solo intentar el siguiente modelo si es rate limit o capacidad
+      const isRetryable = e?.status === 429 || msg.includes('rate_limit') || msg.includes('429') || msg.includes('over capacity') || msg.includes('overloaded')
+      if (!isRetryable) {
+        // Error no retryable (validación, etc), no probar otros modelos
+        throw e
+      }
+      console.log(`⚠️ Modelo ${m} agotado/limitado, probando siguiente...`)
+    }
+  }
+  throw lastErr || new Error('Todos los modelos Groq fallaron')
+}
+
 /**
  * Llamada simple a chat completions con defaults razonables.
  * Devuelve el texto o '' si falla.
@@ -63,6 +111,8 @@ async function transcribeAudio(audioBuffer, mime = 'audio/ogg') {
 module.exports = {
   groq,
   DEFAULT_MODEL,
+  FALLBACK_MODELS,
   complete,
+  chatWithFallback,
   transcribeAudio,
 }

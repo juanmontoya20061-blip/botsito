@@ -2,18 +2,51 @@
 // CONSTANTES DE ACHE (escudo del creador)
 // ============================================================
 
-const ACHE_NUMBER = '62543783579866'
+const ACHE_NUMBER = '573106013616'  // teléfono real de Ache
 
 // Ache puede aparecer como LID o como teléfono real.
+// Los LIDs cambian con el tiempo, pero el teléfono real es constante.
 const ACHE_NUMBERS = new Set([
-  '62543783579866',  // LID
-  '573106013616',    // teléfono real
+  '573106013616',    // teléfono real (principal)
+  '62543783579866',  // LID antiguo conocido
 ])
+
+// LIDs nuevos de Ache se descubren dinámicamente vía resolvePhoneJid.
+// Se cargan aquí lazy para evitar ciclo de imports.
+let _resolver = null
+function _getResolver() {
+  if (_resolver === null) {
+    try { _resolver = require('../utils/lidResolver').resolvePhoneJid } catch { _resolver = false }
+  }
+  return _resolver || null
+}
+
+function digitsOf(jid) {
+  return String(jid || '').split('@')[0].split(':')[0].replace(/\D/g, '')
+}
 
 function isAcheJid(jid) {
   if (!jid) return false
-  const n = String(jid).split('@')[0].split(':')[0].replace(/\D/g, '')
-  return ACHE_NUMBERS.has(n)
+  // 1) Comparación directa contra LIDs/teléfonos conocidos
+  const n = digitsOf(jid)
+  if (ACHE_NUMBERS.has(n)) return true
+
+  // 2) Resolver LID a teléfono real y comparar contra ACHE_NUMBER
+  const resolve = _getResolver()
+  if (resolve) {
+    try {
+      const resolved = resolve(jid)
+      if (resolved) {
+        const rd = digitsOf(resolved)
+        if (rd === ACHE_NUMBER || ACHE_NUMBERS.has(rd)) {
+          // Memorizar el LID descubierto para futuros checks rápidos
+          if (n && !ACHE_NUMBERS.has(n)) ACHE_NUMBERS.add(n)
+          return true
+        }
+      }
+    } catch {}
+  }
+  return false
 }
 
 // Comandos hostiles que NO pueden apuntar a Ache.
