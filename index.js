@@ -318,23 +318,35 @@ async function searchWeather(city) {
 }
 
 // Detecta si el usuario pide opinión sobre la foto de perfil de alguien.
-// Devuelve { mode: 'mentioned'|'self'|'bot' } o null
-function extractProfilePicQuery(text, mentions = [], hasBotMention = false) {
+// Devuelve { mode: 'mentioned'|'self'|'bot'|'reply', target? } o null
+function extractProfilePicQuery(text, mentions = [], hasBotMention = false, replyTarget = null) {
   if (!text) return null
   const t = String(text).toLowerCase().trim()
 
   // "qué te parece/opinas/dices (de|sobre) la foto/pp/perfil de @user"
   // "describe la foto de perfil de @user"
   // "cómo se ve la foto de @user"
-  const askingPic = /(?:qu[eé]\s+(?:opinas|piensas|dices|te\s+parece)|opina|describe|analiza|mira|c[oó]mo\s+(?:se\s+ve|es|luce|me\s+veo))\s+(?:de\s+|sobre\s+|del?\s+)?(?:la\s+|el\s+|mi\s+|tu\s+)?(?:foto|pp|imagen|perfil|profile|avatar|pic|picture)/i.test(t)
+  const askingPic = /(?:qu[eé]\s+(?:opinas|piensas|dices|te\s+parece)|opina|describe|analiza|mira|c[oó]mo\s+(?:se\s+ve|es|luce|me\s+veo))\s+(?:de\s+|sobre\s+|del?\s+)?(?:la\s+|el\s+|mi\s+|tu\s+|esa\s+|esta\s+|su\s+)?(?:foto|pp|imagen|perfil|profile|avatar|pic|picture)/i.test(t)
+
+  // Indicadores de que se refiere a OTRO (no a sí mismo, no al bot): "esa foto", "su foto",
+  // "la foto de este(a)/ese(a)/él/ella/este man/esta chica/este pelado/esta pelada"
+  const referringToOther = /(?:esa\s+foto|esta\s+foto|ese\s+(?:perfil|avatar)|esta\s+(?:imagen|pp)|su\s+(?:foto|perfil|pp|avatar|imagen)|la\s+foto\s+(?:de\s+(?:[eé]l|ella|este\s+(?:man|chico|pelado|tipo|wey)|esta\s+(?:chica|pelada|tipa|wey)|ese|esa)))/i.test(t)
+
   // "y esa foto?", "la foto del bot", "tu foto"
-  const askingBotPic = hasBotMention && /(?:y\s+esa\s+foto|tu\s+foto|tu\s+perfil|tu\s+pp|tu\s+avatar|esa\s+foto\s+fachera|esa\s+foto)\b/i.test(t)
+  const askingBotPic = hasBotMention && /(?:y\s+esa\s+foto|tu\s+foto|tu\s+perfil|tu\s+pp|tu\s+avatar|esa\s+foto\s+fachera|esa\s+foto|del?\s+bot)\b/i.test(t)
   // "mi foto" / "como me veo"
   const askingOwnPic = /(?:mi\s+foto|mi\s+pp|mi\s+perfil|mi\s+avatar|c[oó]mo\s+me\s+veo|c[oó]mo\s+luzco)/i.test(t)
 
+  // Prioridad:
+  // 1) Si menciona explícitamente al bot/su foto → modo bot
   if (askingBotPic) return { mode: 'bot' }
+  // 2) Si hay mención de usuario y se pregunta por foto → modo mentioned
   if (askingPic && mentions.length > 0) return { mode: 'mentioned', target: mentions[0] }
+  // 3) Si hay reply Y (askingPic || referringToOther) → usar el dueño del mensaje citado
+  if (replyTarget && (askingPic || referringToOther)) return { mode: 'reply', target: replyTarget }
+  // 4) Habla de sí mismo
   if (askingOwnPic) return { mode: 'self' }
+  // 5) Mención implícita al bot
   if (askingPic && hasBotMention) return { mode: 'bot' }
   return null
 }
@@ -3951,6 +3963,7 @@ const imgMsg = content.imageMessage ||
 
 // ── FOTO DE PERFIL: opinar ───────────────────────────────────
 // "!opina de la foto de @user" / "!qué te parece mi foto" / "!y esa foto bot?"
+// También funciona en reply: "!opina de su foto" respondiendo a alguien
 {
   const msgMentions = getMentions(msg.message) || []
   const botJidsForMention = getBotJids(sock, state)
@@ -3958,13 +3971,19 @@ const imgMsg = content.imageMessage ||
                         /\bbot(?:sito|si|cito)?\b/i.test(chatMsg)
   // Mentions sin contar al bot
   const userMentions = msgMentions.filter(m => !botJidsForMention.some(j => sameJid(j, m)))
+  // Si es reply, target del citado (excluyendo bot y sí mismo si se quiere distinguir)
+  const replyParticipant = getQuotedParticipant(msg.message)
+  const replyTargetForPic = replyParticipant && !botJidsForMention.some(j => sameJid(j, replyParticipant))
+    ? replyParticipant
+    : null
 
-  const picQuery = !stickerMsg && !imgMsg ? extractProfilePicQuery(chatMsg, userMentions, hasBotMention) : null
+  const picQuery = !stickerMsg && !imgMsg ? extractProfilePicQuery(chatMsg, userMentions, hasBotMention, replyTargetForPic) : null
   if (picQuery) {
     try {
       let targetJid, targetLabel
       if (picQuery.mode === 'self') { targetJid = sender; targetLabel = 'tuya' }
       else if (picQuery.mode === 'bot') { targetJid = botJidsForMention[0] || sock.user?.id; targetLabel = 'mía (del bot)' }
+      else if (picQuery.mode === 'reply') { targetJid = picQuery.target; targetLabel = `de @${dn(targetJid)} (al que respondiste)` }
       else { targetJid = picQuery.target; targetLabel = `de @${dn(targetJid)}` }
 
       const picBuf = await getProfilePicBuffer(sock, targetJid)
