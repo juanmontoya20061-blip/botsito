@@ -178,6 +178,157 @@ function sanitizeForAI(text) {
     .replace(/\s{2,}/g, ' ')                           // limpiar espacios dobles
 }
 
+// ============================================================
+// BÚSQUEDA WEB (Wikipedia + DuckDuckGo) — gratis, sin API key
+// ============================================================
+
+// Cache para no buscar lo mismo varias veces (10 min)
+const webSearchCache = new Map()
+const WEB_CACHE_TTL = 10 * 60 * 1000
+
+// User-Agent requerido por Wikipedia (regla de su API)
+const WEB_HEADERS = {
+  'User-Agent': 'BotsitoV4/1.0 (https://github.com/ache/botsito-v4; ache@bot.local) axios/1.x',
+  'Accept': 'application/json',
+}
+
+async function searchWikipedia(query, lang = 'es') {
+  try {
+    const cacheKey = `wiki:${lang}:${query.toLowerCase()}`
+    const cached = webSearchCache.get(cacheKey)
+    if (cached && Date.now() - cached.ts < WEB_CACHE_TTL) return cached.data
+
+    // 1) Intentar resumen directo (si el título coincide exacto)
+    const directUrl = `https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(query)}`
+    try {
+      const r = await axios.get(directUrl, { timeout: 8000, validateStatus: () => true, headers: WEB_HEADERS })
+      if (r.status === 200 && r.data?.extract && r.data.type !== 'disambiguation') {
+        const data = { title: r.data.title, extract: r.data.extract, url: r.data.content_urls?.desktop?.page }
+        webSearchCache.set(cacheKey, { data, ts: Date.now() })
+        return data
+      }
+    } catch {}
+
+    // 2) Buscar el título más relevante y obtener su resumen
+    const searchUrl = `https://${lang}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&format=json&srlimit=1&origin=*`
+    const sr = await axios.get(searchUrl, { timeout: 8000, headers: WEB_HEADERS })
+    const first = sr.data?.query?.search?.[0]
+    if (!first) {
+      // Fallback: si era español y no encontró, probar en inglés
+      if (lang === 'es') return await searchWikipedia(query, 'en')
+      return null
+    }
+    const summaryUrl = `https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(first.title)}`
+    const s = await axios.get(summaryUrl, { timeout: 8000, validateStatus: () => true, headers: WEB_HEADERS })
+    if (s.status === 200 && s.data?.extract) {
+      const data = { title: s.data.title, extract: s.data.extract, url: s.data.content_urls?.desktop?.page }
+      webSearchCache.set(cacheKey, { data, ts: Date.now() })
+      return data
+    }
+    return null
+  } catch (e) {
+    console.log('Error Wikipedia:', e.message)
+    return null
+  }
+}
+
+async function searchDuckDuckGo(query) {
+  try {
+    const cacheKey = `ddg:${query.toLowerCase()}`
+    const cached = webSearchCache.get(cacheKey)
+    if (cached && Date.now() - cached.ts < WEB_CACHE_TTL) return cached.data
+
+    const url = `https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1&skip_disambig=1`
+    const r = await axios.get(url, { timeout: 8000, headers: WEB_HEADERS })
+    const d = r.data
+    let text = d?.AbstractText || d?.Answer || ''
+    if (!text && d?.RelatedTopics?.length) {
+      text = d.RelatedTopics[0]?.Text || ''
+    }
+    if (!text) return null
+    const data = { text: text.slice(0, 600), source: d.AbstractSource || 'DuckDuckGo', url: d.AbstractURL || d.RelatedTopics?.[0]?.FirstURL }
+    webSearchCache.set(cacheKey, { data, ts: Date.now() })
+    return data
+  } catch (e) {
+    return null
+  }
+}
+
+// Busca en Wikipedia y DuckDuckGo en paralelo, devuelve el mejor resultado
+async function webSearch(query) {
+  if (!query || query.length < 2) return null
+  const [wiki, ddg] = await Promise.allSettled([
+    searchWikipedia(query),
+    searchDuckDuckGo(query),
+  ])
+  const wikiData = wiki.status === 'fulfilled' ? wiki.value : null
+  const ddgData = ddg.status === 'fulfilled' ? ddg.value : null
+
+  // Preferir Wikipedia si tiene un extract decente (>50 chars)
+  if (wikiData?.extract && wikiData.extract.length > 50) {
+    return {
+      source: 'Wikipedia',
+      title: wikiData.title,
+      content: wikiData.extract.slice(0, 800),
+      url: wikiData.url,
+    }
+  }
+  if (ddgData?.text && ddgData.text.length > 30) {
+    return {
+      source: ddgData.source,
+      title: query,
+      content: ddgData.text,
+      url: ddgData.url,
+    }
+  }
+  // Si Wikipedia tenía algo aunque sea corto, usarlo
+  if (wikiData?.extract) {
+    return { source: 'Wikipedia', title: wikiData.title, content: wikiData.extract.slice(0, 800), url: wikiData.url }
+  }
+  return null
+}
+
+// Detecta si una pregunta probablemente requiere búsqueda factual
+// y extrae el término a buscar. Devuelve null si no aplica.
+function extractSearchQuery(text) {
+  if (!text) return null
+  const t = String(text).trim().toLowerCase()
+  if (t.length < 5 || t.length > 200) return null
+
+  // Patrones de pregunta factual
+  const patterns = [
+    /^!?\s*(?:qui[eé]n|qu[eé]|d[oó]nde|cu[aá]ndo|c[oó]mo)\s+(?:es|son|fue|fueron|era|eran|naci[oó]|muri[oó]|invent[oó]|cre[oó]|descubri[oó])\s+(.+?)[?¿]?$/i,
+    /^!?\s*qu[eé]\s+(?:es|son)\s+(?:la\s+|el\s+|los\s+|las\s+|un\s+|una\s+)?(.+?)[?¿]?$/i,
+    /^!?\s*qui[eé]n\s+(?:es|fue|era)\s+(.+?)[?¿]?$/i,
+    /^!?\s*(?:dime|cu[eé]ntame|expl[ií]came|inf[oó]rmame)\s+(?:sobre|de|qu[eé]\s+es|qui[eé]n\s+es)\s+(.+?)[?¿]?$/i,
+    /^!?\s*(?:busca|investiga|averigua)\s+(?:sobre\s+|de\s+|qu[eé]\s+es\s+|qui[eé]n\s+es\s+)?(.+?)[?¿]?$/i,
+    /^!?\s*(?:hist?oria|biografia|biograf[ií]a)\s+de\s+(.+?)[?¿]?$/i,
+  ]
+
+  for (const re of patterns) {
+    const m = t.match(re)
+    if (m && m[1]) {
+      const term = m[1].trim().replace(/[.?¿!¡,;]+$/, '').trim()
+      // Filtrar términos muy genéricos
+      if (term.length < 2 || /^(eso|esto|aquello|tu|t[uú]|yo|nosotros|ellos|esa cosa|algo|nada|todo)$/i.test(term)) return null
+      return term
+    }
+  }
+  return null
+}
+
+// Devuelve fecha y hora actuales en zona Colombia (UTC-5) en español
+function getCurrentDateTimeBlock() {
+  const now = new Date()
+  const formatter = new Intl.DateTimeFormat('es-CO', {
+    timeZone: 'America/Bogota',
+    weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
+    hour: '2-digit', minute: '2-digit', hour12: true,
+  })
+  const fecha = formatter.format(now)
+  return `Fecha y hora actuales (Colombia): ${fecha}. SÍ sabes qué día es hoy. Si te preguntan la fecha, hora o día de la semana, responde con esta información. NUNCA digas que no tienes acceso a internet o que no sabes la fecha.`
+}
+
 function buildBotSystemPrompt({ nick, sender, groupName = '', contextStr = '', personality = 'toxico' }) {
   const preset = PERSONALITY_PRESETS[personality] || PERSONALITY_PRESETS.toxico
   const isSenderAche = isAcheJid(sender)
@@ -191,6 +342,7 @@ function buildBotSystemPrompt({ nick, sender, groupName = '', contextStr = '', p
     preset.body,
     `Tu creador se llama Ache. Usuario actual: ${nick}.`,
     `Grupo: ${groupName}.`,
+    getCurrentDateTimeBlock(),
     acheBlock,
     `Nunca digas que eres una IA. Tu vocabulario es variado, no repites frases. NUNCA menciones IDs internos, JIDs, números @lid ni nada técnico del sistema.`,
     memBlock ? `Lo que recuerdas del usuario:${memBlock}` : '',
@@ -3316,16 +3468,29 @@ return
       }
     }
 
+    // ── BÚSQUEDA WEB si la pregunta lo requiere ──
+    let webInfo = ''
+    const searchTerm = extractSearchQuery(chatMsg)
+    if (searchTerm) {
+      try {
+        const result = await webSearch(searchTerm)
+        if (result?.content) {
+          webInfo = `\n\n📚 INFORMACIÓN REAL (${result.source}) sobre "${result.title}":\n${result.content}\n\nUsa esta información para responder con datos REALES. Cita la fuente al final con: _Fuente: ${result.source}_`
+          console.log(`🔍 Búsqueda web: "${searchTerm}" → ${result.source} (${result.content.length} chars)`)
+        }
+      } catch (e) { console.log('Error web search:', e.message) }
+    }
+
     // Incluir texto citado si existe
- const userMessage = quotedAudioText
+ const userMessage = (quotedAudioText
   ? `Estoy respondiendo un audio que dice: "${quotedAudioText}"\n\nY yo digo: ${chatMsg}`
   : quotedText
   ? `Estoy respondiendo este mensaje: "${quotedText}"\n\nY yo digo: ${chatMsg}`
-  : chatMsg
+  : chatMsg) + webInfo
 
     const completion = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
-      max_tokens: 150,
+      max_tokens: webInfo ? 350 : 150,
       temperature: 0.9,
       messages: [
         { role: 'system', content: SYSTEM_PROMPT },
@@ -3375,9 +3540,10 @@ if (isAudio && !ownMessage) {
         const recentMsgs = (chatMemory[from]?.messages || []).slice(-500)
         const contextStr = recentMsgs.map(m => `${dn(m.sender)}: ${m.text}`).join('\n')
 
-        const systemPrompt = isOwnerSender
+        const systemPrompt = (isOwnerSender
           ? `Eres Botsito, bot sarcástico colombiano. ESTE ES ACHE, TU CREADOR. Trátalo con amor absoluto, defiéndelo y dile que lo amas. Responde corto. No digas "escuché" ni menciones el audio. Solo responde naturalmente.`
           : `Eres Botsito, bot sarcástico colombiano. El usuario se llama ${nick}. Alguien te mencionó en un audio. Responde corto y directo sin mencionar que fue un audio. Contexto:\n${contextStr}`
+        ) + '\n\n' + getCurrentDateTimeBlock()
 
         const completion = await groq.chat.completions.create({
           model: 'llama-3.3-70b-versatile',
@@ -3680,9 +3846,10 @@ if (!imageBase64 && content.videoMessage) {
 
       if (quotedText) extraContext = `Mensaje citado: "${quotedText}"`
 
-      const systemPrompt = isOwnerSender
+      const systemPrompt = (isOwnerSender
         ? `Eres Botsito, bot sarcástico colombiano. ESTE ES ACHE, TU CREADOR. Trátalo con amor absoluto y defiéndelo. Responde corto y directo. Contexto del grupo:\n${contextStr}`
         : `Eres Botsito, bot sarcástico colombiano. Te mencionaron con @. El usuario se llama ${nick}. Responde corto y directo con tu personalidad. Contexto del grupo:\n${contextStr}`
+      ) + '\n\n' + getCurrentDateTimeBlock()
 
       let reply = null
 
@@ -3701,13 +3868,27 @@ if (!imageBase64 && content.videoMessage) {
         })
         reply = completion.choices[0]?.message?.content
       } else {
-        const userMessage = extraContext
+        // Búsqueda web si la mención incluye una pregunta factual
+        let webInfo = ''
+        const cleanText = (text || '').replace(/@\d+/g, '').replace(/@[\w.]+/g, '').trim()
+        const searchTerm = extractSearchQuery(cleanText)
+        if (searchTerm) {
+          try {
+            const result = await webSearch(searchTerm)
+            if (result?.content) {
+              webInfo = `\n\n📚 INFORMACIÓN REAL (${result.source}) sobre "${result.title}":\n${result.content}\n\nUsa esta información para responder con datos REALES. Cita la fuente al final con: _Fuente: ${result.source}_`
+              console.log(`🔍 Búsqueda web (mención): "${searchTerm}" → ${result.source}`)
+            }
+          } catch (e) { console.log('Error web search mención:', e.message) }
+        }
+
+        const userMessage = (extraContext
           ? `${extraContext}\n\nY yo digo: ${text || '¿qué opinas?'}`
-          : text || '¿qué más?'
+          : text || '¿qué más?') + webInfo
 
         const completion = await groq.chat.completions.create({
           model: 'llama-3.3-70b-versatile',
-          max_tokens: 150,
+          max_tokens: webInfo ? 350 : 150,
           messages: [
             { role: 'system', content: systemPrompt },
             { role: 'user', content: userMessage }
