@@ -2624,12 +2624,17 @@ async function textToSpeech(text, lang = 'es') {
     const tmpOgg = path.join(os.tmpdir(), `tts_${Date.now()}_final.ogg`)
     tmpFiles.push(tmpOgg)
 
-    // Si es gTTS (voz femenina), aplicar pitch shift para sonar más varonil:
-    //   asetrate=44100*0.82 → baja el pitch ~18% (más grave)
-    //   atempo=1/0.82 ≈ 1.22 → compensa la velocidad para no quedar muy lento
+    // Si es gTTS (voz sintética), ajustar para sonar más natural y menos rápida:
+    //   asetrate=44100*0.90 → baja el pitch ~10% (un poco más grave, no exagerado)
+    //   atempo=1.05 → velocidad 5% más rápida que el original lento de gTTS
+    //                 (no compensa todo el slowdown del asetrate → queda más pausado)
+    //   highpass=80 → quita ruido grave (más limpio)
     //   aresample=48000 → mantener sample rate estándar
-    const pitchFilter = (audioFormat === 'mp3')
-      ? 'asetrate=44100*0.82,atempo=1.22,aresample=48000'
+    // Para idiomas no-español (japonés, chino, etc.) NO aplicar pitch shift —
+    // la pronunciación se distorsiona y los caracteres no se entienden bien.
+    const isSpanishOrEnglish = !lang || /^(es|en)/i.test(lang)
+    const pitchFilter = (audioFormat === 'mp3' && isSpanishOrEnglish)
+      ? 'asetrate=44100*0.90,atempo=1.05,highpass=f=80,aresample=48000'
       : null
 
     if (audioPaths.length === 1) {
