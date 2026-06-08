@@ -1520,7 +1520,7 @@ const KNOWN_COMMANDS = new Set([
   'picante',
   'clonarvoz','hablarcomo',
   'antidelete','borrados',
-  'autorizargrupo','desautorizargrupo','grupos',
+  'autorizargrupo','desautorizargrupo','grupos','cookies',
   'gifson','gifsoff',
   'ayudaweb','web','comandosweb',
   // OCULTO del menú a propósito:
@@ -2691,22 +2691,76 @@ async function downloadViaPiped(query) {
   throw lastErr || new Error('PIPED_ALL_FAILED')
 }
 
-async function downloadYoutubeAudio(query) {
-  const cookiesFile = path.join(__dirname, 'cookies.txt')
-  const hasCookies = await pathExists(cookiesFile)
+// Descubre todos los archivos cookies*.txt en la carpeta del bot.
+// Acepta: cookies.txt, cookies2.txt, cookies3.txt, cookies-1.txt, cookies_a.txt, etc.
+// Devuelve rutas absolutas. Cachea por 60 segundos.
+let _cookieFilesCache = { files: [], at: 0 }
+async function listCookieFiles() {
+  if (Date.now() - _cookieFilesCache.at < 60_000) return _cookieFilesCache.files
+  try {
+    const entries = await fs.readdir(__dirname)
+    const cookieFiles = entries
+      .filter(f => /^cookies(?:[-_0-9a-z]*)?\.txt$/i.test(f))
+      .map(f => path.join(__dirname, f))
+      .sort() // determinístico
+    _cookieFilesCache = { files: cookieFiles, at: Date.now() }
+    return cookieFiles
+  } catch (e) {
+    return []
+  }
+}
 
-  // Método 1: yt-dlp + cookies (más confiable si hay cookies frescas)
-  if (hasCookies) {
-    try {
-      const result = await downloadViaYtDlp(query, cookiesFile)
-      if (result) return result
-    } catch (e) {
-      const msg = String(e?.message || '')
-      if (msg.includes('Sign in') || msg.includes('bot')) {
-        console.log('⚠️ Cookies de YouTube expiradas o inválidas. Renovar cookies.txt')
-      } else {
-        console.log('yt-dlp+cookies falló:', msg.slice(0, 150))
+// Recordar qué cookie funcionó la última vez (en runtime) para empezar por ella.
+let _lastWorkingCookieIdx = 0
+// Marcar cookies como agotadas temporalmente para no insistir
+const _exhaustedCookiesUntil = new Map() // path -> timestamp until
+
+async function downloadYoutubeAudio(query) {
+  const cookieFiles = await listCookieFiles()
+  const hasAnyCookies = cookieFiles.length > 0
+
+  // Método 1: yt-dlp con rotación de cookies
+  // Empieza por la última que funcionó, luego va probando las demás.
+  if (hasAnyCookies) {
+    const order = []
+    if (_lastWorkingCookieIdx < cookieFiles.length) order.push(_lastWorkingCookieIdx)
+    for (let i = 0; i < cookieFiles.length; i++) {
+      if (i !== _lastWorkingCookieIdx) order.push(i)
+    }
+
+    let lastAuthError = null
+    for (const idx of order) {
+      const cookiesFile = cookieFiles[idx]
+      const cookieName = path.basename(cookiesFile)
+      // Saltar cookies marcadas como agotadas (TTL 6h)
+      const exhaustedUntil = _exhaustedCookiesUntil.get(cookiesFile) || 0
+      if (Date.now() < exhaustedUntil) {
+        console.log(`🍪 Saltando ${cookieName} (marcada como agotada hasta ${new Date(exhaustedUntil).toISOString()})`)
+        continue
       }
+      try {
+        console.log(`🍪 Intentando con ${cookieName} (cookie ${idx + 1}/${cookieFiles.length})`)
+        const result = await downloadViaYtDlp(query, cookiesFile)
+        if (result) {
+          _lastWorkingCookieIdx = idx
+          console.log(`✅ Descarga OK con ${cookieName}`)
+          return result
+        }
+      } catch (e) {
+        const msg = String(e?.message || '')
+        if (msg.includes('Sign in') || msg.includes('bot') || msg.includes('not a bot')) {
+          console.log(`⚠️ ${cookieName} vencida/inválida, probando siguiente...`)
+          // Marcar como agotada por 6h para no insistir si fueron todas
+          _exhaustedCookiesUntil.set(cookiesFile, Date.now() + 6 * 60 * 60 * 1000)
+          lastAuthError = e
+        } else {
+          console.log(`yt-dlp+${cookieName} falló:`, msg.slice(0, 150))
+        }
+      }
+    }
+    // Si todas las cookies fallaron por auth, continuar al fallback
+    if (lastAuthError) {
+      console.log(`❌ TODAS las ${cookieFiles.length} cookies fallaron — necesitan renovación`)
     }
   }
 
@@ -2718,18 +2772,16 @@ async function downloadYoutubeAudio(query) {
     console.log('Piped falló:', e.message)
   }
 
-  // Método 3: yt-dlp sin cookies (solo funciona desde IP residencial)
-  if (!hasCookies) {
-    try {
-      const result = await downloadViaYtDlp(query, null)
-      if (result) return result
-    } catch (e) {
-      const msg = String(e?.message || '')
-      if (msg.includes('Sign in') || msg.includes('bot')) {
-        throw new Error('NEEDS_COOKIES: YouTube requiere cookies para descargar desde este servidor. Pídele a Ache que actualice cookies.txt')
-      }
-      throw e
+  // Método 3: yt-dlp sin cookies (último recurso)
+  try {
+    const result = await downloadViaYtDlp(query, null)
+    if (result) return result
+  } catch (e) {
+    const msg = String(e?.message || '')
+    if (msg.includes('Sign in') || msg.includes('bot')) {
+      throw new Error(`NEEDS_COOKIES: YouTube requiere autenticación. ${hasAnyCookies ? `Las ${cookieFiles.length} cookies del bot están vencidas — renueva al menos una.` : 'Pídele a Ache que suba cookies.txt al bot.'}`)
     }
+    throw e
   }
 
   throw new Error('PIPED_ALL_FAILED')
@@ -6801,6 +6853,37 @@ if (comando === 'desautorizargrupo') {
   gstate.authorized = false
   await saveGroupState()
   await sendText(sock, from, `🚫 *Grupo desautorizado:* ${nombreGrupo}\n\nEl bot dejará de responder aquí. Solo tú (Ache) podrás reactivarlo con /autorizargrupo.`, [], 'menu')
+  return
+}
+
+if (comando === 'cookies') {
+  if (!isAcheSender) {
+    await sendText(sock, from, '🚫 Solo Ache puede ver el estado de las cookies.', [], 'permiso')
+    return
+  }
+  const files = await listCookieFiles()
+  if (!files.length) {
+    await sendText(sock, from, '🍪 *Estado de cookies:* SIN cookies cargadas.\n\nSube un archivo cookies.txt a la raíz del bot para descargar de YouTube.', [], 'menu')
+    return
+  }
+  const now = Date.now()
+  const lines = [`🍪 *Estado de cookies* (${files.length} totales)\n`]
+  for (let i = 0; i < files.length; i++) {
+    const name = path.basename(files[i])
+    const exhaustedUntil = _exhaustedCookiesUntil.get(files[i]) || 0
+    const isExhausted = now < exhaustedUntil
+    const isLastWorking = i === _lastWorkingCookieIdx
+    let status = '✅ activa'
+    if (isExhausted) {
+      const hoursLeft = Math.ceil((exhaustedUntil - now) / (60 * 60 * 1000))
+      status = `❌ agotada (reintenta en ${hoursLeft}h)`
+    } else if (isLastWorking) {
+      status = '⭐ última que funcionó'
+    }
+    lines.push(`${i + 1}. ${name} — ${status}`)
+  }
+  lines.push('\n_Para renovar una vencida: extráela del navegador y subla con el mismo nombre._')
+  await sendText(sock, from, lines.join('\n'), [], 'menu')
   return
 }
 
