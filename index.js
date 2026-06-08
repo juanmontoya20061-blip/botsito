@@ -2486,7 +2486,7 @@ if (!groupStateData.__meta.migration_weeklyEventsToFalse_v1) {
 // ── MIGRACIÓN: Revocar TODAS las autorizaciones dinámicas ──
 // El usuario quiere todos los grupos disabled por default. Empezamos limpios.
 // Hay que /autorizargrupo manualmente en cada grupo donde queramos el bot.
-if (!groupStateData.__meta.migration_revokeAllAuth_v1) {
+if (!groupStateData.__meta.migration_revokeAllAuth_v2) {
   let revoked = 0
   for (const [jid, st] of Object.entries(groupStateData)) {
     if (!String(jid).includes('@g.us')) continue
@@ -2495,7 +2495,7 @@ if (!groupStateData.__meta.migration_revokeAllAuth_v1) {
       revoked++
     }
   }
-  groupStateData.__meta.migration_revokeAllAuth_v1 = Date.now()
+  groupStateData.__meta.migration_revokeAllAuth_v2 = Date.now()
   await saveGroupState()
   console.log(`🚫 Revoked auth en ${revoked} grupos. Todos disabled por default. Usa /autorizargrupo donde quieras activar.`)
 }
