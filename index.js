@@ -3981,6 +3981,7 @@ const reply = sanitizeForAI(completion.choices[0]?.message?.content) || 'El sist
 
 // Si el usuario pidió respuesta en audio, generar TTS (sin límite de longitud)
 if (audioRequested) {
+  let sentAudio = false
   try {
     console.log(`🎙️ Generando TTS — texto: ${reply.length} chars`)
     const audioBuf = await textToSpeech(reply)
@@ -3992,13 +3993,37 @@ if (audioRequested) {
         ptt: true,
       }, sendOptions())
       addToMemory(from, 'Botsito', reply, 'bot')
+      sentAudio = true
     } else {
-      console.log(`⚠️ TTS devolvió buffer inválido (size=${audioBuf?.length||0}), fallback a texto`)
-      await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
-      addToMemory(from, 'Botsito', reply, 'bot')
+      console.log(`⚠️ TTS devolvió buffer inválido (size=${audioBuf?.length||0})`)
     }
   } catch (e) {
     console.log('❌ Error TTS chat:', e.message, e.stack?.slice(0, 200))
+  }
+
+  // Si TTS falló completamente, intentar con respuesta pregrabada corta en audio
+  // (último recurso: aunque sea pregrabada, va a sonar en audio como lo pidió)
+  if (!sentAudio) {
+    try {
+      const shortFallback = pickFresh([
+        'Te respondería en audio pero algo falló. Inténtalo de nuevo en un ratico.',
+        'Quise responderte hablando pero se me trabó la voz. Reintenta porfa.',
+        'No pude pasarte la respuesta a audio ahora. Intenta otra vez.',
+      ], `tts-fail:${sender}`, recentBotReplies, 2)
+      const fbBuf = await textToSpeech(shortFallback)
+      if (fbBuf && fbBuf.length > 1000) {
+        await sock.sendMessage(from, { audio: fbBuf, mimetype: 'audio/ogg; codecs=opus', ptt: true }, sendOptions())
+        // Pero también mando el texto real (porque la pregrabada solo dice "no pude")
+        await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
+        addToMemory(from, 'Botsito', reply, 'bot')
+        sentAudio = true
+        console.log('🎙️ Audio fallback (pregrabada) + texto real')
+      }
+    } catch (e) { console.log('Error TTS último fallback:', e.message) }
+  }
+
+  // Si TODO falló, al menos mandar el texto
+  if (!sentAudio) {
     await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
     addToMemory(from, 'Botsito', reply, 'bot')
   }
@@ -4030,6 +4055,7 @@ if (audioRequested) {
 
     // Si el usuario pidió audio, intentar TTS SIEMPRE (endpoint separado, tiene su
     // propio contador de tokens y sigue funcionando aunque chat esté agotado).
+    // gTTS sirve como último fallback ilimitado y gratis.
     const wantsAudio = typeof wantsAudioReply === 'function' ? wantsAudioReply(chatMsg) : false
     if (wantsAudio) {
       try {
@@ -4040,8 +4066,10 @@ if (audioRequested) {
             mimetype: 'audio/ogg; codecs=opus',
             ptt: true,
           }, sendOptions())
-          console.log(isRateLimited ? '🎙️ Audio fallback (rate-limited)' : '🎙️ Audio fallback')
+          console.log(isRateLimited ? '🎙️ Audio fallback enviado (rate-limited)' : '🎙️ Audio fallback enviado')
           return
+        } else {
+          console.log('⚠️ TTS del fallback falló también, mandando texto')
         }
       } catch (ttsErr) {
         console.log('Error TTS fallback:', ttsErr.message)
