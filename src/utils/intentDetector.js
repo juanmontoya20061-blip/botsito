@@ -29,21 +29,44 @@ function detectCommandIntent(text, knownCommands) {
   }
 
   // ── MÚSICA / PLAY ──
-  // Limpieza de "ruido conversacional" para extraer solo el nombre real de la canción.
-  // Quita insultos cariñosos al inicio, frases parásitas, modificadores extra.
+  // Limpieza iterativa de "ruido conversacional" para extraer solo el nombre real de la canción.
   function cleanSongQuery(raw) {
     let s = String(raw).trim()
-    // Quitar prefijos conversacionales/frases parásitas
-    s = s.replace(/^(?:que\s+me\s+(?:descargues|bajes|pongas|consigas|busques|reproduzcas|toques|mandes|env[ií]es)\s+)/i, '')
-    s = s.replace(/^(?:la\s+canci[oó]n|el\s+tema|el\s+audio|la\s+m[uú]sica)\s+/i, '')
-    s = s.replace(/^(?:que\s+se\s+llama|llamada|titulada|del?\s+nombre)\s+/i, '')
-    s = s.replace(/^(?:de\s+nombre|que\s+dice|donde\s+dice)\s+/i, '')
-    s = s.replace(/^(?:una|un)\s+(?:canci[oó]n|tema|audio)\s+/i, '')
-    // Quitar coletillas al final
-    s = s.replace(/\s+(?:por\s+favor|porfa|please|ya|ahora|ahorita|ahorrita|ahora\s+mismo|de\s+una|por\s+fa)\.?$/i, '')
-    s = s.replace(/\s+(?:gracias|bro|parcero|parce|chamo|wey|guey)\.?$/i, '')
-    // Limpiar puntuación y espacios
-    s = s.replace(/\s{2,}/g, ' ').replace(/^[,;.\s]+|[,;.\s!?¡¿]+$/g, '').trim()
+    let prev = null
+    let iters = 0
+    while (s !== prev && iters++ < 8) {
+      prev = s
+      // PREFIJOS — quitar uno por uno hasta que ya no haya más
+      // Insultos cariñosos
+      s = s.replace(/^(?:perr[ao]|hijueputa|hpta|wey|guey|chingad[ao]|cabr[oó]n|maric[oó]n|parce|parcero|chamo|bro|loc[ao]|amig[ao]|t[ií]o|t[ií]a|bot|botsito|por\s+favor|porfa|please|oye|ey|hey|che)[,.!\s]+/i, '')
+      // "quiero que me descargues / por favor descárgame / etc"
+      s = s.replace(/^(?:quiero|necesito|d[eé]jame|m[aá]ndame|env[ií]ame|consigues|consigueme|conseg[uú]irme)\s+(?:que\s+me\s+)?/i, '')
+      s = s.replace(/^(?:que\s+me\s+(?:descargues|bajes|pongas|consigas|busques|reproduzcas|toques|mandes|env[ií]es|pongas)\s+)/i, '')
+      s = s.replace(/^(?:desc[aá]rgame|desc[aá]rgales|desc[aá]rga|baj[aá]me|baja|p[oó]nme|p[oó]n|pongas|toca|reproduce|busca)\s+/i, '')
+      // "la/el (canción|tema|audio|música)" — con o sin espacio al final, quita TODO
+      s = s.replace(/^(?:la\s+canci[oó]n|el\s+tema|el\s+audio|la\s+m[uú]sica|el\s+song)(?:\s+|$)/i, '')
+      s = s.replace(/^(?:canci[oó]n|tema|audio|m[uú]sica|song)(?:\s+|$)/i, '')  // sin artículo
+      // "la/el" antes de "tema/canción/etc" (sin que sea parte de un nombre real)
+      s = s.replace(/^(?:la|el|los|las|una|un)\s+(?:canci[oó]n|tema|audio|m[uú]sica|song)(?:\s+|$)/i, '')
+      // "que se llama X" / "llamada X" / "titulada X" / "de nombre X"
+      s = s.replace(/^(?:que\s+se\s+llama|llamada|titulada|titulado|del?\s+nombre|de\s+nombre|que\s+se\s+conoce\s+como)\s+/i, '')
+      // "que dice X" / "donde dice X" / "esa que dice X"
+      s = s.replace(/^(?:esa\s+que\s+dice|esa\s+donde\s+dice|que\s+dice|donde\s+dice)\s+/i, '')
+      // "una canción de X"
+      s = s.replace(/^(?:una|un)\s+(?:canci[oó]n|tema|audio)\s+(?:de\s+)?/i, '')
+      // "esa canción" / "este tema"
+      s = s.replace(/^(?:esa|esta|ese|este|aquella|aquel)\s+(?:canci[oó]n|tema|audio|m[uú]sica)\s+(?:de\s+)?/i, '')
+      // "esa que se llama X" / "esa que dice X"
+      s = s.replace(/^(?:esa|esta|ese|este|aquella|aquel|la)\s+que\s+(?:se\s+llama|se\s+dice|dice|llamada|titulada)\s+/i, '')
+      // "de X" al inicio (sobra de un match más amplio)
+      s = s.replace(/^de\s+/i, '')
+
+      // SUFIJOS / coletillas al final
+      s = s.replace(/\s+(?:por\s+favor|porfa|por\s+fa|please|ya|ahora|ahorita|ahorrita|ahora\s+mismo|de\s+una|vale|ok|okay)\s*[.!?¡¿]?$/i, '')
+      s = s.replace(/\s+(?:gracias|grax|bro|parcero|parce|chamo|wey|guey|loco|amigo|tio|tia)\s*[.!?¡¿]?$/i, '')
+      // Limpiar puntuación residual
+      s = s.replace(/\s{2,}/g, ' ').replace(/^[,;.\s]+|[,;.\s!?¡¿]+$/g, '').trim()
+    }
     return s
   }
 
@@ -65,12 +88,26 @@ function detectCommandIntent(text, knownCommands) {
 
   // Caso 1b: "verbo X de Y" SIN necesidad de palabra de música (más relajado)
   // — "reproduce despacito de luis fonsi", "pon shape of you de ed sheeran"
-  m = t.match(new RegExp(`^!?\\s*${PLAY_VERBS}\\s+(?:la\\s+canci[oó]n\\s+|el\\s+tema\\s+|el\\s+audio\\s+|la\\s+m[uú]sica\\s+)?(?:que\\s+se\\s+llama\\s+|llamada\\s+|titulada\\s+)?(.+?)\\s+de\\s+([\\wáéíóúñü\\s.&'"-]+?)[?¿!¡.]?$`, 'i'))
+  // Sin ^ para que matchee aunque haya saludos al inicio ("bot porfa reproduce X de Y")
+  m = t.match(new RegExp(`\\b${PLAY_VERBS}\\s+(?:la\\s+canci[oó]n\\s+|el\\s+tema\\s+|el\\s+audio\\s+|la\\s+m[uú]sica\\s+)?(?:que\\s+se\\s+llama\\s+|llamada\\s+|titulada\\s+)?(.+?)\\s+de\\s+([\\wáéíóúñü\\s.&'"-]+?)[?¿!¡.]?$`, 'i'))
   if (m) {
     const song = cleanSongQuery(m[1])
     const artist = cleanSongQuery(m[2])
     if (song && artist && song.length >= 2 && artist.length >= 2) {
       return { command: 'play', args: `${song} ${artist}`.slice(0, 100) }
+    }
+  }
+
+  // Caso 1c: "verbo X" simple sin "de Y" — solo si tiene palabra musical o el verbo es claro
+  // — "reproduce despacito", "bot porfa descárgame waka waka"
+  // Verbos restrictivos para evitar falsos positivos
+  const STRONG_PLAY_VERBS = '(?:desc[aá]rgame|desc[aá]rga|baj[aá]me|baja|p[oó]nme|p[oó]n|reproduce|toca|busca)'
+  m = t.match(new RegExp(`\\b${STRONG_PLAY_VERBS}\\s+(?:la\\s+canci[oó]n\\s+|el\\s+tema\\s+|el\\s+audio\\s+|la\\s+m[uú]sica\\s+)?(?:que\\s+se\\s+llama\\s+|llamada\\s+|titulada\\s+)?(.+?)[?¿!¡.]?$`, 'i'))
+  if (m) {
+    const arg = cleanSongQuery(m[1])
+    // Solo si es algo razonable (no muy corto, no parece pregunta)
+    if (arg && arg.length >= 3 && arg.length <= 80 && !/\?$/.test(arg) && !/^(qu[eé]|qui[eé]n|c[oó]mo|d[oó]nde|cu[aá]ndo)\b/i.test(arg)) {
+      return { command: 'play', args: arg.slice(0, 100) }
     }
   }
 
