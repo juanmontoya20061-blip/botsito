@@ -2049,7 +2049,12 @@ function splitTextForTTS(text, maxLen = 500) {
   return chunks.filter(c => c && c.length > 0)
 }
 
+// Flag global: cuando Orpheus se agota, lo marcamos como bloqueado por X tiempo
+// para no perder llamadas innecesarias durante el resto del día.
+let orpheusBlockedUntil = 0
+
 async function generateTTSChunk(text) {
+  if (Date.now() < orpheusBlockedUntil) return null // ya sabemos que está bloqueado
   try {
     const response = await groq.audio.speech.create({
       model: 'canopylabs/orpheus-arabic-saudi',
@@ -2060,9 +2065,52 @@ async function generateTTSChunk(text) {
     const arrayBuffer = await response.arrayBuffer()
     return Buffer.from(arrayBuffer)
   } catch (e) {
-    console.log('Error TTS chunk:', e.message)
+    const msg = String(e?.message || '')
+    if (e?.status === 429 || msg.includes('rate_limit') || msg.includes('429')) {
+      // Extraer tiempo de espera del mensaje y bloquear hasta entonces
+      const m = msg.match(/try again in\s+(\d+)h(\d+)m|try again in\s+(\d+)m/i)
+      let waitMs = 60 * 60 * 1000 // default 1h
+      if (m) {
+        if (m[1] && m[2]) waitMs = (parseInt(m[1]) * 60 + parseInt(m[2])) * 60 * 1000
+        else if (m[3]) waitMs = parseInt(m[3]) * 60 * 1000
+      }
+      orpheusBlockedUntil = Date.now() + waitMs
+      console.log(`⚠️ Orpheus TTS agotado, bloqueado por ${Math.round(waitMs/60000)}min`)
+    } else {
+      console.log('Error TTS chunk:', msg)
+    }
     return null
   }
+}
+
+// ── TTS FALLBACK: Google TTS (gTTS) ──
+// Gratis sin API key, sin límites razonables, soporta español.
+async function generateGTTSChunk(text, lang = 'es') {
+  return new Promise((resolve) => {
+    try {
+      const gTTS = require('gtts')
+      const tmpMp3 = path.join(os.tmpdir(), `gtts_${Date.now()}_${Math.random().toString(36).slice(2,8)}.mp3`)
+      const tts = new gTTS(text, lang)
+      tts.save(tmpMp3, async (err) => {
+        if (err) {
+          console.log('Error gTTS:', err.message || err)
+          resolve(null)
+          return
+        }
+        try {
+          const buf = await fs.readFile(tmpMp3)
+          await fs.rm(tmpMp3, { force: true }).catch(() => {})
+          resolve(buf)
+        } catch (e) {
+          console.log('Error leyendo gTTS:', e.message)
+          resolve(null)
+        }
+      })
+    } catch (e) {
+      console.log('Error gTTS init:', e.message)
+      resolve(null)
+    }
+  })
 }
 
 async function textToSpeech(text) {
@@ -2072,29 +2120,56 @@ async function textToSpeech(text) {
     if (!chunks.length) return null
     console.log(`🎙️ TTS: ${chunks.length} chunk(s), total ${text.length} chars`)
 
-    // Generar audio de cada chunk en paralelo
-    const wavBuffers = await Promise.all(chunks.map(c => generateTTSChunk(c)))
-    const valid = wavBuffers.filter(b => b && b.length > 100)
-    if (!valid.length) return null
+    // Intentar primero Orpheus (mejor calidad) en paralelo
+    let useGTTS = Date.now() < orpheusBlockedUntil
+    let audioBuffers = []
+    let audioFormat = 'wav'
 
-    // Guardar cada chunk como WAV temporal
-    const wavPaths = []
-    for (let i = 0; i < valid.length; i++) {
-      const p = path.join(os.tmpdir(), `tts_${Date.now()}_${i}.wav`)
-      await fs.writeFile(p, valid[i])
-      wavPaths.push(p)
+    if (!useGTTS) {
+      const wavBuffers = await Promise.all(chunks.map(c => generateTTSChunk(c)))
+      const valid = wavBuffers.filter(b => b && b.length > 100)
+      if (valid.length === chunks.length) {
+        audioBuffers = valid
+        audioFormat = 'wav'
+      } else {
+        useGTTS = true
+        console.log('🎙️ Orpheus no completo, usando gTTS como fallback')
+      }
+    } else {
+      console.log('🎙️ Orpheus bloqueado, usando gTTS directamente')
+    }
+
+    // Fallback a gTTS
+    if (useGTTS) {
+      const mp3Buffers = await Promise.all(chunks.map(c => generateGTTSChunk(c, 'es')))
+      const valid = mp3Buffers.filter(b => b && b.length > 100)
+      if (!valid.length) {
+        console.log('❌ gTTS también falló')
+        return null
+      }
+      audioBuffers = valid
+      audioFormat = 'mp3'
+    }
+
+    if (!audioBuffers.length) return null
+
+    // Guardar cada chunk como archivo temporal
+    const audioPaths = []
+    for (let i = 0; i < audioBuffers.length; i++) {
+      const p = path.join(os.tmpdir(), `tts_${Date.now()}_${i}.${audioFormat}`)
+      await fs.writeFile(p, audioBuffers[i])
+      audioPaths.push(p)
       tmpFiles.push(p)
     }
 
-    // Concatenar todos los WAVs con ffmpeg y convertir a opus
+    // Convertir/concatenar a opus
     const tmpOgg = path.join(os.tmpdir(), `tts_${Date.now()}_final.ogg`)
     tmpFiles.push(tmpOgg)
 
-    if (wavPaths.length === 1) {
-      // Un solo chunk: solo convertir
+    if (audioPaths.length === 1) {
       await new Promise((resolve, reject) => {
         const ff = spawn(ffmpegPath, [
-          '-y', '-i', wavPaths[0],
+          '-y', '-i', audioPaths[0],
           '-c:a', 'libopus', '-b:a', '64k', '-ar', '48000',
           tmpOgg
         ], { windowsHide: true })
@@ -2109,11 +2184,10 @@ async function textToSpeech(text) {
         })
       })
     } else {
-      // Múltiples chunks: usar filter_complex para concatenar
       const inputs = []
-      for (const p of wavPaths) { inputs.push('-i', p) }
-      const filterParts = wavPaths.map((_, i) => `[${i}:a]`).join('')
-      const filter = `${filterParts}concat=n=${wavPaths.length}:v=0:a=1[out]`
+      for (const p of audioPaths) { inputs.push('-i', p) }
+      const filterParts = audioPaths.map((_, i) => `[${i}:a]`).join('')
+      const filter = `${filterParts}concat=n=${audioPaths.length}:v=0:a=1[out]`
 
       await new Promise((resolve, reject) => {
         const ff = spawn(ffmpegPath, [
@@ -2135,12 +2209,12 @@ async function textToSpeech(text) {
       })
     }
 
+    console.log(`🎙️ TTS OK con ${audioFormat === 'wav' ? 'Orpheus' : 'gTTS'}`)
     return await fs.readFile(tmpOgg)
   } catch (e) {
     console.log('Error TTS:', e.message)
     return null
   } finally {
-    // Limpiar todos los temporales
     for (const p of tmpFiles) await fs.rm(p, { force: true }).catch(() => {})
   }
 }
