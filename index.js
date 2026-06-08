@@ -403,6 +403,34 @@ async function solveMath(operation, expression) {
       .replace(/×/g, '*').replace(/÷/g, '/')
       .replace(/\^/g, '^')
     if (!clean || clean.length > 200) return null
+
+    // Si es operación numérica (sqrt, calc, eval), usar mathjs localmente
+    const numericOps = ['sqrt', 'cbrt', 'pow', 'factorial', 'eval', 'log10', 'ln']
+    if (numericOps.includes(operation)) {
+      try {
+        const math = require('mathjs')
+        let result
+        if (operation === 'sqrt') result = math.sqrt(math.evaluate(clean))
+        else if (operation === 'cbrt') result = math.cbrt(math.evaluate(clean))
+        else if (operation === 'factorial') result = math.factorial(math.evaluate(clean))
+        else if (operation === 'log10') result = math.log10(math.evaluate(clean))
+        else if (operation === 'ln') result = math.log(math.evaluate(clean))
+        else if (operation === 'eval') result = math.evaluate(clean)
+        else if (operation === 'pow') {
+          const [base, exp] = clean.split(',').map(s => math.evaluate(s.trim()))
+          result = math.pow(base, exp)
+        }
+        // Redondear si tiene muchos decimales
+        if (typeof result === 'number') {
+          result = Math.round(result * 1e10) / 1e10
+        }
+        return { operation, expression: clean, result: String(result) }
+      } catch (e) {
+        return null
+      }
+    }
+
+    // Para operaciones simbólicas (derive, integrate, etc) usar Newton API
     const url = `https://newton.now.sh/api/v2/${operation}/${encodeURIComponent(clean)}`
     const r = await axios.get(url, { timeout: 10000 })
     if (r.data?.result !== undefined) {
@@ -410,7 +438,7 @@ async function solveMath(operation, expression) {
     }
     return null
   } catch (e) {
-    console.log('Error Newton API:', e.message?.slice(0, 100))
+    console.log('Error solveMath:', e.message?.slice(0, 100))
     return null
   }
 }
@@ -450,6 +478,19 @@ function extractMathQuery(text) {
     [/(?:m[ií]nimo|min)\s+(?:de\s+)?(.+?)$/i, 'minimum'],
     // Área debajo (integral definida)
     [/(?:[aá]rea\s+(?:debajo|bajo)\s+(?:de\s+)?(?:la\s+curva\s+)?)(.+?)$/i, 'area'],
+    // Raíz cuadrada (sqrt) — mathjs numérico
+    [/(?:ra[ií]z\s+cuadrada\s+(?:de\s+)?|sqrt\s*(?:de\s+|\(\s*)?)(.+?)\)?$/i, 'sqrt'],
+    // Raíz cúbica
+    [/(?:ra[ií]z\s+c[uú]bica\s+(?:de\s+)?|cbrt\s*(?:de\s+|\(\s*)?)(.+?)\)?$/i, 'cbrt'],
+    // Factorial — "5!" o "factorial de 5"
+    [/(?:factorial\s+(?:de\s+)?)(.+?)$/i, 'factorial'],
+    [/^!?\s*(\d+)\s*!\s*$/i, 'factorial'],
+    // Logaritmo natural
+    [/(?:logaritmo\s+natural|ln)\s+(?:de\s+)?(.+?)$/i, 'ln'],
+    // Logaritmo base 10
+    [/(?:logaritmo\s+(?:base\s+)?(?:de\s+|10\s+(?:de\s+)?)|log10\s+(?:de\s+)?)(.+?)$/i, 'log10'],
+    // Cálculo aritmético genérico: "cuánto es X" / "calcula X"
+    [/(?:cu[aá]nto\s+es|calcula|calcular|resuelve|cu[aá]nto\s+da)\s+(.+?)$/i, 'eval'],
   ]
   for (const [re, op] of patterns) {
     const m = t.match(re)
@@ -3024,20 +3065,83 @@ async function downloadYoutubeAudio(query) {
     console.log('Piped falló:', e.message)
   }
 
-  // Método 3: yt-dlp sin cookies (último recurso)
+  // Método 3: yt-dlp sin cookies (último recurso YouTube)
   try {
     const result = await downloadViaYtDlp(query, null)
     if (result) return result
   } catch (e) {
     const msg = String(e?.message || '')
     const isAuthError = /Sign in to confirm|you'?re not a bot|are not a bot|--cookies-from-browser|--cookies for the authentication/i.test(msg)
-    if (isAuthError) {
-      throw new Error(`NEEDS_COOKIES: YouTube requiere autenticación. ${hasAnyCookies ? `Las ${cookieFiles.length} cookies del bot están vencidas — renueva al menos una.` : 'Pídele a Ache que suba cookies.txt al bot.'}`)
+    if (!isAuthError) {
+      console.log('yt-dlp sin cookies falló (no auth):', msg.slice(0, 100))
     }
-    throw e
   }
 
-  throw new Error('PIPED_ALL_FAILED')
+  // Método 4: SOUNDCLOUD fallback (sin cookies, no requiere auth)
+  try {
+    console.log(`🎧 Intentando SoundCloud para: ${query}`)
+    const result = await downloadViaSoundCloud(query)
+    if (result) {
+      console.log('✅ Descarga OK desde SoundCloud')
+      return result
+    }
+  } catch (e) {
+    console.log('SoundCloud falló:', e.message?.slice(0, 100))
+  }
+
+  throw new Error(`NEEDS_COOKIES: No se pudo descargar de YouTube ni SoundCloud. ${hasAnyCookies ? `Las ${cookieFiles.length} cookies de YouTube están vencidas — renueva al menos una.` : 'Pídele a Ache que suba cookies.txt al bot.'}`)
+}
+
+// Descarga audio desde SoundCloud usando yt-dlp (no requiere auth)
+async function downloadViaSoundCloud(query) {
+  const ytDlp = await ensureYtDlp()
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bot-sc-'))
+  const output = path.join(dir, '%(title).80s.%(ext)s')
+  // scsearch1: es el equivalente de ytsearch1: pero para SoundCloud
+  const search = `scsearch1:${query}`
+  const baseFlags = [
+    '--no-check-certificates', '--no-playlist', '--no-warnings', '--socket-timeout', '30',
+    '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0',
+    '--retries', '3', '--fragment-retries', '3',
+  ]
+
+  try {
+    let title = query
+    try {
+      const raw = await ytDlp.execPromise([
+        search, '--print', '%(title)s', '--skip-download', ...baseFlags
+      ], { windowsHide: true, maxBuffer: 1024 * 512 })
+      title = raw.trim().split('\n').filter(Boolean).pop() || title
+    } catch {}
+
+    try {
+      await ytDlp.execPromise([
+        search,
+        '--format', 'bestaudio',
+        '--extract-audio', '--audio-format', 'mp3', '--audio-quality', '5',
+        '--ffmpeg-location', ffmpegPath,
+        '-o', output,
+        ...baseFlags,
+      ], { windowsHide: true, maxBuffer: 1024 * 1024 * 16 })
+    } catch (e) {
+      const errMsg = String(e?.message || '').split('\n').find(l => l.includes('ERROR')) || ''
+      console.log(`❌ SoundCloud falló:`, errMsg.slice(0, 200))
+      throw e
+    }
+
+    const files = await fs.readdir(dir)
+    const audioFile = files.find(f => /\.(mp3|m4a|webm|opus|ogg)$/i.test(f))
+    if (!audioFile) throw new Error('NO_AUDIO_FILE')
+
+    const filePath = path.join(dir, audioFile)
+    const audio = await fs.readFile(filePath)
+    const mimetype = audioFile.endsWith('.mp3') ? 'audio/mpeg' : 'audio/ogg; codecs=opus'
+
+    return { title: `${title} (SoundCloud)`, audio, dir, mimetype }
+  } catch (e) {
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
+    throw e
+  }
 }
 
 // Busca en YouTube scrapeando el HTML (workaround para el bug del endpoint
@@ -4710,7 +4814,7 @@ return
         try {
           const mathRes = await solveMath(mathQuery.op, mathQuery.expr)
           if (mathRes?.result !== undefined) {
-            const opNames = { derive: 'derivada', integrate: 'integral', simplify: 'simplificación', factor: 'factorización', zeroes: 'ceros/raíces', log: 'logaritmo', tangent: 'tangente', sine: 'seno', cosine: 'coseno', abs: 'valor absoluto', maximum: 'máximo', minimum: 'mínimo', area: 'área bajo la curva' }
+            const opNames = { derive: 'derivada', integrate: 'integral', simplify: 'simplificación', factor: 'factorización', zeroes: 'ceros/raíces', log: 'logaritmo', tangent: 'tangente', sine: 'seno', cosine: 'coseno', abs: 'valor absoluto', maximum: 'máximo', minimum: 'mínimo', area: 'área bajo la curva', sqrt: 'raíz cuadrada', cbrt: 'raíz cúbica', factorial: 'factorial', ln: 'logaritmo natural', log10: 'logaritmo base 10', eval: 'cálculo' }
             const opName = opNames[mathRes.operation] || mathRes.operation
             webInfo = `\n\n🧮 RESULTADO MATEMÁTICO EXACTO (Newton API):\n${opName} de "${mathRes.expression}" = ${mathRes.result}\n\nPresenta este resultado al usuario con tu personalidad. Puedes explicar el paso a paso si quieres. NO inventes otro resultado — usa ESTE que es matemáticamente correcto.`
             console.log(`🧮 Math: ${mathRes.operation}(${mathRes.expression}) = ${mathRes.result}`)
