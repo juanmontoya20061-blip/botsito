@@ -8813,7 +8813,7 @@ if (comando === 'play') {
     if (errMsg.includes('NEEDS_COOKIES')) {
       userMsg = `⚠️ YouTube requiere autenticación para descargar.\n\n🔑 Avísale a Ache que actualice las cookies del bot.`
     } else if (errMsg.includes('Sign in') || errMsg.includes('confirm') || errMsg.includes('bot') || errMsg.includes('PIPED_ALL_FAILED')) {
-      userMsg = `⚠️ No se pudo descargar de YouTube ahora.\n\n⏳ Intenta de nuevo en unos minutos. Si sigue fallando, avísale a Ache.`
+      userMsg = `⚠️ No se pudo descargar de YouTube ahora.\n\n⏳ Intenta de nuevo en unos minutos.`
     } else if (errMsg.includes('NO_AUDIO_FILE') || errMsg.includes('no video') || errMsg.includes('No video')) {
       userMsg = `❌ No encontré resultados para *${query}*.\n\n💡 *Intenta:*\n• Ser más específico: artista + nombre de canción\n• Revisar si el nombre está bien escrito\n• Ejemplo: /play bad bunny titi me pregunto`
     } else if (errMsg.includes('HTTP Error 429') || errMsg.includes('Too Many Requests')) {
