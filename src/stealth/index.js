@@ -13,15 +13,17 @@
 const { rewriteContentForMentions } = require('../utils/lidResolver')
 
 const STEALTH = {
-  baseDelayMs: 80,
-  perCharMs: 6,            // ≈ 200 wpm — rápido pero no instantáneo
-  jitterMs: 150,
-  minDelayMs: 40,
-  maxDelayMs: 1200,        // nunca más de 1.2s
+  baseDelayMs: 120,         // un poco más lento para parecer humano
+  perCharMs: 8,             // ≈ 150 wpm — velocidad humana normal
+  jitterMs: 200,
+  minDelayMs: 60,
+  maxDelayMs: 2000,         // hasta 2s para mensajes largos
   showTyping: true,
-  rateLimitPerChat: 30,
+  rateLimitPerChat: 20,     // máx 20 msg/min por chat
   rateLimitWindowMs: 60_000,
-  readReceiptProbability: 0.45,
+  globalRateLimit: 45,      // máx 45 msg/min GLOBAL (todos los chats)
+  globalWindowMs: 60_000,
+  readReceiptProbability: 0.35,  // un poco menos agresivo
 }
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))
@@ -33,10 +35,26 @@ function humanDelayFor(text = '') {
   return Math.max(STEALTH.minDelayMs, Math.min(STEALTH.maxDelayMs, Math.round(d)))
 }
 
+// ── Rate limiter GLOBAL (anti-ban) ──
+let globalSendHistory = []
+async function globalRateLimitGate() {
+  const now = Date.now()
+  globalSendHistory = globalSendHistory.filter(t => now - t < STEALTH.globalWindowMs)
+  if (globalSendHistory.length >= STEALTH.globalRateLimit) {
+    const waitMs = STEALTH.globalWindowMs - (now - globalSendHistory[0]) + 100
+    console.log(`⚠️ STEALTH GLOBAL rate-limit: ${globalSendHistory.length} msgs/min, esperando ${waitMs}ms`)
+    await sleep(waitMs)
+  }
+  globalSendHistory.push(Date.now())
+}
+
 // ── Rate limiter por chat ──
 const chatSendHistory = new Map()
 async function rateLimitGate(jid) {
   if (!jid) return
+  // Primero verificar límite global
+  await globalRateLimitGate()
+  // Luego límite por chat
   const now = Date.now()
   const hist = (chatSendHistory.get(jid) || []).filter(t => now - t < STEALTH.rateLimitWindowMs)
   if (hist.length >= STEALTH.rateLimitPerChat) {
