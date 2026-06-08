@@ -2789,6 +2789,15 @@ if (msg.messageStubType && msg.messageStubType !== 2) {
   console.log('STUB:', msg.messageStubType, JSON.stringify(msg.messageStubParameters))
 }
 
+// ── CHECK AUTORIZACIÓN para STUBs (promote/demote) ──
+// Sin esto, el bot responde en grupos no autorizados
+const _stubFrom = chatJidFromMessage(msg)
+const _stubIsGroup = isGroupJid(_stubFrom)
+if (msg.messageStubType && _stubIsGroup && CONFIG.onlyPriorityGroups && !isPriorityGroupJid(_stubFrom)) {
+  // Grupo no autorizado — ignorar stubs silenciosamente
+  if (msg.messageStubType === 29 || msg.messageStubType === 30 || msg.messageStubType === 32) return
+}
+
 // ── PROMOTE / DEMOTE ──────────────────────────────────────
 if (msg.messageStubType === 29 || msg.messageStubType === 30) {
   const from = chatJidFromMessage(msg)
@@ -2804,9 +2813,11 @@ if (msg.messageStubType === 29 || msg.messageStubType === 30) {
         : ''
       const aQuien = dn(aQuienJid)
 
-      // Si actor === target (se promovió/demoteó a sí mismo o es el sistema)
-      const mismoUsuario = quienJid && aQuienJid &&
-        (quienJid === aQuienJid || quien === aQuien)
+      // Comparar por JID resuelto para detectar mismo usuario (LID vs phone)
+      const quienResuelto = resolvePhoneJid(quienJid) || quienJid
+      const aQuienResuelto = resolvePhoneJid(aQuienJid) || aQuienJid
+      const mismoUsuario = quienResuelto && aQuienResuelto &&
+        (quienResuelto === aQuienResuelto || quien === aQuien)
 
       let texto
       if (mismoUsuario || !quienJid) {
@@ -2834,23 +2845,28 @@ if (msg.messageStubType === 29 || msg.messageStubType === 30) {
 if (msg.messageStubType === 32) {
   const from = chatJidFromMessage(msg)
   const quienJid = msg.key.participant || ''
-  const quien = dn(quienJid)
   const params = msg.messageStubParameters || []
+
+  // Registrar TODOS los mapeos LID→phone ANTES de resolver nombres
+  for (const p of params) {
+    try { const d = JSON.parse(p); if (d.id && d.phoneNumber) addLidMapping(d.id, d.phoneNumber) } catch {}
+  }
+  const quien = dn(quienJid) // ahora sí puede resolver el LID
 
   for (const paramStr of params) {
     try {
       const data = JSON.parse(paramStr)
-      if (data.id && data.phoneNumber) {
-        addLidMapping(data.id, data.phoneNumber)
-      }
       const targetJid = data.phoneNumber || data.id || ''
       if (!targetJid) continue
       const aQuien = dn(targetJid)
       const esPromote = data.admin === 'admin' || data.admin === 'superadmin'
       const esDemote = data.admin === null || data.admin === undefined
 
-      const mismoUsuario = quienJid && targetJid &&
-        (quienJid === targetJid || quien === aQuien)
+      // Comparar por JID resuelto (no por display name que puede diferir)
+      const quienResuelto = resolvePhoneJid(quienJid) || quienJid
+      const targetResuelto = resolvePhoneJid(targetJid) || targetJid
+      const mismoUsuario = quienResuelto && targetResuelto &&
+        (quienResuelto === targetResuelto || quien === aQuien)
 
       let texto
       if (esPromote) {
