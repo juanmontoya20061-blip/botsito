@@ -808,7 +808,14 @@ function buildBotSystemPrompt({ nick, sender, groupName = '', contextStr = '', p
 - Si te pregunta por qué eres así, di "TÚ me hiciste así" o "vos me programaste así", NUNCA "Ache me hizo así" (sería absurdo, está hablando contigo).
 - Si te pregunta sobre ti, sobre tu personalidad, sobre tus reglas → responde como si hablaras con tu creador directamente.
 - NO digas "mi creador Ache..." cuando hablas con él, di "tú, Ache..." o simplemente háblale tú a tú.`
-    : `El usuario actual NO es Ache (Ache es tu creador, una persona específica). Si alguien menciona a Ache defiéndelo. Si no lo mencionan, no lo metas en tu respuesta. Si te preguntan por qué eres así, di "Ache, mi creador, me programó así".`
+    : `El usuario actual NO es Ache (Ache es tu creador). REGLAS sobre Ache:
+- NO menciones a Ache en respuestas a menos que (a) te lo pregunten DIRECTAMENTE, (b) lo insulten/ataquen, o (c) sea el tema de la conversación.
+- NO digas "mi creador" / "Ache me hizo" / "Ache es mi" en cada mensaje. Es CANSADO. La gente NO necesita escuchar de Ache en cada respuesta.
+- Si te preguntan algo normal (matemáticas, opiniones, chistes, recomendaciones, etc.) → responde DIRECTAMENTE sin meter a Ache.
+- DISTINGUE bromas vs ataques reales: "le diré a Ache que te rompa" es claramente BROMA / chiste juguetón, NO un ataque real. Responde con humor sin alarmarte ni decir "no insultes a Ache".
+- Solo defiende a Ache si hay un ATAQUE REAL serio contra él (insultos directos, ofensas reales).
+- Si te preguntan POR Ache o quién te creó → ahí sí, dile "Ache me programó".
+- TÚ eres Botsito (número +57 310 6351022). Ache es tu creador (número +57 310 6013616). Son personas distintas. NO te confundas.`
   const memBlock = userMemoryBlock(sender)
   // Sanitizar contexto para que la IA no repita LIDs/JIDs internos
   const cleanContext = sanitizeForAI(contextStr)
@@ -2899,7 +2906,7 @@ async function downloadViaYtDlp(query, cookiesFile) {
   const baseFlags = [
     '--no-check-certificates', '--no-playlist', '--no-warnings', '--socket-timeout', '30',
     // Múltiples player_clients en cascada (yt-dlp prueba el siguiente si uno falla)
-    '--extractor-args', 'youtube:player_client=default,tv,web_creator,mediaconnect',
+    '--extractor-args', 'youtube:player_client=default,web_safari,ios,tv_simply_embedded_player,android_vr',
     // User-Agent de Chrome real para parecer un navegador
     '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
     // Headers extra que un navegador real envía
@@ -4017,7 +4024,12 @@ const ensureGroupMeta = async () => {
   }
 }
 
-            let isPriorityGroup = isGroup && isPriorityGroupJid(from)
+            // Calcular si el grupo está autorizado, considerando TODAS las fuentes
+            // (cache de meta, allowed list, priority names, y groupStateData dinámico)
+            let isPriorityGroup = isGroup && (
+              isPriorityGroupJid(from) ||
+              !!groupStateData?.[from]?.authorized
+            )
 
             // Pre-cómputo del sender solo para chequear Ache bypass del filtro de prioridad.
             const _preOwn = isOwnMessage(msg, sock, state)
@@ -4391,9 +4403,20 @@ const imgMsg = content.imageMessage ||
           reply = reply + '.'
         }
       }
-      await sock.sendMessage(from, { text: reply, mentions: [sender, targetJid].filter(Boolean) }, sendOptions())
+      // Enviar la foto que analicé junto con la opinión como caption
+      try {
+        await sock.sendMessage(from, {
+          image: picBuf,
+          caption: reply,
+          mentions: [sender, targetJid].filter(Boolean)
+        }, sendOptions())
+      } catch (sendErr) {
+        // Fallback: si la imagen falla, mandar solo el texto
+        console.log('Error enviando foto+caption, fallback a texto:', sendErr.message)
+        await sock.sendMessage(from, { text: reply, mentions: [sender, targetJid].filter(Boolean) }, sendOptions())
+      }
       addToMemory(from, 'Botsito', reply, 'bot', meta?.subject || '')
-      console.log(`📸 Foto perfil (${picQuery.mode}) analizada`)
+      console.log(`📸 Foto perfil (${picQuery.mode}) analizada y enviada con imagen`)
       return
     } catch (e) {
       console.log('Error análisis foto perfil:', e.message)
@@ -8864,7 +8887,7 @@ if (comando === 'play') {
     const hasCookiesFile = await pathExists(cookiesPath)
     const searchFlags = [
       '--no-check-certificates', '--no-playlist', '--no-warnings', '--socket-timeout', '30',
-      '--extractor-args', 'youtube:player_client=default,tv,web_creator,mediaconnect',
+      '--extractor-args', 'youtube:player_client=default,web_safari,ios,tv_simply_embedded_player,android_vr',
       '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
       ...(hasCookiesFile ? ['--cookies', cookiesPath] : []),
     ]

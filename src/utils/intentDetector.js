@@ -7,6 +7,13 @@
 function detectCommandIntent(text, knownCommands) {
   const t = String(text).toLowerCase().trim()
 
+  // SKIP COMPLETO si el mensaje pidió respuesta en audio
+  // (es conversación con TTS, no comando)
+  if (/\b(?:responde|resp[oó]ndeme|cont[eé]sta(?:me)?|d[ií]me(?:lo)?|cu[eé]ntame|m[aá]ndame(?:lo)?|env[ií]a(?:me)?)\s+(?:en|con|usando)\s+(?:audio|voz|nota\s+de\s+voz|hablado|hablando)\b/i.test(t)) {
+    return null
+  }
+  if (/\bh[aá]blame\b/i.test(t)) return null
+
   // SKIP heurísticas si el mensaje parece una pregunta directa a la IA
   // (preguntas, conversación, no intent de comando)
   // EXCEPCIÓN: si después de "que/cómo" viene un verbo de play, NO skipear
@@ -73,8 +80,9 @@ function detectCommandIntent(text, knownCommands) {
   // Verbos triggers de play (con y sin tilde)
   const PLAY_VERBS = '(?:desc[aá]rgame|desc[aá]rgales|desc[aá]rganos|desc[aá]rga|descargues|baj[aá]me|baja|bajes|p[oó]nme|p[oó]n|pongas|toca|toque|reproduce|reproduzcas|reproduzca|busca|busques|quiero|necesito|d[eé]jame|d[ií]me|consigues|conseguir|cons[ií]gueme|m[aá]ndame|env[ií]ame)'
 
-  // Lista expandida de palabras que indican intención musical
-  const HAS_MUSIC_WORD = /(canci[oó]n|m[uú]sica|tema|reggaeton|bachata|pop|rock|trap|salsa|cumbia|merengue|vallenato|audio|reggae|bolero|cumbia|ranchera|rancher[aá]|cl[aá]sico|cl[aá]sica)/i.test(t)
+  // Lista de palabras que indican intención musical CLARA
+  // Quité "audio" porque es muy genérico (se usa también para "respóndeme en audio")
+  const HAS_MUSIC_WORD = /\b(canci[oó]n|m[uú]sica|tema\s+musical|reggaeton|bachata|trap|salsa|cumbia|merengue|vallenato|reggae|bolero|ranchera|rancher[aá])\b/i.test(t)
 
   // Caso 1: "X de Y" en frases conversacionales — "que me descargues la canción que se llama X de Y"
   let m = t.match(new RegExp(`${PLAY_VERBS}(?:[^.]*?(?:llama|llamada|titulada|nombre|titulado))?\\s+(.+?)\\s+de\\s+([\\wáéíóúñü\\s.&'"-]+?)[?¿!¡.]?$`, 'i'))
