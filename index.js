@@ -143,7 +143,7 @@ const COMMAND_HINT_SETS = [
     '👀 /reto — reto para el grupo',
   ],
   [
-    '🎵 /play archivo [canción] — audio descargable',
+    '🎵 /play [canción] — descarga música como audio',
     '📊 /borrados — ver mensajes borrados del grupo',
     '🔥 /roastbattle @user — batalla de roasts',
     '🧠 /prediccion — predicción IA',
@@ -539,7 +539,46 @@ function getCurrentDateTimeBlock(senderJid) {
   return `Fecha y hora actuales del usuario (${info.country}): ${fecha}. El usuario está en ${info.country} (zona horaria ${info.tz}). SÍ sabes qué día y hora es para él. Si te preguntan la fecha, hora o día de la semana, responde con esta información (la del usuario, no de Colombia salvo que sea Colombia). NUNCA digas que no tienes acceso a internet o que no sabes la fecha.`
 }
 
-function buildBotSystemPrompt({ nick, sender, groupName = '', contextStr = '', personality = 'toxico' }) {
+// Cache de si el bot tiene foto de perfil. Se chequea una vez por hora.
+let botProfilePicCache = { has: null, at: 0 }
+async function botHasProfilePic(sock) {
+  if (Date.now() - botProfilePicCache.at < 60 * 60 * 1000) return botProfilePicCache.has
+  try {
+    const me = sock.user || {}
+    const myJid = me.id || ''
+    if (!myJid) return null
+    const url = await sock.profilePictureUrl(myJid, 'image').catch(() => null)
+    const has = !!url
+    botProfilePicCache = { has, at: Date.now() }
+    return has
+  } catch {
+    return null
+  }
+}
+
+// Construye bloque con info del grupo (nombre, descripción, admins, miembros)
+function buildGroupInfoBlock(from, meta) {
+  if (!meta) return ''
+  const subject = meta.subject || ''
+  const desc = meta.desc || meta.descId || ''
+  const participants = meta.participants || []
+  const admins = participants.filter(p => p.admin === 'admin' || p.admin === 'superadmin')
+  const members = participants.filter(p => !p.admin)
+
+  // Resolver nombres con dn() y filtrar al bot
+  const adminNames = admins.slice(0, 15).map(p => dn(p.id)).filter(Boolean)
+  const memberCount = members.length
+  const totalCount = participants.length
+
+  const parts = [`Estás en el grupo de WhatsApp "${subject || 'sin nombre'}".`]
+  if (desc) parts.push(`Descripción del grupo: ${String(desc).slice(0, 300)}`)
+  parts.push(`Total miembros: ${totalCount}.`)
+  if (adminNames.length) parts.push(`Administradores (${admins.length}): ${adminNames.join(', ')}.`)
+  parts.push(`Miembros normales: ${memberCount}.`)
+  return parts.join('\n')
+}
+
+function buildBotSystemPrompt({ nick, sender, groupName = '', contextStr = '', personality = 'toxico', groupInfo = '', botHasProfilePic = null }) {
   const preset = PERSONALITY_PRESETS[personality] || PERSONALITY_PRESETS.toxico
   const isSenderAche = isAcheJid(sender)
   const acheBlock = isSenderAche
@@ -553,13 +592,24 @@ function buildBotSystemPrompt({ nick, sender, groupName = '', contextStr = '', p
   const memBlock = userMemoryBlock(sender)
   // Sanitizar contexto para que la IA no repita LIDs/JIDs internos
   const cleanContext = sanitizeForAI(contextStr)
+
+  // Info sobre la foto de perfil del bot
+  let profilePicBlock = ''
+  if (botHasProfilePic === true) {
+    profilePicBlock = 'IMPORTANTE: SÍ TIENES foto de perfil de WhatsApp. Cuando te pregunten "¿y esa foto?" o similar, responde con orgullo y sarcasmo (no digas "no tengo foto"). Si te preguntan cómo te ves, descríbete con tu personalidad.'
+  } else if (botHasProfilePic === false) {
+    profilePicBlock = 'No tienes foto de perfil de WhatsApp. Si te preguntan por ella, di que estás guardando misterio o que tu creador no te puso una.'
+  }
+
   return [
     preset.body,
     `Tu creador se llama Ache. Usuario actual: ${nick}.`,
-    `Grupo: ${groupName}.`,
+    groupInfo || `Grupo: ${groupName}.`,
     getCurrentDateTimeBlock(sender),
+    profilePicBlock,
     acheBlock,
     `Nunca digas que eres una IA. Tu vocabulario es variado, no repites frases. NUNCA menciones IDs internos, JIDs, números @lid ni nada técnico del sistema.`,
+    `Cuando respondas preguntas con varios temas (hora, clima, comidas, etc), SIEMPRE termina todos los puntos. No dejes la respuesta a la mitad.`,
     memBlock ? `Lo que recuerdas del usuario:${memBlock}` : '',
     `Contexto reciente del grupo:\n${cleanContext || '(vacío)'}`,
     getCommandHints(),
@@ -3768,9 +3818,16 @@ const groupName = groupData.name || from
 const recentMsgs = (groupData.messages || []).slice(-20)
 const contextStr = recentMsgs.map(m => `${dn(m.sender)}: ${m.text}`).join('\n')
 
+// Info del grupo (nombre, descripción, admins, miembros) y foto del bot
+const groupMetaForPrompt = isGroup ? (meta || groupMetaCache.get(from)?.meta) : null
+const groupInfoBlock = groupMetaForPrompt ? buildGroupInfoBlock(from, groupMetaForPrompt) : ''
+const botHasPic = await botHasProfilePic(sock)
+
     const SYSTEM_PROMPT = buildBotSystemPrompt({
       nick, sender, groupName, contextStr,
       personality: isGroup ? getGroupSettings(from).personality : 'toxico',
+      groupInfo: groupInfoBlock,
+      botHasProfilePic: botHasPic,
     })
 
 // Detectar imagen, sticker o citada
@@ -3979,12 +4036,21 @@ return
       ? SYSTEM_PROMPT + '\n\n⚠️ EL SISTEMA CONVERTIRÁ TU RESPUESTA A AUDIO AUTOMÁTICAMENTE. NO digas que no puedes hacer audio ni que no tienes esa función. Responde NORMAL a la pregunta — tu texto se convierte a voz y se envía como nota de voz. Sé conversacional, como si estuvieras hablando. Evita emojis y símbolos raros que suenan mal en audio. Máximo 4-5 oraciones para que el audio no sea eterno.'
       : SYSTEM_PROMPT
 
+    // max_tokens más generoso: respuestas con varios temas necesitan espacio
+    const userMsgLen = String(userMessage).length
+    const hasMultipleTopics = /\b(?:y\s+(?:que|qué|cuál|cuáles|cómo|cuándo|dónde)|cada|todos|todas|ambos|ambas)\b/i.test(userMessage)
+    const maxTokens = audioRequested
+      ? (hasMultipleTopics ? 600 : 400)
+      : webInfo
+        ? 800
+        : (hasMultipleTopics || userMsgLen > 100 ? 500 : 200)
+
     const completion = await groqChatWithFallback({
       messages: [
         { role: 'system', content: finalSystemPrompt },
         { role: 'user', content: userMessage }
       ],
-      max_tokens: audioRequested ? 350 : (webInfo ? 500 : 150),
+      max_tokens: maxTokens,
       temperature: 0.9,
     })
 const reply = sanitizeForAI(completion.choices[0]?.message?.content) || 'El sistema no supo qué decir... raro 😏'
@@ -8151,15 +8217,15 @@ ${gstate.weeklyEvent ? `• ${gstate.weeklyEvent.label} (semana ${gstate.weeklyE
    // ── PLAY ──────────────────────────────────────
 if (comando === 'play') {
   if (!argText) {
-    await sock.sendMessage(from, { text: 'Ejemplo: /play bad bunny titi me pregunto\n\nVariantes:\n• /play archivo [canción] — manda como audio normal\n• /play [canción] — manda como nota de voz (default)' }, sendOptions())
+    await sock.sendMessage(from, { text: 'Ejemplo: /play bad bunny titi me pregunto' }, sendOptions())
     return
   }
 
-  // Modo: archivo (audio normal) o voz/default (ptt)
-  let asPtt = true
+  // Siempre como audio normal (no PTT/nota de voz). Acepta variantes legacy
+  // del modificador "archivo" sin hacer nada (compatibilidad hacia atrás).
+  let asPtt = false
   let queryArgs = args.slice()
-  if (queryArgs[0] && /^(archivo|file|audio|normal)$/i.test(queryArgs[0])) {
-    asPtt = false
+  if (queryArgs[0] && /^(archivo|file|audio|normal|voz|ptt|nota)$/i.test(queryArgs[0])) {
     queryArgs.shift()
   }
   const query = queryArgs.join(' ').trim() || argText
@@ -8233,20 +8299,28 @@ if (comando === 'play') {
       (info.views ? `👁️ *Vistas:* ${info.views}\n` : '') +
       `📅 *Lanzamiento:* ${info.date}\n` +
       (info.url ? `🔗 *URL:* ${info.url}\n` : '') +
-      `📤 *Modo:* ${asPtt ? '🎙️ nota de voz' : '🎧 audio normal'}\n\n` +
-      `⬇️ Descargando...`
+      `\n⬇️ Descargando...`
 
+    let infoSentMsg = null
     if (info.thumbnail) {
       try {
         const thumbRes = await fetch(info.thumbnail)
         const thumbBuffer = Buffer.from(await thumbRes.arrayBuffer())
-        await sock.sendMessage(from, { image: thumbBuffer, caption: infoText }, sendOptions())
+        infoSentMsg = await sock.sendMessage(from, { image: thumbBuffer, caption: infoText }, sendOptions())
       } catch {
-        await sock.sendMessage(from, { text: infoText }, sendOptions())
+        infoSentMsg = await sock.sendMessage(from, { text: infoText }, sendOptions())
       }
     } else {
-      await sock.sendMessage(from, { text: infoText }, sendOptions())
+      infoSentMsg = await sock.sendMessage(from, { text: infoText }, sendOptions())
     }
+    // Registrar el ID del mensaje de info para que reply a él también detecte la canción
+    const playSongInfo = {
+      title: info.title || query,
+      query,
+      uploader: info.uploader,
+      ts: Date.now(),
+    }
+    if (infoSentMsg?.key?.id) sentPlaySongs.set(infoSentMsg.key.id, playSongInfo)
 
     const result = await downloadYoutubeAudio(query)
     playDir = result.dir
@@ -8289,12 +8363,12 @@ if (comando === 'play') {
       ptt: asPtt,
     }, sendOptions())
 
-    // Guardar info de la canción para que al hacer reply al audio, el bot sepa qué canción es
+    // Guardar info de la canción para que al hacer reply al audio, el bot sepa qué canción es.
+    // Reusamos el playSongInfo del mensaje de info pero actualizamos title con el real.
     if (sentMsg?.key?.id) {
       sentPlaySongs.set(sentMsg.key.id, {
-        title: result.title || query,
-        query,
-        ts: Date.now(),
+        ...playSongInfo,
+        title: result.title || playSongInfo.title || query,
       })
       // Limpiar entradas viejas (>2h)
       if (sentPlaySongs.size > 200) {
