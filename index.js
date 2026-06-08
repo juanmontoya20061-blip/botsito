@@ -1191,7 +1191,9 @@ function isFreshMessage(msg) {
 function isNewSinceCurrentRun(msg) {
   const ts = messageTimestampMs(msg)
   if (!ts) return true
-  return ts >= acceptMessagesAfterMs
+  // Buffer de 30s: aceptar mensajes hasta 30s antes del arranque,
+  // así no perdemos comandos enviados justo cuando el bot reconectaba
+  return ts >= (acceptMessagesAfterMs - 30_000)
 }
 function senderFromMessage(msg, isGroup) {
   const key = msg?.key || {}
@@ -2606,83 +2608,95 @@ await prepareAnimeImages()
     if (CONFIG.onlyPriorityGroups && !isPriorityGroupJid(id)) return
 
     if (action === 'add') {
-const groupNameTemp = metaTemp?.subject || ''
-if (groupNameTemp.toLowerCase().includes('general')) return
-  console.log('🟢 Bienvenida disparada para:', participants, 'en grupo:', id) // ← aquí
-  await Promise.allSettled((participants || []).map(async p => {
-  const pid = typeof p === 'string' ? p : p?.phoneNumber 
-  ? `${p.phoneNumber}@s.whatsapp.net` 
-  : p?.id || p?.lid || ''
-if (!pid) return
-        const number = dn(pid)
-        const nick = userNickname(pid, number)
+      console.log('🟢 Bienvenida disparada para:', participants, 'en grupo:', id)
+      await Promise.allSettled((participants || []).map(async p => {
+        // Extraer JID del participante (puede venir como string o como objeto)
+        let pid = ''
+        if (typeof p === 'string') {
+          pid = p
+        } else if (p?.phoneNumber) {
+          pid = String(p.phoneNumber).includes('@') ? p.phoneNumber : `${p.phoneNumber}@s.whatsapp.net`
+        } else {
+          pid = p?.id || p?.lid || ''
+        }
+        if (!pid) {
+          console.log('❌ Bienvenida: pid vacío, participante:', JSON.stringify(p))
+          return
+        }
 
-    let groupName = 'el grupo'
-try {
-  const cachedMeta = groupMetaCache.get(id)?.meta
-  groupName = cachedMeta?.subject || 'el grupo'
-} catch {}
-        
- const bienvenidas = [
-  `👋 *¡Bienvenido/a al grupo,${number}!*\n\n` +
-  `Nos alegra tenerte aquí. Este es un espacio de *respeto, convivencia y buena vibra* 🙌\n\n` +
-  `📌 *REGLAS DEL GRUPO:*\n` +
-  `1️⃣ Respeta a todos los miembros sin excepción\n` +
-  `2️⃣ No se permiten insultos, discriminación ni acoso\n` +
-  `4️⃣ Contenido fuera de lugar será eliminado\n` +
-  `5️⃣ Los admins tienen la última palabra\n\n` +
-  `🤖 *Comandos del bot:* usa */menu* para ver todo lo que puedo hacer\n\n` +
-  `Bienvenido/a a la familia. Preséntate cuando quieras 😊`,
+        const number = dn(pid) // resuelve LID y devuelve nick/número limpio
 
-  `🎉 *¡Hola ${number}, bienvenido/a!*\n\n` +
-  `Estás entrando a un grupo donde se respeta, se comparte y se la pasa bien 🔥\n\n` +
-  `📌 *Antes de empezar, lee esto:*\n` +
-  `✅ Trata a todos con respeto\n` +
-  `✅ No insultos ni peleas innecesarias\n` +
-  `✅ El contenido debe ser apropiado para el grupo\n` +
-  `✅ Si tienes un problema, habla con un admin\n\n` +
-  `📍 Usa */menu* para conocer los comandos disponibles\n\n` +
-  `¡Esperamos que disfrutes tu estadía! 🙌`,
+        let groupName = 'el grupo'
+        try {
+          groupName = metaTemp?.subject || groupMetaCache.get(id)?.meta?.subject || 'el grupo'
+        } catch {}
 
-  `💫 *¡Bienvenido/a${number}!*\n\n` +
-  `Este grupo tiene una comunidad activa y respetuosa. Queremos que te sientas cómodo/a desde el primer momento 😊\n\n` +
-  `📋 *Reglas básicas:*\n` +
-  `🔹 Respeto ante todo\n` +
-  `🔹 Sin contenido ofensivo\n` +
-  `🔹 Los admins moderan el grupo\n` +
-  `🔹 Ante cualquier duda, pregunta\n\n` +
-  `🤖 El bot está aquí para ayudar. Escribe */menu* para ver los comandos\n\n` +
-  `¡Bienvenido/a a bordo! 🚀`,
-]
-const welcomeText = pick(bienvenidas)
-const welcomeImg = await getWelcomeImage(sock, pid)
+        const bienvenidas = [
+          `👋 *¡Bienvenido/a al grupo, @${number}!*\n\n` +
+          `Nos alegra tenerte aquí. Este es un espacio de *respeto, convivencia y buena vibra* 🙌\n\n` +
+          `📌 *REGLAS DEL GRUPO:*\n` +
+          `1️⃣ Respeta a todos los miembros sin excepción\n` +
+          `2️⃣ No se permiten insultos, discriminación ni acoso\n` +
+          `3️⃣ Contenido fuera de lugar será eliminado\n` +
+          `4️⃣ Los admins tienen la última palabra\n\n` +
+          `🤖 *Comandos del bot:* usa */menu* para ver todo lo que puedo hacer\n\n` +
+          `Bienvenido/a a la familia. Preséntate cuando quieras 😊`,
 
-try {
-  if (welcomeImg?.buffer) {
-    // Si es foto de perfil, ya viene redimensionada 400x400 compacta.
-    // Si es anime, viene del disco al tamaño original.
-    await sock.sendMessage(id, {
-      image: welcomeImg.buffer,
-      caption: welcomeText,
-      mentions: [pid],
-    }, sendOptions())
-    console.log(`Bienvenida con foto (${welcomeImg.source}) para @${dn(pid)}`)
-  } else {
-    await sock.sendMessage(id, {
-      text: welcomeText,
-      mentions: [pid],
-    }, sendOptions())
-  }
-} catch (e) {
-  console.log('❌ Error mandando bienvenida:', e.message)
-}
-        // Narrador
+          `🎉 *¡Hola @${number}, bienvenido/a!*\n\n` +
+          `Estás entrando a un grupo donde se respeta, se comparte y se la pasa bien 🔥\n\n` +
+          `📌 *Antes de empezar, lee esto:*\n` +
+          `✅ Trata a todos con respeto\n` +
+          `✅ No insultos ni peleas innecesarias\n` +
+          `✅ El contenido debe ser apropiado para el grupo\n` +
+          `✅ Si tienes un problema, habla con un admin\n\n` +
+          `📍 Usa */menu* para conocer los comandos disponibles\n\n` +
+          `¡Esperamos que disfrutes tu estadía! 🙌`,
+
+          `💫 *¡Bienvenido/a @${number}!*\n\n` +
+          `Este grupo tiene una comunidad activa y respetuosa. Queremos que te sientas cómodo/a desde el primer momento 😊\n\n` +
+          `📋 *Reglas básicas:*\n` +
+          `🔹 Respeto ante todo\n` +
+          `🔹 Sin contenido ofensivo\n` +
+          `🔹 Los admins moderan el grupo\n` +
+          `🔹 Ante cualquier duda, pregunta\n\n` +
+          `🤖 El bot está aquí para ayudar. Escribe */menu* para ver los comandos\n\n` +
+          `¡Bienvenido/a a bordo! 🚀`,
+        ]
+        const welcomeText = pick(bienvenidas)
+
+        // Intentar foto de bienvenida (perfil o anime)
+        let welcomeImg = null
+        try { welcomeImg = await getWelcomeImage(sock, pid) } catch (e) { console.log('No pude obtener foto bienvenida:', e.message) }
+
+        try {
+          if (welcomeImg?.buffer) {
+            await sock.sendMessage(id, {
+              image: welcomeImg.buffer,
+              caption: welcomeText,
+              mentions: [pid],
+            }, sendOptions())
+            console.log(`✅ Bienvenida con foto (${welcomeImg.source}) para @${number} en ${groupName}`)
+          } else {
+            await sock.sendMessage(id, {
+              text: welcomeText,
+              mentions: [pid],
+            }, sendOptions())
+            console.log(`✅ Bienvenida sin foto para @${number} en ${groupName}`)
+          }
+        } catch (e) {
+          console.log('❌ Error mandando bienvenida:', e.message)
+        }
+
+        // Narrador (opcional)
         if (CONFIG.narratorEnabled.get(id)) {
-          const tmpl = pick(NARRATOR_TEMPLATES.join)
-          await delay(1500)
-       if (narration && narration.trim()) {
-  await sock.sendMessage(from, { text: narration }).catch(() => {})
-}
+          try {
+            const tmpl = pick(NARRATOR_TEMPLATES.join)
+            const narration = tmpl?.replace('{sender}', number) || ''
+            if (narration && narration.trim()) {
+              await delay(1500)
+              await sock.sendMessage(id, { text: narration }).catch(() => {})
+            }
+          } catch (e) { console.log('Error narrador join:', e.message) }
         }
       }))
     }
@@ -2930,11 +2944,9 @@ const ignoredTypes = [
 ]
 if (ignoredTypes.includes(msgType)) return
 
-// Dedupe: si ya procesamos este msg.key.id, lo ignoramos
-// (evita doble ejecución cuando llega como notify + append)
-if (alreadyProcessed(msg.key?.id)) {
-  return
-}
+// Dedupe MOVIDO más abajo (después de checks de autorización/freshness)
+// para que mensajes filtrados no consuman el ID y la siguiente entrega
+// (notify→append) pueda procesarse.
 
 // Filtrar mensajes vacíos (sin texto, sin media, sin audio)
 const content = unwrapMessage(msg.message)
@@ -3046,6 +3058,12 @@ const isVoiceNote = !!(unwrapMessage(msg.message).audioMessage?.ptt)
 
             if (!CONFIG.processOldMessages && !isPriorityGroup && !isFreshMessage(msg)) {
               if (parsedEarly) console.log(`Comando viejo ignorado: ${text}`)
+              return
+            }
+
+            // Dedupe DESPUÉS de pasar todos los filtros — así si notify llega
+            // primero pero falla algún check, append puede reintentar.
+            if (alreadyProcessed(msg.key?.id)) {
               return
             }
 
@@ -3251,7 +3269,7 @@ const b64 = finalBuffer.toString('base64')
       ]
     })
 
-    const reply = completion.choices[0]?.message?.content || 'No pude ver ese sticker 😏'
+    const reply = sanitizeForAI(completion.choices[0]?.message?.content) || 'No pude ver ese sticker 😏'
     await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
     addToMemory(from, 'Botsito', reply, 'bot', meta?.subject || '')
     return
@@ -3288,7 +3306,7 @@ const b64 = finalBuffer.toString('base64')
             }
           ]
         })
-      const reply = completion.choices[0]?.message?.content || 'El bot no pudo analizar eso 😏'
+      const reply = sanitizeForAI(completion.choices[0]?.message?.content) || 'El bot no pudo analizar eso 😏'
 await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
 addToMemory(from, 'Botsito', reply, 'bot', meta?.subject || '')
 return
@@ -3314,7 +3332,7 @@ return
         { role: 'user', content: userMessage }
       ]
     })
-const reply = completion.choices[0]?.message?.content || 'El sistema no supo qué decir... raro 😏'
+const reply = sanitizeForAI(completion.choices[0]?.message?.content) || 'El sistema no supo qué decir... raro 😏'
 await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
 addToMemory(from, 'Botsito', reply, 'bot')
 
@@ -3369,7 +3387,7 @@ if (isAudio && !ownMessage) {
             { role: 'user', content: transcription }
           ]
         })
-        const reply = completion.choices[0]?.message?.content || 'No entendí 😏'
+        const reply = sanitizeForAI(completion.choices[0]?.message?.content) || 'No entendí 😏'
         await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
         addToMemory(from, 'Botsito', reply, 'bot', meta?.subject || '')
       }
@@ -3698,9 +3716,10 @@ if (!imageBase64 && content.videoMessage) {
         reply = completion.choices[0]?.message?.content
       }
 
-      if (reply) {
-        await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
-        addToMemory(from, 'Botsito', reply, 'bot', meta?.subject || '')
+      const cleanReply = sanitizeForAI(reply)
+      if (cleanReply && cleanReply.trim()) {
+        await sock.sendMessage(from, { text: cleanReply, mentions: [sender] }, sendOptions())
+        addToMemory(from, 'Botsito', cleanReply, 'bot', meta?.subject || '')
       }
     } catch (e) {
       console.log('Error mención @:', e.message)
@@ -3832,16 +3851,17 @@ if (comando === 'resumen') {
     return
   }
 
-  const contexto = msgs.map(m => `${dn(m.sender)}: ${m.text}`).join('\n').slice(-12000)
+  const contexto = sanitizeForAI(msgs.map(m => `${dn(m.sender)}: ${m.text}`).join('\n')).slice(-12000)
   const horas = Math.round(rangoMs / 3600000)
 
   await sock.sendMessage(from, {
     text: `📋 Analizando últimas ${horas}h (${msgs.length} mensajes)...`
   }, sendOptions())
 
-  const sysPrompt = tono === 'serio'
+  const sysPrompt = (tono === 'serio'
     ? 'Eres Botsito en modo análisis. Resume los mensajes del grupo de forma seria, ordenada y útil. Identifica temas principales, conflictos, decisiones. 5-7 puntos clave en bullets. Español colombiano neutral.'
     : 'Eres Botsito, bot sarcástico colombiano con humor negro. Resume los mensajes del grupo de forma divertida y picante. Identifica los chismes más jugosos, los pleitos, las metidas de pata. 5-7 bullets con sarcasmo. Español colombiano informal.'
+  ) + '\n\nNUNCA menciones IDs, JIDs, números @lid ni números de teléfono crudos. Usa solo nombres/apodos.'
 
   try {
     const res = await groq.chat.completions.create({
@@ -3852,7 +3872,7 @@ if (comando === 'resumen') {
         { role: 'user', content: `Resume estos últimos ${horas}h:\n${contexto}\n\nDa un resumen completo con cierre.` }
       ]
     })
-    const reply = res.choices[0]?.message?.content?.trim() || 'No pude resumir nada 😭'
+    const reply = sanitizeForAI(res.choices[0]?.message?.content?.trim()) || 'No pude resumir nada 😭'
     const emoji = tono === 'serio' ? '📊' : '📋'
     await sock.sendMessage(from, {
       text: `${emoji} *RESUMEN — últimas ${horas}h (${tono})*\n\n${reply}\n\n_Usa: /resumen 6h | 24h | 48h  +  serio|divertido_`
@@ -3994,18 +4014,18 @@ if (comando === 'analizar') {
   const targetNum = dn(target)
   const targetRaw = displayNumber(target)
   const msgs = (chatMemory[from]?.messages || []).filter(m => m.sender === targetRaw).slice(-30)
-  const contexto = msgs.length ? msgs.map(m => m.text).join('\n') : 'No hay mensajes de este usuario'
+  const contexto = sanitizeForAI(msgs.length ? msgs.map(m => m.text).join('\n') : 'No hay mensajes de este usuario')
   await sock.sendMessage(from, { text: `🧠 Analizando a @${targetNum}...`, mentions: [target] }, sendOptions())
   try {
     const res = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
       max_tokens: 600,
       messages: [
-        { role: 'system', content: 'Eres Botsito, psicólogo sarcástico colombiano. Analiza la personalidad del usuario en 3-4 párrafos cortos basándote en sus mensajes. Con humor negro pero con algo de verdad. En español colombiano. IMPORTANTE: cierra el análisis con una conclusión completa, no lo dejes a la mitad.' },
+        { role: 'system', content: 'Eres Botsito, psicólogo sarcástico colombiano. Analiza la personalidad del usuario en 3-4 párrafos cortos basándote en sus mensajes. Con humor negro pero con algo de verdad. En español colombiano. NUNCA menciones IDs, JIDs ni números de teléfono. Usa solo nombres/apodos. IMPORTANTE: cierra el análisis con una conclusión completa, no lo dejes a la mitad.' },
         { role: 'user', content: `Analiza la personalidad de ${targetNum} basándote en estos mensajes:\n${contexto}\n\nDa un análisis estructurado y cerrado.` }
       ]
     })
-    const reply = res.choices[0]?.message?.content || 'No pude analizarlo 😭'
+    const reply = sanitizeForAI(res.choices[0]?.message?.content) || 'No pude analizarlo 😭'
     await sock.sendMessage(from, { text: `🧠 *ANÁLISIS DE @${targetNum}*\n\n${reply}`, mentions: [target] }, sendOptions())
   } catch (e) {
     await sock.sendMessage(from, { text: 'Error en el análisis 😭' }, sendOptions())
@@ -4017,18 +4037,18 @@ if (comando === 'analizar') {
 if (comando === 'prediccion') {
   if (!isGroup) return
   const msgs = (chatMemory[from]?.messages || []).slice(-40)
-  const contexto = msgs.map(m => `${dn(m.sender)}: ${m.text}`).join('\n')
+  const contexto = sanitizeForAI(msgs.map(m => `${dn(m.sender)}: ${m.text}`).join('\n'))
   await sock.sendMessage(from, { text: '🔮 Consultando el futuro del grupo...' }, sendOptions())
   try {
     const res = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
       max_tokens: 500,
       messages: [
-        { role: 'system', content: 'Eres Botsito, adivino sarcástico colombiano. Predice qué va a pasar en el grupo en 4-5 puntos concretos. Con humor negro y drama. Español colombiano. IMPORTANTE: cierra con un veredicto final, no dejes la predicción a medias.' },
+        { role: 'system', content: 'Eres Botsito, adivino sarcástico colombiano. Predice qué va a pasar en el grupo en 4-5 puntos concretos. Con humor negro y drama. Español colombiano. NUNCA menciones IDs, JIDs ni números de teléfono. Usa solo nombres/apodos. IMPORTANTE: cierra con un veredicto final, no dejes la predicción a medias.' },
         { role: 'user', content: `Predice el futuro de este grupo basándote en:\n${contexto}\n\nDa una predicción completa con cierre.` }
       ]
     })
-    const reply = res.choices[0]?.message?.content || 'El futuro está muy oscuro para verlo 😭'
+    const reply = sanitizeForAI(res.choices[0]?.message?.content) || 'El futuro está muy oscuro para verlo 😭'
     await sock.sendMessage(from, { text: `🔮 *PREDICCIÓN DEL GRUPO*\n\n${reply}` }, sendOptions())
   } catch (e) {
     await sock.sendMessage(from, { text: 'No pude ver el futuro 😭' }, sendOptions())
@@ -4040,20 +4060,20 @@ if (comando === 'prediccion') {
 if (comando === 'historia') {
   if (!isGroup) return
   if (!(await ensureGroupMeta())) return
-  const miembros = meta.participants.slice(0, 6).map(p => dn(p.id)).join(', ')
+  const miembros = sanitizeForAI(meta.participants.slice(0, 6).map(p => dn(p.id)).join(', '))
   const msgs = (chatMemory[from]?.messages || []).slice(-30)
-  const contexto = msgs.map(m => `${dn(m.sender)}: ${m.text}`).join('\n')
+  const contexto = sanitizeForAI(msgs.map(m => `${dn(m.sender)}: ${m.text}`).join('\n'))
   await sock.sendMessage(from, { text: '📖 Escribiendo la historia del grupo...' }, sendOptions())
   try {
     const res = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
       max_tokens: 800,
       messages: [
-        { role: 'system', content: 'Eres Botsito, escritor sarcástico colombiano. Escribe una historia corta y dramática con los miembros del grupo como personajes, inicio-conflicto-final. Con humor negro. Español colombiano. IMPORTANTE: la historia DEBE tener un final cerrado, no la dejes a la mitad.' },
+        { role: 'system', content: 'Eres Botsito, escritor sarcástico colombiano. Escribe una historia corta y dramática con los miembros del grupo como personajes, inicio-conflicto-final. Con humor negro. Español colombiano. NUNCA menciones IDs, JIDs ni números de teléfono. Usa solo nombres/apodos. IMPORTANTE: la historia DEBE tener un final cerrado, no la dejes a la mitad.' },
         { role: 'user', content: `Escribe una historia COMPLETA con estos personajes: ${miembros}\nBasándote en este contexto:\n${contexto}\n\nQue tenga inicio, desarrollo y final cerrado.` }
       ]
     })
-    const reply = res.choices[0]?.message?.content || 'No pude escribir la historia 😭'
+    const reply = sanitizeForAI(res.choices[0]?.message?.content) || 'No pude escribir la historia 😭'
     await sock.sendMessage(from, { text: `📖 *HISTORIA DEL GRUPO*\n\n${reply}` }, sendOptions())
   } catch (e) {
     await sock.sendMessage(from, { text: 'No pude escribir la historia 😭' }, sendOptions())
@@ -4065,18 +4085,18 @@ if (comando === 'historia') {
 if (comando === 'terapia') {
   if (!isGroup) return
   const msgs = (chatMemory[from]?.messages || []).slice(-40)
-  const contexto = msgs.map(m => `${dn(m.sender)}: ${m.text}`).join('\n')
+  const contexto = sanitizeForAI(msgs.map(m => `${dn(m.sender)}: ${m.text}`).join('\n'))
   await sock.sendMessage(from, { text: '🛋️ El doctor Botsito abre su consultorio...' }, sendOptions())
   try {
     const res = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
       max_tokens: 700,
       messages: [
-        { role: 'system', content: 'Eres Botsito, psicólogo loco y sarcástico colombiano. Sesión de terapia grupal en 3 secciones: 1) Diagnóstico, 2) Causas, 3) Tratamiento absurdo. Humor negro, colombiano. IMPORTANTE: termina la sesión con un cierre y "fin de la consulta", no la dejes incompleta.' },
+        { role: 'system', content: 'Eres Botsito, psicólogo loco y sarcástico colombiano. Sesión de terapia grupal en 3 secciones: 1) Diagnóstico, 2) Causas, 3) Tratamiento absurdo. Humor negro, colombiano. NUNCA menciones IDs, JIDs ni números de teléfono. Usa solo nombres/apodos. IMPORTANTE: termina la sesión con un cierre y "fin de la consulta", no la dejes incompleta.' },
         { role: 'user', content: `Sesión de terapia grupal completa, basándote en:\n${contexto}\n\nDiagnóstico, causas y tratamiento. Cierra la sesión.` }
       ]
     })
-    const reply = res.choices[0]?.message?.content || 'Este grupo está más allá de la terapia 😭'
+    const reply = sanitizeForAI(res.choices[0]?.message?.content) || 'Este grupo está más allá de la terapia 😭'
     await sock.sendMessage(from, { text: `🛋️ *SESIÓN DE TERAPIA GRUPAL*\n\n${reply}` }, sendOptions())
   } catch (e) {
     await sock.sendMessage(from, { text: 'Error en la terapia 😭' }, sendOptions())
@@ -4225,8 +4245,8 @@ if (comando === 'confesar') {
                       { role: 'user', content: `${nick} dijo: "${text}"` }
                     ]
                   })
-                  const reply = res.choices[0]?.message?.content?.trim()
-                  if (reply) {
+                  const reply = sanitizeForAI(res.choices[0]?.message?.content?.trim())
+                  if (reply && reply.trim()) {
                     await sock.sendMessage(from, { text: reply, mentions: [sender] }).catch(() => {})
                   }
                 } catch (e) {
