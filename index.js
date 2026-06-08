@@ -3788,6 +3788,7 @@ return
     // solo vea la pregunta real y no responda "no puedo hacer audio"
     const audioRequested = wantsAudioReply(chatMsg)
     const chatMsgClean = audioRequested ? stripAudioInstruction(chatMsg) : chatMsg
+    console.log(`🎙️ audioRequested=${audioRequested} chatMsg="${chatMsg.slice(0,80)}" clean="${chatMsgClean.slice(0,60)}"`)
 
     // ── BÚSQUEDA WEB / LETRAS si la pregunta lo requiere ──
     let webInfo = ''
@@ -3907,9 +3908,10 @@ const reply = sanitizeForAI(completion.choices[0]?.message?.content) || 'El sist
 // Si el usuario pidió respuesta en audio, generar TTS (sin límite de longitud)
 if (audioRequested) {
   try {
-    console.log('🎙️ Respuesta en audio pedida')
+    console.log(`🎙️ Generando TTS — texto: ${reply.length} chars`)
     const audioBuf = await textToSpeech(reply)
     if (audioBuf && audioBuf.length > 1000) {
+      console.log(`🎙️ Audio OK: ${audioBuf.length} bytes → enviando`)
       await sock.sendMessage(from, {
         audio: audioBuf,
         mimetype: 'audio/ogg; codecs=opus',
@@ -3917,12 +3919,12 @@ if (audioRequested) {
       }, sendOptions())
       addToMemory(from, 'Botsito', reply, 'bot')
     } else {
-      // Fallback a texto si TTS falla
+      console.log(`⚠️ TTS devolvió buffer inválido (size=${audioBuf?.length||0}), fallback a texto`)
       await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
       addToMemory(from, 'Botsito', reply, 'bot')
     }
   } catch (e) {
-    console.log('Error TTS chat:', e.message)
+    console.log('❌ Error TTS chat:', e.message, e.stack?.slice(0, 200))
     await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
     addToMemory(from, 'Botsito', reply, 'bot')
   }
