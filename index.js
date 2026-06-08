@@ -443,16 +443,71 @@ function extractSearchQuery(text) {
   return null
 }
 
-// Devuelve fecha y hora actuales en zona Colombia (UTC-5) en español
-function getCurrentDateTimeBlock() {
+// Mapa prefijo telefónico → { timezone, country, locale }
+// Cubre Latinoamérica, España y otros países hispanohablantes/comunes
+const COUNTRY_BY_PREFIX = {
+  // Más específicos primero (3-4 dígitos)
+  '593': { tz: 'America/Guayaquil', country: 'Ecuador', locale: 'es-EC' },
+  '591': { tz: 'America/La_Paz', country: 'Bolivia', locale: 'es-BO' },
+  '595': { tz: 'America/Asuncion', country: 'Paraguay', locale: 'es-PY' },
+  '598': { tz: 'America/Montevideo', country: 'Uruguay', locale: 'es-UY' },
+  '506': { tz: 'America/Costa_Rica', country: 'Costa Rica', locale: 'es-CR' },
+  '502': { tz: 'America/Guatemala', country: 'Guatemala', locale: 'es-GT' },
+  '503': { tz: 'America/El_Salvador', country: 'El Salvador', locale: 'es-SV' },
+  '504': { tz: 'America/Tegucigalpa', country: 'Honduras', locale: 'es-HN' },
+  '505': { tz: 'America/Managua', country: 'Nicaragua', locale: 'es-NI' },
+  '507': { tz: 'America/Panama', country: 'Panamá', locale: 'es-PA' },
+  '809': { tz: 'America/Santo_Domingo', country: 'República Dominicana', locale: 'es-DO' },
+  '829': { tz: 'America/Santo_Domingo', country: 'República Dominicana', locale: 'es-DO' },
+  '849': { tz: 'America/Santo_Domingo', country: 'República Dominicana', locale: 'es-DO' },
+  '787': { tz: 'America/Puerto_Rico', country: 'Puerto Rico', locale: 'es-PR' },
+  '939': { tz: 'America/Puerto_Rico', country: 'Puerto Rico', locale: 'es-PR' },
+  // 2 dígitos
+  '57': { tz: 'America/Bogota', country: 'Colombia', locale: 'es-CO' },
+  '52': { tz: 'America/Mexico_City', country: 'México', locale: 'es-MX' },
+  '51': { tz: 'America/Lima', country: 'Perú', locale: 'es-PE' },
+  '56': { tz: 'America/Santiago', country: 'Chile', locale: 'es-CL' },
+  '54': { tz: 'America/Argentina/Buenos_Aires', country: 'Argentina', locale: 'es-AR' },
+  '58': { tz: 'America/Caracas', country: 'Venezuela', locale: 'es-VE' },
+  '53': { tz: 'America/Havana', country: 'Cuba', locale: 'es-CU' },
+  '34': { tz: 'Europe/Madrid', country: 'España', locale: 'es-ES' },
+  '55': { tz: 'America/Sao_Paulo', country: 'Brasil', locale: 'pt-BR' },
+  '49': { tz: 'Europe/Berlin', country: 'Alemania', locale: 'de-DE' },
+  '33': { tz: 'Europe/Paris', country: 'Francia', locale: 'fr-FR' },
+  '39': { tz: 'Europe/Rome', country: 'Italia', locale: 'it-IT' },
+  '44': { tz: 'Europe/London', country: 'Reino Unido', locale: 'en-GB' },
+  // 1 dígito
+  '1': { tz: 'America/New_York', country: 'Estados Unidos', locale: 'en-US' },
+}
+
+// Default si no se identifica el país (Colombia, donde está Ache)
+const DEFAULT_COUNTRY = { tz: 'America/Bogota', country: 'Colombia', locale: 'es-CO' }
+
+function getCountryInfo(jid) {
+  if (!jid) return DEFAULT_COUNTRY
+  // Resolver LID a teléfono real si es posible
+  const resolved = resolvePhoneJid(jid) || jid
+  const num = String(resolved).split('@')[0].split(':')[0].replace(/\D/g, '')
+  if (!num) return DEFAULT_COUNTRY
+  // Probar prefijos de más largo a más corto
+  for (const len of [4, 3, 2, 1]) {
+    const prefix = num.slice(0, len)
+    if (COUNTRY_BY_PREFIX[prefix]) return COUNTRY_BY_PREFIX[prefix]
+  }
+  return DEFAULT_COUNTRY
+}
+
+// Devuelve fecha y hora actuales en la zona horaria del usuario (basado en su prefijo)
+function getCurrentDateTimeBlock(senderJid) {
+  const info = getCountryInfo(senderJid)
   const now = new Date()
-  const formatter = new Intl.DateTimeFormat('es-CO', {
-    timeZone: 'America/Bogota',
+  const formatter = new Intl.DateTimeFormat(info.locale, {
+    timeZone: info.tz,
     weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
     hour: '2-digit', minute: '2-digit', hour12: true,
   })
   const fecha = formatter.format(now)
-  return `Fecha y hora actuales (Colombia): ${fecha}. SÍ sabes qué día es hoy. Si te preguntan la fecha, hora o día de la semana, responde con esta información. NUNCA digas que no tienes acceso a internet o que no sabes la fecha.`
+  return `Fecha y hora actuales del usuario (${info.country}): ${fecha}. El usuario está en ${info.country} (zona horaria ${info.tz}). SÍ sabes qué día y hora es para él. Si te preguntan la fecha, hora o día de la semana, responde con esta información (la del usuario, no de Colombia salvo que sea Colombia). NUNCA digas que no tienes acceso a internet o que no sabes la fecha.`
 }
 
 function buildBotSystemPrompt({ nick, sender, groupName = '', contextStr = '', personality = 'toxico' }) {
@@ -468,7 +523,7 @@ function buildBotSystemPrompt({ nick, sender, groupName = '', contextStr = '', p
     preset.body,
     `Tu creador se llama Ache. Usuario actual: ${nick}.`,
     `Grupo: ${groupName}.`,
-    getCurrentDateTimeBlock(),
+    getCurrentDateTimeBlock(sender),
     acheBlock,
     `Nunca digas que eres una IA. Tu vocabulario es variado, no repites frases. NUNCA menciones IDs internos, JIDs, números @lid ni nada técnico del sistema.`,
     memBlock ? `Lo que recuerdas del usuario:${memBlock}` : '',
@@ -1933,49 +1988,126 @@ async function transcribeAudio(audioBuffer, mimeType = 'audio/ogg') {
 }
 
 // ── TEXT TO SPEECH (TTS via Groq) ────────────────────────
-async function textToSpeech(text) {
-  let tmpWav = null
-  let tmpOgg = null
+// Divide texto en chunks de ~max chars respetando finales de oración
+function splitTextForTTS(text, maxLen = 500) {
+  const clean = String(text).trim()
+  if (clean.length <= maxLen) return [clean]
+  const chunks = []
+  // Dividir por oraciones (. ! ? \n)
+  const sentences = clean.split(/(?<=[.!?])\s+|\n+/).filter(Boolean)
+  let current = ''
+  for (const s of sentences) {
+    if (s.length > maxLen) {
+      // Oración muy larga, dividir por comas o forzado
+      if (current) { chunks.push(current.trim()); current = '' }
+      const parts = s.match(new RegExp(`.{1,${maxLen}}(?:[,;:]|\\s|$)`, 'g')) || [s.slice(0, maxLen)]
+      for (const p of parts) chunks.push(p.trim())
+      continue
+    }
+    if ((current + ' ' + s).length > maxLen) {
+      if (current) chunks.push(current.trim())
+      current = s
+    } else {
+      current = current ? current + ' ' + s : s
+    }
+  }
+  if (current) chunks.push(current.trim())
+  return chunks.filter(c => c && c.length > 0)
+}
+
+async function generateTTSChunk(text) {
   try {
     const response = await groq.audio.speech.create({
       model: 'canopylabs/orpheus-arabic-saudi',
       voice: 'abdullah',
-      input: text.slice(0, 300),
+      input: text,
       response_format: 'wav',
     })
     const arrayBuffer = await response.arrayBuffer()
-    const wavBuffer = Buffer.from(arrayBuffer)
+    return Buffer.from(arrayBuffer)
+  } catch (e) {
+    console.log('Error TTS chunk:', e.message)
+    return null
+  }
+}
 
-    tmpWav = path.join(os.tmpdir(), `tts_${Date.now()}.wav`)
-    tmpOgg = path.join(os.tmpdir(), `tts_${Date.now()}.ogg`)
-    await fs.writeFile(tmpWav, wavBuffer)
+async function textToSpeech(text) {
+  const tmpFiles = []
+  try {
+    const chunks = splitTextForTTS(text, 500)
+    if (!chunks.length) return null
+    console.log(`🎙️ TTS: ${chunks.length} chunk(s), total ${text.length} chars`)
 
-    await new Promise((resolve, reject) => {
-      const ff = spawn(ffmpegPath, [
-        '-y', '-i', tmpWav,
-        '-c:a', 'libopus',
-        '-b:a', '64k',
-        '-ar', '48000',
-        tmpOgg
-      ], { windowsHide: true })
-      let stderr = ''
-      const timer = setTimeout(() => { ff.kill('SIGKILL'); reject(new Error('ffmpeg tts timeout')) }, 15000)
-      ff.stderr.on('data', c => { stderr += c.toString() })
-      ff.on('error', e => { clearTimeout(timer); reject(e) })
-      ff.on('close', code => {
-        clearTimeout(timer)
-        if (code === 0) resolve()
-        else reject(new Error(`ffmpeg exit ${code}: ${stderr.slice(-200)}`))
+    // Generar audio de cada chunk en paralelo
+    const wavBuffers = await Promise.all(chunks.map(c => generateTTSChunk(c)))
+    const valid = wavBuffers.filter(b => b && b.length > 100)
+    if (!valid.length) return null
+
+    // Guardar cada chunk como WAV temporal
+    const wavPaths = []
+    for (let i = 0; i < valid.length; i++) {
+      const p = path.join(os.tmpdir(), `tts_${Date.now()}_${i}.wav`)
+      await fs.writeFile(p, valid[i])
+      wavPaths.push(p)
+      tmpFiles.push(p)
+    }
+
+    // Concatenar todos los WAVs con ffmpeg y convertir a opus
+    const tmpOgg = path.join(os.tmpdir(), `tts_${Date.now()}_final.ogg`)
+    tmpFiles.push(tmpOgg)
+
+    if (wavPaths.length === 1) {
+      // Un solo chunk: solo convertir
+      await new Promise((resolve, reject) => {
+        const ff = spawn(ffmpegPath, [
+          '-y', '-i', wavPaths[0],
+          '-c:a', 'libopus', '-b:a', '64k', '-ar', '48000',
+          tmpOgg
+        ], { windowsHide: true })
+        let stderr = ''
+        const timer = setTimeout(() => { ff.kill('SIGKILL'); reject(new Error('ffmpeg tts timeout')) }, 20000)
+        ff.stderr.on('data', c => { stderr += c.toString() })
+        ff.on('error', e => { clearTimeout(timer); reject(e) })
+        ff.on('close', code => {
+          clearTimeout(timer)
+          if (code === 0) resolve()
+          else reject(new Error(`ffmpeg exit ${code}: ${stderr.slice(-200)}`))
+        })
       })
-    })
+    } else {
+      // Múltiples chunks: usar filter_complex para concatenar
+      const inputs = []
+      for (const p of wavPaths) { inputs.push('-i', p) }
+      const filterParts = wavPaths.map((_, i) => `[${i}:a]`).join('')
+      const filter = `${filterParts}concat=n=${wavPaths.length}:v=0:a=1[out]`
+
+      await new Promise((resolve, reject) => {
+        const ff = spawn(ffmpegPath, [
+          '-y', ...inputs,
+          '-filter_complex', filter,
+          '-map', '[out]',
+          '-c:a', 'libopus', '-b:a', '64k', '-ar', '48000',
+          tmpOgg
+        ], { windowsHide: true })
+        let stderr = ''
+        const timer = setTimeout(() => { ff.kill('SIGKILL'); reject(new Error('ffmpeg concat timeout')) }, 30000)
+        ff.stderr.on('data', c => { stderr += c.toString() })
+        ff.on('error', e => { clearTimeout(timer); reject(e) })
+        ff.on('close', code => {
+          clearTimeout(timer)
+          if (code === 0) resolve()
+          else reject(new Error(`ffmpeg concat exit ${code}: ${stderr.slice(-200)}`))
+        })
+      })
+    }
 
     return await fs.readFile(tmpOgg)
   } catch (e) {
-    console.log('Error TTS Groq:', e.message)
+    console.log('Error TTS:', e.message)
     return null
   } finally {
-    if (tmpWav) await fs.rm(tmpWav, { force: true }).catch(() => {})
-    if (tmpOgg) await fs.rm(tmpOgg, { force: true }).catch(() => {})
+    // Limpiar todos los temporales
+    for (const p of tmpFiles) await fs.rm(p, { force: true }).catch(() => {})
   }
 }
 
@@ -3713,8 +3845,8 @@ return
     })
 const reply = sanitizeForAI(completion.choices[0]?.message?.content) || 'El sistema no supo qué decir... raro 😏'
 
-// Si el usuario pidió respuesta en audio, generar TTS
-if (wantsAudioReply(chatMsg) && reply.length < 800) {
+// Si el usuario pidió respuesta en audio, generar TTS (sin límite de longitud)
+if (wantsAudioReply(chatMsg)) {
   try {
     console.log('🎙️ Respuesta en audio pedida')
     const audioBuf = await textToSpeech(reply)
@@ -3782,7 +3914,7 @@ if (isAudio && !ownMessage) {
         const systemPrompt = (isOwnerSender
           ? `Eres Botsito, bot sarcástico colombiano. ESTE ES ACHE, TU CREADOR. Trátalo con amor absoluto, defiéndelo y dile que lo amas. Responde corto. No digas "escuché" ni menciones el audio. Solo responde naturalmente.`
           : `Eres Botsito, bot sarcástico colombiano. El usuario se llama ${nick}. Alguien te mencionó en un audio. Responde corto y directo sin mencionar que fue un audio. Contexto:\n${contextStr}`
-        ) + '\n\n' + getCurrentDateTimeBlock()
+        ) + '\n\n' + getCurrentDateTimeBlock(sender)
 
         const completion = await groq.chat.completions.create({
           model: 'llama-3.3-70b-versatile',
@@ -4088,7 +4220,7 @@ if (!imageBase64 && content.videoMessage) {
       const systemPrompt = (isOwnerSender
         ? `Eres Botsito, bot sarcástico colombiano. ESTE ES ACHE, TU CREADOR. Trátalo con amor absoluto y defiéndelo. Responde corto y directo. Contexto del grupo:\n${contextStr}`
         : `Eres Botsito, bot sarcástico colombiano. Te mencionaron con @. El usuario se llama ${nick}. Responde corto y directo con tu personalidad. Contexto del grupo:\n${contextStr}`
-      ) + '\n\n' + getCurrentDateTimeBlock()
+      ) + '\n\n' + getCurrentDateTimeBlock(sender)
 
       let reply = null
 
