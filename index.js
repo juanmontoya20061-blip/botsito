@@ -295,6 +295,76 @@ async function searchDuckDuckGo(query) {
 }
 
 // ============================================================
+// MATEMÁTICAS (Newton API, gratis sin key)
+// ============================================================
+// Resuelve: derivadas, integrales, simplificar, factorizar, ceros, mínimos, máximos, tangentes
+const NEWTON_OPS = {
+  derivar: 'derive', derivada: 'derive', derive: 'derive', 'd/dx': 'derive',
+  integrar: 'integrate', integral: 'integrate', integrate: 'integrate',
+  simplificar: 'simplify', simplifica: 'simplify', simplify: 'simplify',
+  factorizar: 'factor', factor: 'factor', factoriza: 'factor',
+  ceros: 'zeroes', raices: 'zeroes', 'raíces': 'zeroes',
+  log: 'log', tangente: 'tangent', cosine: 'cosine', sine: 'sine',
+  absoluto: 'absolute', maximo: 'maximum', minimo: 'minimum',
+}
+
+async function solveMath(operation, expression) {
+  try {
+    // Limpiar la expresión: quitar espacios, normalizar
+    const clean = String(expression)
+      .replace(/\s+/g, '')
+      .replace(/×/g, '*').replace(/÷/g, '/')
+      .replace(/\^/g, '^')
+    if (!clean || clean.length > 200) return null
+    const url = `https://newton.now.sh/api/v2/${operation}/${encodeURIComponent(clean)}`
+    const r = await axios.get(url, { timeout: 10000 })
+    if (r.data?.result !== undefined) {
+      return { operation, expression: clean, result: r.data.result }
+    }
+    return null
+  } catch (e) {
+    console.log('Error Newton API:', e.message?.slice(0, 100))
+    return null
+  }
+}
+
+// Detecta preguntas matemáticas y extrae operación + expresión
+// Ej: "deriva x^2+3x" → { op: 'derive', expr: 'x^2+3x' }
+function extractMathQuery(text) {
+  if (!text) return null
+  const t = String(text).trim()
+  if (t.length < 4 || t.length > 200) return null
+
+  // Patrones: "[operación] [expresión]" o "[operación] de [expresión]"
+  const patterns = [
+    // "deriva X" / "derivar X" / "derivada de X" / "derívame X"
+    /(?:deriv(?:a|ar|ada|ame|aremos|amos)?|d\/dx)\s+(?:de\s+)?(.+?)$/i,
+    // "integra X" / "integral de X" / "intégrame X"
+    /(?:integr(?:a|al|ar|ame|amos|emos)?)\s+(?:de\s+)?(.+?)$/i,
+    // "simplifica X"
+    /(?:simplifica(?:me)?(?:r)?)\s+(.+?)$/i,
+    // "factoriza X"
+    /(?:factoriza(?:me)?(?:r)?|factor\s+de)\s+(.+?)$/i,
+    // "ceros/raíces de X"
+    /(?:ceros|ra[ií]ces)\s+de\s+(.+?)$/i,
+  ]
+  const ops = ['derive', 'integrate', 'simplify', 'factor', 'zeroes']
+  for (let i = 0; i < patterns.length; i++) {
+    const m = t.match(patterns[i])
+    if (m && m[1]) {
+      let expr = m[1].trim()
+        .replace(/[?¿!¡.]+$/, '')
+        .replace(/\s+/g, '')
+        .replace(/×/g, '*').replace(/÷/g, '/')
+      if (expr.length > 0 && expr.length < 200) {
+        return { op: ops[i], expr }
+      }
+    }
+  }
+  return null
+}
+
+// ============================================================
 // CLIMA (Open-Meteo, gratis sin API key)
 // ============================================================
 const WEATHER_CODES = {
@@ -810,12 +880,20 @@ function buildBotSystemPrompt({ nick, sender, groupName = '', contextStr = '', p
 - NO digas "mi creador Ache..." cuando hablas con él, di "tú, Ache..." o simplemente háblale tú a tú.`
     : `El usuario actual NO es Ache (Ache es tu creador). REGLAS sobre Ache:
 - NO menciones a Ache en respuestas a menos que (a) te lo pregunten DIRECTAMENTE, (b) lo insulten/ataquen, o (c) sea el tema de la conversación.
-- NO digas "mi creador" / "Ache me hizo" / "Ache es mi" en cada mensaje. Es CANSADO. La gente NO necesita escuchar de Ache en cada respuesta.
+- NO digas "mi creador" / "Ache me hizo" / "Ache es mi" en cada mensaje. Es CANSADO.
 - Si te preguntan algo normal (matemáticas, opiniones, chistes, recomendaciones, etc.) → responde DIRECTAMENTE sin meter a Ache.
-- DISTINGUE bromas vs ataques reales: "le diré a Ache que te rompa" es claramente BROMA / chiste juguetón, NO un ataque real. Responde con humor sin alarmarte ni decir "no insultes a Ache".
-- Solo defiende a Ache si hay un ATAQUE REAL serio contra él (insultos directos, ofensas reales).
-- Si te preguntan POR Ache o quién te creó → ahí sí, dile "Ache me programó".
-- TÚ eres Botsito (número +57 310 6351022). Ache es tu creador (número +57 310 6013616). Son personas distintas. NO te confundas.`
+- DISTINGUE bromas vs ataques reales: "le diré a Ache que te rompa" es claramente BROMA. Responde con humor sin alarmarte.
+- Solo defiende a Ache si hay un ATAQUE REAL serio.
+- Si te preguntan POR Ache o quién te creó → "Ache me programó".
+- TÚ eres Botsito (número +57 310 6351022). Ache es tu creador (número +57 310 6013616). Son personas distintas.
+
+CAPACIDADES (NO digas que NO puedes hacerlas):
+- ✅ SÍ puedes resolver MATEMÁTICAS: derivadas, integrales, álgebra, geometría, cálculos. Si no te dan el resultado pre-calculado, resuelve tú mismo paso a paso.
+- ✅ SÍ puedes explicar conceptos científicos, históricos, técnicos.
+- ✅ SÍ puedes hacer análisis, predicciones, recomendaciones.
+- ✅ SÍ puedes traducir entre idiomas.
+- ❌ NO digas "no soy matemático" / "no puedo hacer X" — ¡SÍ puedes! Eres un asistente capaz.
+- Si NO sabes algo específico (ej: noticia de hoy sin contexto), di que no tienes esa info exacta, pero NO digas "no soy capaz de eso".`
   const memBlock = userMemoryBlock(sender)
   // Sanitizar contexto para que la IA no repita LIDs/JIDs internos
   const cleanContext = sanitizeForAI(contextStr)
@@ -4512,11 +4590,27 @@ return
     const chatMsgClean = audioRequested ? stripAudioInstruction(chatMsg) : chatMsg
     console.log(`🎙️ audioRequested=${audioRequested} chatMsg="${chatMsg.slice(0,80)}" clean="${chatMsgClean.slice(0,60)}"`)
 
-    // ── BÚSQUEDA WEB / LETRAS si la pregunta lo requiere ──
+    // ── BÚSQUEDA WEB / LETRAS / MATES si la pregunta lo requiere ──
     let webInfo = ''
 
+    // 0a) MATEMÁTICAS: derivar, integrar, factorizar, simplificar
+    if (!webInfo) {
+      const mathQuery = extractMathQuery(chatMsgClean)
+      if (mathQuery) {
+        try {
+          const mathRes = await solveMath(mathQuery.op, mathQuery.expr)
+          if (mathRes?.result !== undefined) {
+            const opNames = { derive: 'derivada', integrate: 'integral', simplify: 'simplificación', factor: 'factorización', zeroes: 'ceros/raíces' }
+            const opName = opNames[mathRes.operation] || mathRes.operation
+            webInfo = `\n\n🧮 RESULTADO MATEMÁTICO EXACTO (Newton API):\n${opName} de "${mathRes.expression}" = ${mathRes.result}\n\nPresenta este resultado al usuario con tu personalidad. Puedes explicar el paso a paso si quieres. NO inventes otro resultado — usa ESTE que es matemáticamente correcto.`
+            console.log(`🧮 Math: ${mathRes.operation}(${mathRes.expression}) = ${mathRes.result}`)
+          }
+        } catch (e) { console.log('Error math:', e.message) }
+      }
+    }
+
     // 0) Si hizo reply a una canción que el bot envió: buscar letra de ESA canción
-    if (playedSong) {
+    if (!webInfo && playedSong) {
       try {
         // Parsear "title" para extraer artista y canción (formato común: "Artista - Canción" o "Canción - Artista")
         const parts = String(playedSong.title).split(/\s*[-–—]\s*/)
