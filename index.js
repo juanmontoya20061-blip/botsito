@@ -2166,13 +2166,20 @@ async function textToSpeech(text) {
     const tmpOgg = path.join(os.tmpdir(), `tts_${Date.now()}_final.ogg`)
     tmpFiles.push(tmpOgg)
 
+    // Si es gTTS (voz femenina), aplicar pitch shift para sonar más varonil:
+    //   asetrate=44100*0.82 → baja el pitch ~18% (más grave)
+    //   atempo=1/0.82 ≈ 1.22 → compensa la velocidad para no quedar muy lento
+    //   aresample=48000 → mantener sample rate estándar
+    const pitchFilter = (audioFormat === 'mp3')
+      ? 'asetrate=44100*0.82,atempo=1.22,aresample=48000'
+      : null
+
     if (audioPaths.length === 1) {
       await new Promise((resolve, reject) => {
-        const ff = spawn(ffmpegPath, [
-          '-y', '-i', audioPaths[0],
-          '-c:a', 'libopus', '-b:a', '64k', '-ar', '48000',
-          tmpOgg
-        ], { windowsHide: true })
+        const args = ['-y', '-i', audioPaths[0]]
+        if (pitchFilter) args.push('-af', pitchFilter)
+        args.push('-c:a', 'libopus', '-b:a', '64k', '-ar', '48000', tmpOgg)
+        const ff = spawn(ffmpegPath, args, { windowsHide: true })
         let stderr = ''
         const timer = setTimeout(() => { ff.kill('SIGKILL'); reject(new Error('ffmpeg tts timeout')) }, 20000)
         ff.stderr.on('data', c => { stderr += c.toString() })
@@ -2187,7 +2194,10 @@ async function textToSpeech(text) {
       const inputs = []
       for (const p of audioPaths) { inputs.push('-i', p) }
       const filterParts = audioPaths.map((_, i) => `[${i}:a]`).join('')
-      const filter = `${filterParts}concat=n=${audioPaths.length}:v=0:a=1[out]`
+      // Si es gTTS, encadenar concat + pitch shift en filter_complex
+      const filter = pitchFilter
+        ? `${filterParts}concat=n=${audioPaths.length}:v=0:a=1,${pitchFilter}[out]`
+        : `${filterParts}concat=n=${audioPaths.length}:v=0:a=1[out]`
 
       await new Promise((resolve, reject) => {
         const ff = spawn(ffmpegPath, [
@@ -2209,7 +2219,7 @@ async function textToSpeech(text) {
       })
     }
 
-    console.log(`🎙️ TTS OK con ${audioFormat === 'wav' ? 'Orpheus' : 'gTTS'}`)
+    console.log(`🎙️ TTS OK con ${audioFormat === 'wav' ? 'Orpheus' : 'gTTS (pitch-shifted varonil)'}`)
     return await fs.readFile(tmpOgg)
   } catch (e) {
     console.log('Error TTS:', e.message)
