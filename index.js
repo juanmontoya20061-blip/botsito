@@ -2601,6 +2601,21 @@ async function pathExists(p) {
 }
 
 // ── YT-DLP ──────────────────────────────────────────────────
+// Descarga el binario NIGHTLY de yt-dlp directamente (más actualizado que stable).
+// YouTube cambia su API frecuentemente y solo el nightly tiene los fixes recientes.
+async function downloadYtDlpNightly(targetPath) {
+  const isWindows = process.platform === 'win32'
+  const binaryName = isWindows ? 'yt-dlp.exe' : 'yt-dlp_linux'
+  const url = `https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/latest/download/${binaryName}`
+  console.log(`📥 Descargando yt-dlp NIGHTLY desde ${url}`)
+  const r = await axios.get(url, { responseType: 'arraybuffer', timeout: 60000, maxRedirects: 5 })
+  await fs.writeFile(targetPath, Buffer.from(r.data))
+  if (!isWindows) {
+    await fs.chmod(targetPath, 0o755)
+  }
+  console.log(`✅ yt-dlp nightly descargado: ${Buffer.from(r.data).length} bytes`)
+}
+
 let ytDlpLastUpdate = 0
 let ytDlpUpdating = null
 async function ensureYtDlp(forceUpdate = false) {
@@ -2609,27 +2624,38 @@ async function ensureYtDlp(forceUpdate = false) {
       const wasNewDownload = !(await pathExists(YTDLP_PATH))
       if (wasNewDownload) {
         await fs.mkdir(path.dirname(YTDLP_PATH), { recursive: true })
-        console.log('Descargando yt-dlp...')
-        await YTDlpWrap.downloadFromGithub(YTDLP_PATH, undefined, process.platform)
-        ytDlpLastUpdate = 0  // forzar update inmediato después de descarga
+        try {
+          // Intentar nightly primero (más actualizado)
+          await downloadYtDlpNightly(YTDLP_PATH)
+        } catch (e) {
+          console.log('⚠️ Fallback a yt-dlp stable:', e.message?.slice(0, 100))
+          await YTDlpWrap.downloadFromGithub(YTDLP_PATH, undefined, process.platform)
+        }
+        ytDlpLastUpdate = Date.now()  // recién descargado, no necesita update
       }
       return new YTDlpWrap(YTDLP_PATH)
     })()
   }
   const ytDlp = await ytDlpReady
 
-  // Auto-actualizar cada 24h, o forzar si lo piden, o si nunca se ha actualizado
-  const needsUpdate = forceUpdate || ytDlpLastUpdate === 0 || (Date.now() - ytDlpLastUpdate > 24 * 60 * 60 * 1000)
+  // Auto-actualizar cada 12h (más frecuente porque YouTube cambia cosas seguido)
+  const needsUpdate = forceUpdate || (Date.now() - ytDlpLastUpdate > 12 * 60 * 60 * 1000)
   if (needsUpdate) {
-    // Evitar updates concurrentes
     if (!ytDlpUpdating) {
       ytDlpUpdating = (async () => {
         try {
-          console.log('🔄 Actualizando yt-dlp a la última versión...')
-          await ytDlp.execPromise(['-U'], { windowsHide: true, maxBuffer: 1024 * 512 })
-          console.log('✅ yt-dlp actualizado')
+          console.log('🔄 Actualizando yt-dlp al nightly más reciente...')
+          // Re-descargar nightly (más confiable que -U que solo sigue stable)
+          await downloadYtDlpNightly(YTDLP_PATH)
+          console.log('✅ yt-dlp actualizado a nightly')
         } catch (e) {
-          console.log('⚠️ yt-dlp update falló:', e.message?.slice(0, 100))
+          // Si nightly falla, intentar el -U normal
+          try {
+            await ytDlp.execPromise(['-U'], { windowsHide: true, maxBuffer: 1024 * 512 })
+            console.log('✅ yt-dlp actualizado (stable)')
+          } catch (e2) {
+            console.log('⚠️ yt-dlp update falló:', e2.message?.slice(0, 100))
+          }
         } finally {
           ytDlpLastUpdate = Date.now()
           ytDlpUpdating = null
@@ -2872,7 +2898,7 @@ async function downloadViaYtDlp(query, cookiesFile) {
   const baseFlags = [
     '--no-check-certificates', '--no-playlist', '--no-warnings', '--socket-timeout', '30',
     // Múltiples player_clients en cascada (yt-dlp prueba el siguiente si uno falla)
-    '--extractor-args', 'youtube:player_client=mediaconnect,web,android,ios,tv',
+    '--extractor-args', 'youtube:player_client=default,tv,web_creator,mediaconnect',
     // User-Agent de Chrome real para parecer un navegador
     '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
     // Headers extra que un navegador real envía
@@ -8774,7 +8800,7 @@ if (comando === 'play') {
     const hasCookiesFile = await pathExists(cookiesPath)
     const searchFlags = [
       '--no-check-certificates', '--no-playlist', '--no-warnings', '--socket-timeout', '30',
-      '--extractor-args', 'youtube:player_client=mediaconnect,web,android,ios,tv',
+      '--extractor-args', 'youtube:player_client=default,tv,web_creator,mediaconnect',
       '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
       ...(hasCookiesFile ? ['--cookies', cookiesPath] : []),
     ]
