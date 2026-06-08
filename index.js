@@ -2922,37 +2922,78 @@ async function downloadViaYtDlp(query, cookiesFile) {
 
     let converted = false
     try {
+      // Cascada de formatos: primero más selectivo, luego cada vez más permisivo.
+      // ffmpeg recodea a mp3 con quality 5 (~128kbps) — un track de 4min ≈ 4MB.
+      // Permitimos hasta 30MB de archivo fuente (luego se recodea a mp3 más pequeño).
       await ytDlp.execPromise([
         search,
-        '--format', 'bestaudio[filesize<18M]/bestaudio',
+        '--format', 'bestaudio[filesize<30M]/bestaudio*[filesize<30M]/worstaudio[filesize>1M]/bestaudio/best',
         '--extract-audio', '--audio-format', 'mp3', '--audio-quality', '5',
         '--ffmpeg-location', ffmpegPath,
-        '--max-filesize', '18M',
         '-o', output,
         ...baseFlags,
       ], { windowsHide: true, maxBuffer: 1024 * 1024 * 16 })
       converted = true
     } catch (e) {
-      console.log('yt-dlp mp3 falló:', e.message)
+      console.log('yt-dlp mp3 falló:', e.message?.slice(0, 200))
     }
 
     if (!converted) {
+      // Plan B: bajar SIN convertir (acepta cualquier audio)
       await ytDlp.execPromise([
         search,
-        '--format', 'bestaudio[filesize<18M]/bestaudio',
-        '--max-filesize', '18M',
+        '--format', 'bestaudio/bestaudio*/worstaudio/best',
         '-o', output,
         ...baseFlags,
-      ], { windowsHide: true, maxBuffer: 1024 * 1024 * 16 })
+      ], { windowsHide: true, maxBuffer: 1024 * 1024 * 32 })
     }
 
     const files = await fs.readdir(dir)
     const audioFile = files.find(f => /\.(mp3|m4a|webm|opus|ogg)$/i.test(f))
     if (!audioFile) throw new Error('NO_AUDIO_FILE')
 
-    const filePath = path.join(dir, audioFile)
-    const audio = await fs.readFile(filePath)
-    const mimetype = audioFile.endsWith('.mp3') ? 'audio/mpeg' : 'audio/ogg; codecs=opus'
+    let filePath = path.join(dir, audioFile)
+    let audio = await fs.readFile(filePath)
+    let mimetype = audioFile.endsWith('.mp3') ? 'audio/mpeg' : 'audio/ogg; codecs=opus'
+
+    // Si el audio es más grande de 16MB (límite de WhatsApp), recodear a bitrate más bajo
+    const WHATSAPP_AUDIO_LIMIT = 16 * 1024 * 1024
+    if (audio.length > WHATSAPP_AUDIO_LIMIT) {
+      console.log(`📦 Audio ${(audio.length/1024/1024).toFixed(1)}MB > 16MB, recodeando a 96kbps...`)
+      try {
+        const smallerPath = path.join(dir, `compressed_${Date.now()}.mp3`)
+        await new Promise((resolve, reject) => {
+          const ff = spawn(ffmpegPath, [
+            '-y', '-i', filePath,
+            '-c:a', 'libmp3lame', '-b:a', '96k', '-ar', '44100',
+            smallerPath
+          ], { windowsHide: true })
+          let stderr = ''
+          const timer = setTimeout(() => { ff.kill('SIGKILL'); reject(new Error('ffmpeg timeout')) }, 60000)
+          ff.stderr.on('data', c => { stderr += c.toString() })
+          ff.on('close', code => {
+            clearTimeout(timer)
+            if (code === 0) resolve()
+            else reject(new Error(`ffmpeg exit ${code}: ${stderr.slice(-200)}`))
+          })
+        })
+        audio = await fs.readFile(smallerPath)
+        mimetype = 'audio/mpeg'
+        console.log(`📦 Recomprimido: ${(audio.length/1024/1024).toFixed(1)}MB`)
+        if (audio.length > WHATSAPP_AUDIO_LIMIT) {
+          // Si AÚN es muy grande, bajar a 64kbps
+          const tinyPath = path.join(dir, `tiny_${Date.now()}.mp3`)
+          await new Promise((resolve, reject) => {
+            const ff = spawn(ffmpegPath, ['-y', '-i', filePath, '-c:a', 'libmp3lame', '-b:a', '64k', '-ar', '44100', tinyPath], { windowsHide: true })
+            const timer = setTimeout(() => { ff.kill('SIGKILL'); reject(new Error('ffmpeg timeout')) }, 60000)
+            ff.on('close', code => { clearTimeout(timer); code === 0 ? resolve() : reject(new Error('ffmpeg exit '+code)) })
+          })
+          audio = await fs.readFile(tinyPath)
+        }
+      } catch (e) {
+        console.log('⚠️ Recompresión falló, mando original:', e.message?.slice(0, 100))
+      }
+    }
 
     return { title, audio, dir, mimetype }
   } catch (e) {
