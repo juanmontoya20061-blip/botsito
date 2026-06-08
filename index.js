@@ -2602,26 +2602,41 @@ async function pathExists(p) {
 
 // ── YT-DLP ──────────────────────────────────────────────────
 let ytDlpLastUpdate = 0
-async function ensureYtDlp() {
+let ytDlpUpdating = null
+async function ensureYtDlp(forceUpdate = false) {
   if (!ytDlpReady) {
     ytDlpReady = (async () => {
-      if (!(await pathExists(YTDLP_PATH))) {
+      const wasNewDownload = !(await pathExists(YTDLP_PATH))
+      if (wasNewDownload) {
         await fs.mkdir(path.dirname(YTDLP_PATH), { recursive: true })
         console.log('Descargando yt-dlp...')
         await YTDlpWrap.downloadFromGithub(YTDLP_PATH, undefined, process.platform)
-        ytDlpLastUpdate = Date.now()
+        ytDlpLastUpdate = 0  // forzar update inmediato después de descarga
       }
       return new YTDlpWrap(YTDLP_PATH)
     })()
   }
-  // Auto-actualizar cada 24h para evitar bloqueos de YouTube
   const ytDlp = await ytDlpReady
-  if (Date.now() - ytDlpLastUpdate > 24 * 60 * 60 * 1000) {
-    ytDlpLastUpdate = Date.now()
-    try {
-      await ytDlp.execPromise(['-U'], { windowsHide: true, maxBuffer: 1024 * 512 })
-      console.log('yt-dlp actualizado')
-    } catch { /* silenciar si no puede actualizar */ }
+
+  // Auto-actualizar cada 24h, o forzar si lo piden, o si nunca se ha actualizado
+  const needsUpdate = forceUpdate || ytDlpLastUpdate === 0 || (Date.now() - ytDlpLastUpdate > 24 * 60 * 60 * 1000)
+  if (needsUpdate) {
+    // Evitar updates concurrentes
+    if (!ytDlpUpdating) {
+      ytDlpUpdating = (async () => {
+        try {
+          console.log('🔄 Actualizando yt-dlp a la última versión...')
+          await ytDlp.execPromise(['-U'], { windowsHide: true, maxBuffer: 1024 * 512 })
+          console.log('✅ yt-dlp actualizado')
+        } catch (e) {
+          console.log('⚠️ yt-dlp update falló:', e.message?.slice(0, 100))
+        } finally {
+          ytDlpLastUpdate = Date.now()
+          ytDlpUpdating = null
+        }
+      })()
+    }
+    await ytDlpUpdating
   }
   return ytDlp
 }
@@ -2748,11 +2763,29 @@ async function downloadYoutubeAudio(query) {
         }
       } catch (e) {
         const msg = String(e?.message || '')
-        if (msg.includes('Sign in') || msg.includes('bot') || msg.includes('not a bot')) {
-          console.log(`⚠️ ${cookieName} vencida/inválida, probando siguiente...`)
-          // Marcar como agotada por 6h para no insistir si fueron todas
+        // Detección PRECISA de error de auth (no usar solo "bot" porque
+        // el path /tmp/bot-play-XXX contiene "bot" como falso positivo)
+        const isAuthError = /Sign in to confirm|you'?re not a bot|are not a bot|--cookies-from-browser|--cookies for the authentication/i.test(msg)
+        // Errores de versión vieja de yt-dlp
+        const isOutdatedError = /Failed to parse JSON|JSONDecodeError|Please report this issue|latest version using/i.test(msg)
+
+        if (isAuthError) {
+          console.log(`⚠️ ${cookieName} vencida/inválida (cuenta bloqueada), probando siguiente...`)
           _exhaustedCookiesUntil.set(cookiesFile, Date.now() + 6 * 60 * 60 * 1000)
           lastAuthError = e
+        } else if (isOutdatedError) {
+          console.log(`🔄 yt-dlp desactualizado, forzando update y reintentando...`)
+          try {
+            await ensureYtDlp(true)  // forzar update
+            const retryResult = await downloadViaYtDlp(query, cookiesFile)
+            if (retryResult) {
+              _lastWorkingCookieIdx = idx
+              console.log(`✅ Descarga OK con ${cookieName} (tras update)`)
+              return retryResult
+            }
+          } catch (e2) {
+            console.log(`yt-dlp+${cookieName} falló tras update:`, String(e2?.message || '').slice(0, 150))
+          }
         } else {
           console.log(`yt-dlp+${cookieName} falló:`, msg.slice(0, 150))
         }
@@ -2778,7 +2811,8 @@ async function downloadYoutubeAudio(query) {
     if (result) return result
   } catch (e) {
     const msg = String(e?.message || '')
-    if (msg.includes('Sign in') || msg.includes('bot')) {
+    const isAuthError = /Sign in to confirm|you'?re not a bot|are not a bot|--cookies-from-browser|--cookies for the authentication/i.test(msg)
+    if (isAuthError) {
       throw new Error(`NEEDS_COOKIES: YouTube requiere autenticación. ${hasAnyCookies ? `Las ${cookieFiles.length} cookies del bot están vencidas — renueva al menos una.` : 'Pídele a Ache que suba cookies.txt al bot.'}`)
     }
     throw e
@@ -8832,13 +8866,13 @@ if (comando === 'play') {
     const errMsg = String(e?.message || '')
     let userMsg
     if (errMsg.includes('NEEDS_COOKIES')) {
-      userMsg = `⚠️ YouTube requiere autenticación para descargar.\n\n🔑 Avísale a Ache que actualice las cookies del bot.`
+      userMsg = `⚠️ YouTube requiere autenticación para descargar.\n\n🔑`
     } else if (errMsg.includes('Sign in') || errMsg.includes('confirm') || errMsg.includes('bot') || errMsg.includes('PIPED_ALL_FAILED')) {
       userMsg = `⚠️ No se pudo descargar de YouTube ahora.\n\n⏳ Intenta de nuevo en unos minutos.`
     } else if (errMsg.includes('NO_AUDIO_FILE') || errMsg.includes('no video') || errMsg.includes('No video')) {
       userMsg = `❌ No encontré resultados para *${query}*.\n\n💡 *Intenta:*\n• Ser más específico: artista + nombre de canción\n• Revisar si el nombre está bien escrito\n• Ejemplo: /play bad bunny titi me pregunto`
     } else if (errMsg.includes('HTTP Error 429') || errMsg.includes('Too Many Requests')) {
-      userMsg = `⏳ YouTube está limitando las descargas ahora mismo.\n\nIntenta de nuevo en 1-2 minutos.`
+      userMsg = `⏳ YouTube está limitando las descargas ahora mismo.\n\n`
     } else if (errMsg.includes('EBUSY') || errMsg.includes('spawn')) {
       userMsg = `⏳ Hay otra descarga en proceso. Espera unos segundos e intenta de nuevo.`
     } else {
