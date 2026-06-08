@@ -3908,28 +3908,39 @@ const isVoiceNote = !!(unwrapMessage(msg.message).audioMessage?.ptt)
             const isAcheSender = isAcheJid(sender) || ownMessage
 
             if (ownMessage && !parsedEarly && !chatMsg) return
-            if (botDisabled && !isOwner && !isAcheSender) return
+            if (botDisabled && !isOwner && !isAcheSender) {
+              if (parsedEarly) console.log(`🚫 botDisabled, comando ${parsedEarly.rawCommand} descartado`)
+              return
+            }
 
             if (type === 'append') {
-              if (!CONFIG.processAppendCommands || (!parsedEarly && !chatMsg)) return
-              if (!isFreshMessage(msg)) return
+              if (!CONFIG.processAppendCommands || (!parsedEarly && !chatMsg)) {
+                if (parsedEarly) console.log(`🚫 append sin processAppendCommands, ${parsedEarly.rawCommand} descartado`)
+                return
+              }
+              if (!isFreshMessage(msg)) {
+                if (parsedEarly) console.log(`🚫 append viejo, ${parsedEarly.rawCommand} descartado`)
+                return
+              }
             }
 
             if (!CONFIG.processOldMessages && !isPriorityGroup && !isNewSinceCurrentRun(msg)) {
-              if (parsedEarly) console.log(`Comando anterior al arranque ignorado: ${text}`)
+              if (parsedEarly) console.log(`🚫 Comando anterior al arranque ignorado: ${text}`)
               return
             }
 
             if (!CONFIG.processOldMessages && !isPriorityGroup && !isFreshMessage(msg)) {
-              if (parsedEarly) console.log(`Comando viejo ignorado: ${text}`)
+              if (parsedEarly) console.log(`🚫 Comando viejo ignorado: ${text}`)
               return
             }
 
             // Dedupe DESPUÉS de pasar todos los filtros — así si notify llega
             // primero pero falla algún check, append puede reintentar.
             if (alreadyProcessed(msg.key?.id)) {
+              if (parsedEarly) console.log(`🔁 Dedupe: ${parsedEarly.rawCommand} ya procesado (id=${msg.key?.id?.slice(-8)})`)
               return
             }
+            if (parsedEarly) console.log(`▶️ Procesando .${parsedEarly.rawCommand} de @${dn(sender)}`)
 
         // Actualizar memoria de usuario
 if (!ownMessage) touchUser(sender, senderName)
