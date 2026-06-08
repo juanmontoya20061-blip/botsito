@@ -144,7 +144,7 @@ const COMMAND_HINT_SETS = [
   ],
   [
     '🎵 /play archivo [canción] — audio descargable',
-    '🖼️ /vo — revelar foto/video de una sola vez',
+    '📊 /borrados — ver mensajes borrados del grupo',
     '🔥 /roastbattle @user — batalla de roasts',
     '🧠 /prediccion — predicción IA',
     '🎮 /ppt [piedra/papel/tijera] — juego',
@@ -165,7 +165,17 @@ const COMMAND_HINT_SETS = [
 ]
 function getCommandHints() {
   const set = COMMAND_HINT_SETS[Math.floor(Math.random() * COMMAND_HINT_SETS.length)]
-  return `\nCOMANDOS VÁLIDOS DEL BOT (NUNCA INVENTES OTROS, estos son solo ALGUNOS ejemplos):\n${set.join('\n')}\nOtros: /play /imagen /s /vo /roast /deeproast /ship /perfil /karma /trivia /ahorcado /ppt /8ball /dado /moneda /mision /chiste /fact /consejo /frase /reto /verdad /piropo\nSI EL USUARIO PIDE ALGO QUE NO ESTÁ EN TU LISTA: dile que no existe y propón uno parecido. NUNCA inventes /comandos.`
+  return `\nCOMANDOS VÁLIDOS DEL BOT (NUNCA INVENTES OTROS, estos son solo ALGUNOS ejemplos):\n${set.join('\n')}\nOtros: /play /imagen /s /roast /deeproast /ship /perfil /karma /trivia /ahorcado /ppt /8ball /dado /moneda /mision /chiste /fact /consejo /frase /reto /verdad /piropo\nSI EL USUARIO PIDE ALGO QUE NO ESTÁ EN TU LISTA: dile que no existe y propón uno parecido. NUNCA inventes /comandos.`
+}
+
+// Limpia LIDs/JIDs internos que no deben llegar al prompt de la IA
+function sanitizeForAI(text) {
+  if (!text) return text
+  return text
+    .replace(/\d{10,20}@(lid|s\.whatsapp\.net)/g, '') // quitar JIDs crudos
+    .replace(/\(JID\s*[^)]*\)/gi, '')                  // quitar "(JID xxx)"
+    .replace(/@\d{12,20}/g, '')                        // quitar @LID desnudos
+    .replace(/\s{2,}/g, ' ')                           // limpiar espacios dobles
 }
 
 function buildBotSystemPrompt({ nick, sender, groupName = '', contextStr = '', personality = 'toxico' }) {
@@ -175,14 +185,16 @@ function buildBotSystemPrompt({ nick, sender, groupName = '', contextStr = '', p
     ? '⚠️ ESTÁ HABLANDO ACHE, TU CREADOR. Trátalo con amor absoluto, defiéndelo. NUNCA lo insultes.'
     : 'Si alguien menciona a Ache defiéndelo. Si no lo mencionan, no lo metas en tu respuesta.'
   const memBlock = userMemoryBlock(sender)
+  // Sanitizar contexto para que la IA no repita LIDs/JIDs internos
+  const cleanContext = sanitizeForAI(contextStr)
   return [
     preset.body,
-    `Tu creador se llama Ache. Usuario actual: ${nick} (JID ${sender}).`,
+    `Tu creador se llama Ache. Usuario actual: ${nick}.`,
     `Grupo: ${groupName}.`,
     acheBlock,
-    `Nunca digas que eres una IA. Tu vocabulario es variado, no repites frases.`,
+    `Nunca digas que eres una IA. Tu vocabulario es variado, no repites frases. NUNCA menciones IDs internos, JIDs, números @lid ni nada técnico del sistema.`,
     memBlock ? `Lo que recuerdas del usuario:${memBlock}` : '',
-    `Contexto reciente del grupo:\n${contextStr || '(vacío)'}`,
+    `Contexto reciente del grupo:\n${cleanContext || '(vacío)'}`,
     getCommandHints(),
   ].filter(Boolean).join('\n')
 }
@@ -620,7 +632,23 @@ function userNickname(jid, fallback) {
 function dn(jid) {
   if (!jid) return ''
   const raw = String(jid).includes('@') ? jid : `${jid}@s.whatsapp.net`
-  const normalized = resolvePhoneJid(raw) || raw
+  let normalized = resolvePhoneJid(raw) || raw
+
+  // Si sigue siendo un LID sin resolver, buscar en metadata de grupos cacheados
+  if (normalized.includes('@lid')) {
+    for (const [, entry] of groupMetaCache) {
+      const p = entry?.meta?.participants?.find(pp =>
+        pp.id === normalized || pp.lid === normalized
+      )
+      if (p?.phoneNumber || p?.phoneNumberJid) {
+        const phone = p.phoneNumber || p.phoneNumberJid
+        addLidMapping(normalized, phone)
+        normalized = phone
+        break
+      }
+    }
+  }
+
   return userNickname(normalized, displayNumber(normalized))
 }
 
@@ -786,7 +814,7 @@ const COMMAND_GIFS = {
   autorizarpremium:'happy', quitarpremium:'cry', espremium:'smug', premium:'happy',
   picante:'kiss',
   clonarvoz:'smug', hablarcomo:'happy',
-  antidelete:'smug', borrados:'smug', vo:'wink', viewonce:'wink', revelar:'wink',
+  antidelete:'smug', borrados:'smug',
   autorizargrupo:'happy', desautorizargrupo:'cry', grupos:'smug',
   gifson:'happy', gifsoff:'smug',
   antitroyanos:'slap', tempban:'kick', tienda:'happy', comprar:'happy',
@@ -854,7 +882,7 @@ const KNOWN_COMMANDS = new Set([
   'autorizarpremium','quitarpremium','espremium','premium',
   'picante',
   'clonarvoz','hablarcomo',
-  'antidelete','borrados','vo','viewonce','revelar',
+  'antidelete','borrados',
   'autorizargrupo','desautorizargrupo','grupos',
   'gifson','gifsoff',
   'ayudaweb','web','comandosweb',
@@ -1864,25 +1892,58 @@ async function downloadViaPiped(query) {
 }
 
 async function downloadYoutubeAudio(query) {
-  // Método 1: Piped API (no requiere auth, funciona en servidores)
+  const cookiesFile = path.join(__dirname, 'cookies.txt')
+  const hasCookies = await pathExists(cookiesFile)
+
+  // Método 1: yt-dlp + cookies (más confiable si hay cookies frescas)
+  if (hasCookies) {
+    try {
+      const result = await downloadViaYtDlp(query, cookiesFile)
+      if (result) return result
+    } catch (e) {
+      const msg = String(e?.message || '')
+      if (msg.includes('Sign in') || msg.includes('bot')) {
+        console.log('⚠️ Cookies de YouTube expiradas o inválidas. Renovar cookies.txt')
+      } else {
+        console.log('yt-dlp+cookies falló:', msg.slice(0, 150))
+      }
+    }
+  }
+
+  // Método 2: Piped API (no requiere auth — funciona si las instancias están vivas)
   try {
     const result = await downloadViaPiped(query)
     if (result) return result
   } catch (e) {
-    console.log('Piped falló, intentando yt-dlp:', e.message)
+    console.log('Piped falló:', e.message)
   }
 
-  // Método 2: yt-dlp (fallback, funciona con cookies o IP residencial)
+  // Método 3: yt-dlp sin cookies (solo funciona desde IP residencial)
+  if (!hasCookies) {
+    try {
+      const result = await downloadViaYtDlp(query, null)
+      if (result) return result
+    } catch (e) {
+      const msg = String(e?.message || '')
+      if (msg.includes('Sign in') || msg.includes('bot')) {
+        throw new Error('NEEDS_COOKIES: YouTube requiere cookies para descargar desde este servidor. Pídele a Ache que actualice cookies.txt')
+      }
+      throw e
+    }
+  }
+
+  throw new Error('PIPED_ALL_FAILED')
+}
+
+async function downloadViaYtDlp(query, cookiesFile) {
   const ytDlp = await ensureYtDlp()
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bot-play-'))
   const output = path.join(dir, '%(title).80s.%(ext)s')
   const search = `ytsearch1:${query}`
-  const cookiesFile = path.join(__dirname, 'cookies.txt')
-  const hasCookies = await pathExists(cookiesFile)
   const baseFlags = [
     '--no-check-certificates', '--no-playlist', '--no-warnings', '--socket-timeout', '30',
     '--extractor-args', 'youtube:player_client=mediaconnect',
-    ...(hasCookies ? ['--cookies', cookiesFile] : []),
+    ...(cookiesFile ? ['--cookies', cookiesFile] : []),
   ]
 
   try {
@@ -2689,29 +2750,17 @@ if (narrLeave && narrLeave.trim()) {
   }))
 }
 
-    if (action === 'promote') {
-  await Promise.allSettled((participants || []).map(async p => {
-    const pid = typeof p === 'string' ? p : p?.id || p?.phoneNumber || p?.lid || ''
-    if (!pid) return
-    const number = dn(pid)
-    await sock.sendMessage(id, {
-      text: `⭐ *@${number} ahora es administrador del grupo.*\nEl poder corrompe... veremos cómo lo usa 😏`,
-      mentions: [pid]
-    }, sendOptions()).catch(() => {})
-  }))
-}
+    // promote/demote se manejan vía STUB 29/30/32 en messages.upsert
+    // para tener acceso al actor (quién hizo la acción)
+    if (action === 'promote' || action === 'demote') {
+      // Solo indexar LIDs de participantes para futuras resoluciones
+      for (const p of participants || []) {
+        const pid = typeof p === 'string' ? p : p?.id || p?.phoneNumber || p?.lid || ''
+        if (pid) indexLidParticipants([{ id: pid }])
+      }
+      return
+    }
 
-if (action === 'demote') {
-  await Promise.allSettled((participants || []).map(async p => {
-    const pid = typeof p === 'string' ? p : p?.id || p?.phoneNumber || p?.lid || ''
-    if (!pid) return
-    const number = dn(pid)
-    await sock.sendMessage(id, {
-      text: `💀 *@${number} ya no es administrador.*\nEl trono fue arrebatado. La caída siempre duele 😈`,
-      mentions: [pid]
-    }, sendOptions()).catch(() => {})
-  }))
-}
     } catch (e) {
       console.log('Error evento participantes:', e.message)
     }
@@ -2744,22 +2793,35 @@ if (msg.messageStubType && msg.messageStubType !== 2) {
 if (msg.messageStubType === 29 || msg.messageStubType === 30) {
   const from = chatJidFromMessage(msg)
   const esPromote = msg.messageStubType === 29
-  const quien = dn(msg.key.participant || '')
   const quienJid = msg.key.participant || ''
+  const quien = dn(quienJid)
   const params = msg.messageStubParameters || []
 
   for (const paramStr of params) {
     try {
-const aQuienJid = typeof paramStr === 'string'
-  ? (paramStr.includes('@') ? paramStr : `${paramStr}@s.whatsapp.net`)
-  : ''
+      const aQuienJid = typeof paramStr === 'string'
+        ? (paramStr.includes('@') ? paramStr : `${paramStr}@s.whatsapp.net`)
+        : ''
       const aQuien = dn(aQuienJid)
 
-      await sock.sendMessage(from, {
-        text: esPromote
+      // Si actor === target (se promovió/demoteó a sí mismo o es el sistema)
+      const mismoUsuario = quienJid && aQuienJid &&
+        (quienJid === aQuienJid || quien === aQuien)
+
+      let texto
+      if (mismoUsuario || !quienJid) {
+        texto = esPromote
+          ? `⭐ *@${aQuien}* ahora es administrador.\nEl poder corrompe... veremos cómo lo usa 😏`
+          : `💀 *@${aQuien}* ya no es administrador.\nEl trono fue arrebatado 😈`
+      } else {
+        texto = esPromote
           ? `⭐ *@${quien}* le dio admin a *@${aQuien}*\nEl poder corrompe... veremos cómo lo usa 😏`
-          : `💀 *@${quien}* le quitó el admin a *@${aQuien}*\nEl trono fue arrebatado. La caída siempre duele 😈`,
-        mentions: [quienJid, aQuienJid]
+          : `💀 *@${quien}* le quitó el admin a *@${aQuien}*\nEl trono fue arrebatado. La caída siempre duele 😈`
+      }
+
+      await sock.sendMessage(from, {
+        text: texto,
+        mentions: [quienJid, aQuienJid].filter(Boolean)
       }, sendOptions()).catch(() => {})
     } catch (e) {
       console.log('Error parseando stub:', e.message)
@@ -2771,14 +2833,13 @@ const aQuienJid = typeof paramStr === 'string'
 // ── STUB 32: Formato nuevo de promote/demote (JSON con id, phoneNumber, admin) ──
 if (msg.messageStubType === 32) {
   const from = chatJidFromMessage(msg)
-  const quien = dn(msg.key.participant || '')
   const quienJid = msg.key.participant || ''
+  const quien = dn(quienJid)
   const params = msg.messageStubParameters || []
 
   for (const paramStr of params) {
     try {
       const data = JSON.parse(paramStr)
-      // Registrar mapeo LID → phone para futuro uso
       if (data.id && data.phoneNumber) {
         addLidMapping(data.id, data.phoneNumber)
       }
@@ -2788,17 +2849,24 @@ if (msg.messageStubType === 32) {
       const esPromote = data.admin === 'admin' || data.admin === 'superadmin'
       const esDemote = data.admin === null || data.admin === undefined
 
+      const mismoUsuario = quienJid && targetJid &&
+        (quienJid === targetJid || quien === aQuien)
+
+      let texto
       if (esPromote) {
-        await sock.sendMessage(from, {
-          text: `⭐ *@${quien}* le dio admin a *@${aQuien}*\nEl poder corrompe... veremos cómo lo usa 😏`,
-          mentions: [quienJid, targetJid]
-        }, sendOptions()).catch(() => {})
+        texto = (mismoUsuario || !quienJid)
+          ? `⭐ *@${aQuien}* ahora es administrador.\nEl poder corrompe... veremos cómo lo usa 😏`
+          : `⭐ *@${quien}* le dio admin a *@${aQuien}*\nEl poder corrompe... veremos cómo lo usa 😏`
       } else if (esDemote) {
-        await sock.sendMessage(from, {
-          text: `💀 *@${quien}* le quitó el admin a *@${aQuien}*\nEl trono fue arrebatado. La caída siempre duele 😈`,
-          mentions: [quienJid, targetJid]
-        }, sendOptions()).catch(() => {})
-      }
+        texto = (mismoUsuario || !quienJid)
+          ? `💀 *@${aQuien}* ya no es administrador.\nEl trono fue arrebatado 😈`
+          : `💀 *@${quien}* le quitó el admin a *@${aQuien}*\nEl trono fue arrebatado. La caída siempre duele 😈`
+      } else continue
+
+      await sock.sendMessage(from, {
+        text: texto,
+        mentions: [quienJid, targetJid].filter(Boolean)
+      }, sendOptions()).catch(() => {})
     } catch (e) {
       console.log('Error parseando stub 32:', e.message)
     }
@@ -4027,25 +4095,25 @@ if (comando === 'confesar') {
 
             // ── NARRADOR ANIME (todos los mensajes) ────────
             if ((type === 'notify' || type === 'append') && isGroup && CONFIG.narratorEnabled.get(from) && text && !parsedEarly && !ownMessage) {
-              // narra 1 de cada 3 mensajes cuando está ON
-              if (Math.random() < 0.33) {
+              // narra 1 de cada 8 mensajes (~12%) para no parecer bot
+              if (Math.random() < 0.12) {
                 const tmpl = pickFresh(NARRATOR_TEMPLATES.message, `narr:${from}`, recentNarratorPhrases, 4)
               const narration = tmpl
   .replace('{sender}', userNickname(sender, senderName))
   .replace('{text}', text.slice(0, 60) + (text.length > 60 ? '…' : ''))
-                await delay(800)
+                await delay(2000 + Math.random() * 3000)
                 await sock.sendMessage(from, { text: narration }).catch(() => {})
               }
             }
 
             // ── JUEZ DEL GRUPO (todos los mensajes) ────────
             if ((type === 'notify' || type === 'append') && isGroup && CONFIG.judgeEnabled.get(from) && text && !parsedEarly && !ownMessage) {
-              if (Math.random() < 0.30) {
+              if (Math.random() < 0.10) {
                 const tmpl = pickFresh(JUDGE_COMMENTS.message, `judge:${from}`, recentJudgePhrases, 4)
              const comment = tmpl
   .replace(/{sender}/g, userNickname(sender, senderName))
   .replace('{text}', text.slice(0, 50) + (text.length > 50 ? '…' : ''))
-                await delay(1000)
+                await delay(2500 + Math.random() * 3000)
                 await sock.sendMessage(from, { text: comment }).catch(() => {})
               }
             }
@@ -4119,8 +4187,8 @@ if (comando === 'confesar') {
             // ── MODO GOD: bot responde con IA a casi todo ──
             if (isGroup && getGroupSettings(from).godmode && text && !parsedEarly && !chatMsg && !ownMessage && (type === 'notify' || type === 'append')) {
               const lastTs = godModeLastReply.get(from) || 0
-              const cooldown = 25_000 // 25s entre respuestas
-              const wantsReply = Math.random() < 0.55 && (Date.now() - lastTs) > cooldown
+              const cooldown = 45_000 // 45s entre respuestas (más humano)
+              const wantsReply = Math.random() < 0.25 && (Date.now() - lastTs) > cooldown
               if (wantsReply) {
                 godModeLastReply.set(from, Date.now())
                 try {
@@ -4475,7 +4543,6 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `🕵️ *VIEW-ONCE & BORRADOS* — Todos\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/vo · /viewonce · /revelar — Revela foto/video de "una sola vez"\n` +
     `/borrados [N] — Ver últimos N mensajes borrados\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
@@ -5710,105 +5777,9 @@ if (comando === 'alianza' || comando === 'alianzas') {
   return
 }
 
-// ── VIEW-ONCE UNLOCK ─────────────────────────────────────
-// Respondes a una foto/video de "una sola vez" con /vo (o /viewonce, /revelar)
-// y el bot la re-envía como normal.
+// ── VIEW-ONCE UNLOCK (DESACTIVADO por seguridad) ─────────
 if (comando === 'vo' || comando === 'viewonce' || comando === 'revelar') {
-  const quoted = content.extendedTextMessage?.contextInfo?.quotedMessage
-  const quotedStanzaId = content.extendedTextMessage?.contextInfo?.stanzaId
-
-  // También buscar en el buffer de mensajes recientes (por si el quoted no trae media)
-  let bufferedMsg = null
-  if (quotedStanzaId) {
-    const recalled = recallMessage(quotedStanzaId)
-    if (recalled) bufferedMsg = recalled.msg
-  }
-
-  if (!quoted && !bufferedMsg) {
-    await sendText(sock, from, 'Responde a una foto o video de *"una sola vez"* con */vo* para revelarla.', [], 'vo')
-    return
-  }
-
-  // Buscar contenido dentro del wrapper viewOnce (o directo si ya viene)
-  // Intentar múltiples fuentes: quoted directo, buffered message
-  function extractViewOnceMedia(msgContent) {
-    if (!msgContent) return null
-    const inner = msgContent.viewOnceMessage?.message ||
-                  msgContent.viewOnceMessageV2?.message ||
-                  msgContent.viewOnceMessageV2Extension?.message ||
-                  msgContent
-    const imgMsg = inner.imageMessage
-    const vidMsg = inner.videoMessage
-    if (imgMsg || vidMsg) return { imgMsg, vidMsg, inner }
-    return null
-  }
-
-  let media = extractViewOnceMedia(quoted)
-  if (!media && bufferedMsg?.message) {
-    media = extractViewOnceMedia(bufferedMsg.message)
-  }
-  // Intentar unwrap del buffered message también
-  if (!media && bufferedMsg?.message) {
-    const unwrapped = unwrapMessage(bufferedMsg.message)
-    media = extractViewOnceMedia(unwrapped)
-  }
-
-  if (!media) {
-    await sendText(sock, from, 'Eso no parece una foto/video de una sola vez 🤔', [], 'vo')
-    return
-  }
-
-  const { imgMsg, vidMsg } = media
-
-  // Verificar que el mediaKey no esté vacío antes de intentar descargar
-  const mediaObj = imgMsg || vidMsg
-  if (!mediaObj.mediaKey || mediaObj.mediaKey.length === 0) {
-    // Intentar obtener del buffer si la key está vacía en el quoted
-    let fallbackMedia = null
-    if (bufferedMsg?.message) {
-      const fb = extractViewOnceMedia(bufferedMsg.message) || extractViewOnceMedia(unwrapMessage(bufferedMsg.message))
-      if (fb) {
-        const fbObj = fb.imgMsg || fb.vidMsg
-        if (fbObj?.mediaKey && fbObj.mediaKey.length > 0) fallbackMedia = fb
-      }
-    }
-    if (!fallbackMedia) {
-      await sendText(sock, from, '😭 No pude revelar eso — la media ya expiró o fue vista. El viewOnce debe revelarse *antes* de que se abra o expire.', [], 'vo')
-      return
-    }
-    // Usar el fallback con media key válida
-    media = fallbackMedia
-  }
-
-  const finalImg = media.imgMsg
-  const finalVid = media.vidMsg
-
-  try {
-    if (finalImg) {
-      const stream = await downloadContentFromMessage(finalImg, 'image')
-      const chunks = []; for await (const c of stream) chunks.push(c)
-      const buf = Buffer.concat(chunks)
-      if (buf.length < 100) throw new Error('archivo vacío')
-      const caption = finalImg.caption ? `🔓 *REVELADA*\n_"${finalImg.caption}"_` : '🔓 *FOTO REVELADA*'
-      await sock.sendMessage(from, { image: buf, caption }, sendOptions())
-    } else if (finalVid) {
-      const stream = await downloadContentFromMessage(finalVid, 'video')
-      const chunks = []; for await (const c of stream) chunks.push(c)
-      const buf = Buffer.concat(chunks)
-      if (buf.length < 100) throw new Error('archivo vacío')
-      const caption = finalVid.caption ? `🔓 *REVELADO*\n_"${finalVid.caption}"_` : '🔓 *VIDEO REVELADO*'
-      await sock.sendMessage(from, { video: buf, caption }, sendOptions())
-    }
-  } catch (e) {
-    console.log('Error revelando viewOnce:', e.message)
-    if (e.message?.includes('empty media key') || e.message?.includes('derive')) {
-      await sendText(sock, from, '😭 No pude revelar — la media ya expiró o fue abierta. Debes usar */vo* *antes* de abrir el viewOnce.', [], 'vo')
-    } else if (e.message?.includes('404') || e.message?.includes('Gone')) {
-      await sendText(sock, from, '😭 La media ya no existe en los servidores de WhatsApp. Se borró o expiró.', [], 'vo')
-    } else {
-      await sendText(sock, from, `😭 No pude revelar eso (${e.message}). Intenta más rápido la próxima vez — los viewOnce expiran.`, [], 'vo')
-    }
-  }
+  await sendText(sock, from, '🚫 Este comando fue desactivado por seguridad.\nRevela tus viewOnce manualmente.', [], 'vo')
   return
 }
 
@@ -6757,7 +6728,7 @@ if (ownerOnlyCommands.has(comando) && !isOwner) {
     try {
       await sock.sendMessage(jid, { text: `📢 **\n\n${argText}` })
       enviados++
-      await delay(1000)
+      await delay(3000 + Math.random() * 2000) // 3-5s entre envíos para no parecer spam
     } catch {}
   }
   await sock.sendMessage(from, { text: `✅ Broadcast enviado a ${enviados} grupos.` }, sendOptions())
@@ -7513,8 +7484,10 @@ if (comando === 'play') {
     console.log('Error play:', e?.message)
     const errMsg = String(e?.message || '')
     let userMsg
-    if (errMsg.includes('Sign in') || errMsg.includes('confirm') || errMsg.includes('bot') || errMsg.includes('PIPED_ALL_FAILED')) {
-      userMsg = `⚠️ No se pudo descargar de YouTube ahora.\n\n⏳ Intenta de nuevo en unos minutos.`
+    if (errMsg.includes('NEEDS_COOKIES')) {
+      userMsg = `⚠️ YouTube requiere autenticación para descargar.\n\n🔑 Avísale a Ache que actualice las cookies del bot.`
+    } else if (errMsg.includes('Sign in') || errMsg.includes('confirm') || errMsg.includes('bot') || errMsg.includes('PIPED_ALL_FAILED')) {
+      userMsg = `⚠️ No se pudo descargar de YouTube ahora.\n\n⏳ Intenta de nuevo en unos minutos. Si sigue fallando, avísale a Ache.`
     } else if (errMsg.includes('NO_AUDIO_FILE') || errMsg.includes('no video') || errMsg.includes('No video')) {
       userMsg = `❌ No encontré resultados para *${query}*.\n\n💡 *Intenta:*\n• Ser más específico: artista + nombre de canción\n• Revisar si el nombre está bien escrito\n• Ejemplo: /play bad bunny titi me pregunto`
     } else if (errMsg.includes('HTTP Error 429') || errMsg.includes('Too Many Requests')) {
