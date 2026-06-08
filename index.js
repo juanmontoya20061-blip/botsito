@@ -4191,6 +4191,20 @@ if (msg.messageStubType === 32) {
   }
   const quien = dn(quienJid) // ahora sí puede resolver el LID
 
+  // Para distinguir demote real de "salida del grupo", verificar si el target
+  // sigue siendo participante del grupo
+  let currentMeta = null
+  try { currentMeta = await sock.groupMetadata(from) } catch {}
+  const participantSet = new Set()
+  if (currentMeta?.participants) {
+    for (const p of currentMeta.participants) {
+      const phone = resolvePhoneJid(p.id || p.lid || '') || p.id || ''
+      if (phone) participantSet.add(phone)
+      if (p.id) participantSet.add(p.id)
+      if (p.phoneNumber) participantSet.add(p.phoneNumber)
+    }
+  }
+
   for (const paramStr of params) {
     try {
       const data = JSON.parse(paramStr)
@@ -4199,6 +4213,19 @@ if (msg.messageStubType === 32) {
       const aQuien = dn(targetJid)
       const esPromote = data.admin === 'admin' || data.admin === 'superadmin'
       const esDemote = data.admin === null || data.admin === undefined
+
+      // Si es "demote" pero la persona YA NO está en el grupo, era una salida — no anunciar
+      if (esDemote && participantSet.size > 0) {
+        const targetResolvedJid = resolvePhoneJid(targetJid) || targetJid
+        const stillInGroup = participantSet.has(targetResolvedJid) ||
+                             participantSet.has(targetJid) ||
+                             participantSet.has(data.id) ||
+                             participantSet.has(data.phoneNumber)
+        if (!stillInGroup) {
+          console.log(`🚪 STUB 32 demote ignorado: ${aQuien} ya no está en el grupo (fue salida)`)
+          continue
+        }
+      }
 
       // Comparar por JID resuelto (no por display name que puede diferir)
       const quienResuelto = resolvePhoneJid(quienJid) || quienJid
@@ -9239,6 +9266,24 @@ if (comando === 'play') {
       }
     } catch {
       info = { title: query, uploader: 'Desconocido', channel: 'Desconocido', duration: '?', date: '?', ext: 'mp3', thumbnail: null, url: null, views: null }
+    }
+
+    // FALLBACK: Si yt-dlp no pudo extraer info pero tenemos un videoId de YouTube,
+    // usar oEmbed (público, sin auth) para obtener título y thumbnail confiables.
+    const isYoutubeUrl = /^https?:\/\/(www\.)?(youtube\.com|youtu\.be)\//i.test(search)
+    if (isYoutubeUrl && (info.title === query || info.uploader === 'Desconocido' || !info.thumbnail)) {
+      try {
+        const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(search)}&format=json`
+        const oe = await axios.get(oembedUrl, { timeout: 8000 })
+        if (oe.data?.title) {
+          info.title = oe.data.title
+          info.uploader = oe.data.author_name || info.uploader
+          info.channel = oe.data.author_name || info.channel
+          info.thumbnail = oe.data.thumbnail_url || info.thumbnail
+          info.url = info.url || search
+          console.log(`📺 Info enriquecida vía oEmbed: ${info.title}`)
+        }
+      } catch (e) { /* silencio, ya tenemos info parcial */ }
     }
 
     // Verificar duración — máximo 10 minutos
