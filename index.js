@@ -295,6 +295,93 @@ async function searchDuckDuckGo(query) {
 }
 
 // ============================================================
+// TRADUCCIONES (LLM con TTS multi-idioma)
+// ============================================================
+// Mapa de nombres de idiomas (en español/inglés) a códigos ISO para gTTS
+const LANG_CODES = {
+  // Español / Spanish
+  'español': 'es', 'spanish': 'es', 'castellano': 'es', 'es': 'es',
+  // Inglés / English
+  'inglés': 'en', 'ingles': 'en', 'english': 'en', 'en': 'en',
+  // Francés
+  'francés': 'fr', 'frances': 'fr', 'french': 'fr', 'fr': 'fr',
+  // Alemán
+  'alemán': 'de', 'aleman': 'de', 'german': 'de', 'de': 'de',
+  // Italiano
+  'italiano': 'it', 'italian': 'it', 'it': 'it',
+  // Portugués
+  'portugués': 'pt', 'portugues': 'pt', 'portuguese': 'pt', 'pt': 'pt', 'brasileño': 'pt-br',
+  // Japonés
+  'japonés': 'ja', 'japones': 'ja', 'japanese': 'ja', 'ja': 'ja', 'jp': 'ja',
+  // Coreano
+  'coreano': 'ko', 'korean': 'ko', 'ko': 'ko',
+  // Chino mandarín
+  'chino': 'zh-cn', 'mandarín': 'zh-cn', 'mandarin': 'zh-cn', 'chinese': 'zh-cn', 'zh': 'zh-cn',
+  // Árabe
+  'árabe': 'ar', 'arabe': 'ar', 'arabic': 'ar', 'ar': 'ar',
+  // Ruso
+  'ruso': 'ru', 'russian': 'ru', 'ru': 'ru',
+  // Holandés
+  'holandés': 'nl', 'holandes': 'nl', 'dutch': 'nl', 'nl': 'nl',
+  // Sueco
+  'sueco': 'sv', 'swedish': 'sv', 'sv': 'sv',
+  // Polaco
+  'polaco': 'pl', 'polish': 'pl', 'pl': 'pl',
+  // Turco
+  'turco': 'tr', 'turkish': 'tr', 'tr': 'tr',
+  // Griego
+  'griego': 'el', 'greek': 'el', 'el': 'el',
+  // Hindi
+  'hindi': 'hi', 'hindú': 'hi', 'hi': 'hi',
+  // Tailandés
+  'tailandés': 'th', 'tailandes': 'th', 'thai': 'th', 'th': 'th',
+  // Vietnamita
+  'vietnamita': 'vi', 'vietnamese': 'vi', 'vi': 'vi',
+  // Indonesio
+  'indonesio': 'id', 'indonesian': 'id', 'id': 'id',
+  // Hebreo
+  'hebreo': 'iw', 'hebrew': 'iw', 'iw': 'iw',
+  // Latín
+  'latín': 'la', 'latin': 'la', 'la': 'la',
+  // Catalán
+  'catalán': 'ca', 'catalan': 'ca', 'ca': 'ca',
+}
+
+// Detecta consulta de traducción.
+// Patrones: "cómo se dice X en [idioma]", "traduce X al [idioma]",
+//           "qué significa X en [idioma]", "X en [idioma]"
+function extractTranslationQuery(text) {
+  if (!text) return null
+  const t = String(text).trim()
+  if (t.length < 6 || t.length > 300) return null
+
+  const langKeys = Object.keys(LANG_CODES).join('|')
+  const patterns = [
+    // "cómo se dice X en Y"
+    new RegExp(`(?:c[oó]mo\\s+se\\s+dice|c[oó]mo\\s+se\\s+escribe|c[oó]mo\\s+digo)\\s+["']?(.+?)["']?\\s+(?:en|al)\\s+(${langKeys})\\b`, 'i'),
+    // "traduce X al Y" / "traducir X a Y"
+    new RegExp(`(?:traduce(?:me)?|traducir|tradu[ccz][ií][oó]n\\s+de)\\s+["']?(.+?)["']?\\s+(?:al|a|en)\\s+(${langKeys})\\b`, 'i'),
+    // "qué significa X en Y"
+    new RegExp(`(?:qu[eé]\\s+significa|significa(?:do\\s+de)?)\\s+["']?(.+?)["']?\\s+(?:en|del?)\\s+(${langKeys})\\b`, 'i'),
+    // "X en [idioma]" (forma corta)
+    new RegExp(`^!?\\s*["']?(.+?)["']?\\s+en\\s+(${langKeys})[?¿!¡.]?$`, 'i'),
+  ]
+
+  for (const re of patterns) {
+    const m = t.match(re)
+    if (m && m[1] && m[2]) {
+      const phrase = m[1].trim().replace(/[?¿!¡.]+$/, '').trim()
+      const langName = m[2].toLowerCase().trim()
+      const langCode = LANG_CODES[langName]
+      if (phrase.length > 0 && phrase.length < 200 && langCode) {
+        return { phrase, lang: langCode, langName }
+      }
+    }
+  }
+  return null
+}
+
+// ============================================================
 // MATEMÁTICAS (Newton API, gratis sin key)
 // ============================================================
 // Resuelve: derivadas, integrales, simplificar, factorizar, ceros, mínimos, máximos, tangentes
@@ -337,27 +424,42 @@ function extractMathQuery(text) {
 
   // Patrones: "[operación] [expresión]" o "[operación] de [expresión]"
   const patterns = [
-    // "deriva X" / "derivar X" / "derivada de X" / "derívame X"
-    /(?:deriv(?:a|ar|ada|ame|aremos|amos)?|d\/dx)\s+(?:de\s+)?(.+?)$/i,
-    // "integra X" / "integral de X" / "intégrame X"
-    /(?:integr(?:a|al|ar|ame|amos|emos)?)\s+(?:de\s+)?(.+?)$/i,
-    // "simplifica X"
-    /(?:simplifica(?:me)?(?:r)?)\s+(.+?)$/i,
-    // "factoriza X"
-    /(?:factoriza(?:me)?(?:r)?|factor\s+de)\s+(.+?)$/i,
-    // "ceros/raíces de X"
-    /(?:ceros|ra[ií]ces)\s+de\s+(.+?)$/i,
+    // Derivada
+    [/(?:deriv(?:a|ar|ada|ame|aremos|amos)?|d\/dx)\s+(?:de\s+)?(.+?)$/i, 'derive'],
+    // Integral
+    [/(?:integr(?:a|al|ar|ame|amos|emos)?)\s+(?:de\s+)?(.+?)$/i, 'integrate'],
+    // Simplificar
+    [/(?:simplifica(?:me)?(?:r)?)\s+(.+?)$/i, 'simplify'],
+    // Factorizar
+    [/(?:factoriza(?:me)?(?:r)?|factor\s+de)\s+(.+?)$/i, 'factor'],
+    // Ceros/raíces
+    [/(?:ceros|ra[ií]ces|soluciones)\s+de\s+(.+?)$/i, 'zeroes'],
+    // Logaritmo
+    [/(?:logaritmo|log)\s+(?:de\s+|base\s+)?(.+?)$/i, 'log'],
+    // Tangente
+    [/(?:tangente|tan)\s+(?:de\s+)?(.+?)$/i, 'tangent'],
+    // Seno
+    [/(?:seno|sen|sin|sine)\s+(?:de\s+)?(.+?)$/i, 'sine'],
+    // Coseno
+    [/(?:coseno|cos|cosine)\s+(?:de\s+)?(.+?)$/i, 'cosine'],
+    // Valor absoluto
+    [/(?:valor\s+absoluto|absoluto|abs)\s+(?:de\s+)?(.+?)$/i, 'abs'],
+    // Máximo
+    [/(?:m[aá]ximo|max)\s+(?:de\s+)?(.+?)$/i, 'maximum'],
+    // Mínimo
+    [/(?:m[ií]nimo|min)\s+(?:de\s+)?(.+?)$/i, 'minimum'],
+    // Área debajo (integral definida)
+    [/(?:[aá]rea\s+(?:debajo|bajo)\s+(?:de\s+)?(?:la\s+curva\s+)?)(.+?)$/i, 'area'],
   ]
-  const ops = ['derive', 'integrate', 'simplify', 'factor', 'zeroes']
-  for (let i = 0; i < patterns.length; i++) {
-    const m = t.match(patterns[i])
+  for (const [re, op] of patterns) {
+    const m = t.match(re)
     if (m && m[1]) {
       let expr = m[1].trim()
         .replace(/[?¿!¡.]+$/, '')
         .replace(/\s+/g, '')
         .replace(/×/g, '*').replace(/÷/g, '/')
       if (expr.length > 0 && expr.length < 200) {
-        return { op: ops[i], expr }
+        return { op, expr }
       }
     }
   }
@@ -2468,15 +2570,16 @@ async function generateGTTSChunk(text, lang = 'es') {
   })
 }
 
-async function textToSpeech(text) {
+async function textToSpeech(text, lang = 'es') {
   const tmpFiles = []
   try {
     const chunks = splitTextForTTS(text, 500)
     if (!chunks.length) return null
     console.log(`🎙️ TTS: ${chunks.length} chunk(s), total ${text.length} chars`)
 
-    // Intentar primero Orpheus (mejor calidad) en paralelo
-    let useGTTS = Date.now() < orpheusBlockedUntil
+    // Si el idioma NO es español, forzar gTTS (Orpheus solo funciona bien en es/ar)
+    const isNonSpanish = lang && lang !== 'es' && lang !== 'es-es'
+    let useGTTS = isNonSpanish || Date.now() < orpheusBlockedUntil
     let audioBuffers = []
     let audioFormat = 'wav'
 
@@ -2491,12 +2594,12 @@ async function textToSpeech(text) {
         console.log('🎙️ Orpheus no completo, usando gTTS como fallback')
       }
     } else {
-      console.log('🎙️ Orpheus bloqueado, usando gTTS directamente')
+      console.log(`🎙️ Usando gTTS (lang=${lang})`)
     }
 
-    // Fallback a gTTS
+    // Fallback a gTTS con idioma específico
     if (useGTTS) {
-      const mp3Buffers = await Promise.all(chunks.map(c => generateGTTSChunk(c, 'es')))
+      const mp3Buffers = await Promise.all(chunks.map(c => generateGTTSChunk(c, lang || 'es')))
       const valid = mp3Buffers.filter(b => b && b.length > 100)
       if (!valid.length) {
         console.log('❌ gTTS también falló')
@@ -4590,8 +4693,10 @@ return
     const chatMsgClean = audioRequested ? stripAudioInstruction(chatMsg) : chatMsg
     console.log(`🎙️ audioRequested=${audioRequested} chatMsg="${chatMsg.slice(0,80)}" clean="${chatMsgClean.slice(0,60)}"`)
 
-    // ── BÚSQUEDA WEB / LETRAS / MATES si la pregunta lo requiere ──
+    // ── BÚSQUEDA WEB / LETRAS / MATES / TRADUCCIONES si la pregunta lo requiere ──
     let webInfo = ''
+    // ttsLang: idioma para el TTS si pidió audio (default español)
+    let ttsLang = 'es'
 
     // 0a) MATEMÁTICAS: derivar, integrar, factorizar, simplificar
     if (!webInfo) {
@@ -4600,12 +4705,28 @@ return
         try {
           const mathRes = await solveMath(mathQuery.op, mathQuery.expr)
           if (mathRes?.result !== undefined) {
-            const opNames = { derive: 'derivada', integrate: 'integral', simplify: 'simplificación', factor: 'factorización', zeroes: 'ceros/raíces' }
+            const opNames = { derive: 'derivada', integrate: 'integral', simplify: 'simplificación', factor: 'factorización', zeroes: 'ceros/raíces', log: 'logaritmo', tangent: 'tangente', sine: 'seno', cosine: 'coseno', abs: 'valor absoluto', maximum: 'máximo', minimum: 'mínimo', area: 'área bajo la curva' }
             const opName = opNames[mathRes.operation] || mathRes.operation
             webInfo = `\n\n🧮 RESULTADO MATEMÁTICO EXACTO (Newton API):\n${opName} de "${mathRes.expression}" = ${mathRes.result}\n\nPresenta este resultado al usuario con tu personalidad. Puedes explicar el paso a paso si quieres. NO inventes otro resultado — usa ESTE que es matemáticamente correcto.`
             console.log(`🧮 Math: ${mathRes.operation}(${mathRes.expression}) = ${mathRes.result}`)
           }
         } catch (e) { console.log('Error math:', e.message) }
+      }
+    }
+
+    // 0b) TRADUCCIONES: "cómo se dice X en Y" / "traduce X al Y"
+    if (!webInfo) {
+      const transQuery = extractTranslationQuery(chatMsgClean)
+      if (transQuery) {
+        // Si pidió audio, el TTS debe usar el idioma destino para que suene correcto
+        if (audioRequested) ttsLang = transQuery.lang
+        webInfo = `\n\n🌐 PEDIDO DE TRADUCCIÓN:
+- Texto a traducir: "${transQuery.phrase}"
+- Idioma destino: ${transQuery.langName} (código ${transQuery.lang})
+${audioRequested ? '- IMPORTANTE: el usuario quiere AUDIO. Tu respuesta será leída en voz alta en ' + transQuery.langName + '. ENTONCES tu respuesta debe contener PRINCIPALMENTE la traducción en ' + transQuery.langName + ' (NO en español). Da SOLO la traducción, sin explicaciones largas, máximo una frase corta extra.' : '- Da la traducción al ' + transQuery.langName + ' y opcionalmente cómo se pronuncia + explicación breve con tu personalidad.'}
+
+NO uses traductores genéricos — usa tu conocimiento experto del idioma. Si es japonés/chino/coreano/árabe usa los caracteres nativos${audioRequested ? ' (gTTS los pronunciará correctamente)' : ' Y agrega romanización entre paréntesis'}.`
+        console.log(`🌐 Traducción: "${transQuery.phrase}" → ${transQuery.langName} (${transQuery.lang})${audioRequested ? ' [AUDIO]' : ''}`)
       }
     }
 
@@ -4760,8 +4881,8 @@ const extraMentions = mentionResult.mentions
 if (audioRequested) {
   let sentAudio = false
   try {
-    console.log(`🎙️ Generando TTS — texto: ${reply.length} chars`)
-    const audioBuf = await textToSpeech(reply)
+    console.log(`🎙️ Generando TTS — texto: ${reply.length} chars, lang=${ttsLang}`)
+    const audioBuf = await textToSpeech(reply, ttsLang)
     if (audioBuf && audioBuf.length > 1000) {
       console.log(`🎙️ Audio OK: ${audioBuf.length} bytes → enviando`)
       await sock.sendMessage(from, {
