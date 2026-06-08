@@ -3980,11 +3980,24 @@ const imgMsg = content.imageMessage ||
   const picQuery = !stickerMsg && !imgMsg ? extractProfilePicQuery(chatMsg, userMentions, hasBotMention, replyTargetForPic) : null
   if (picQuery) {
     try {
-      let targetJid, targetLabel
-      if (picQuery.mode === 'self') { targetJid = sender; targetLabel = 'tuya' }
-      else if (picQuery.mode === 'bot') { targetJid = botJidsForMention[0] || sock.user?.id; targetLabel = 'mía (del bot)' }
-      else if (picQuery.mode === 'reply') { targetJid = picQuery.target; targetLabel = `de @${dn(targetJid)} (al que respondiste)` }
-      else { targetJid = picQuery.target; targetLabel = `de @${dn(targetJid)}` }
+      let targetJid, targetLabel, targetName
+      if (picQuery.mode === 'self') {
+        targetJid = sender
+        targetName = nick
+        targetLabel = 'tuya (del usuario que te habla)'
+      } else if (picQuery.mode === 'bot') {
+        targetJid = botJidsForMention[0] || sock.user?.id
+        targetName = 'tú'
+        targetLabel = 'tuya propia (del bot)'
+      } else if (picQuery.mode === 'reply') {
+        targetJid = picQuery.target
+        targetName = dn(targetJid) || 'esa persona'
+        targetLabel = `de ${targetName} (al usuario al que respondió)`
+      } else {
+        targetJid = picQuery.target
+        targetName = dn(targetJid) || 'esa persona'
+        targetLabel = `de ${targetName}`
+      }
 
       const picBuf = await getProfilePicBuffer(sock, targetJid)
       if (!picBuf) {
@@ -4002,13 +4015,15 @@ const imgMsg = content.imageMessage ||
       let picPng = picBuf
       try { picPng = await sharp(picBuf).resize(512, 512, { fit: 'inside' }).png().toBuffer() } catch {}
       const b64 = picPng.toString('base64')
+
+      const lengthRule = 'REGLAS DE LONGITUD CRÍTICAS: Máximo 3 oraciones COMPLETAS. Cada oración debe terminar con punto. NUNCA dejes una oración a la mitad. Si vas a quedarte sin espacio, prefieres ser MÁS CORTO pero terminar bien la última idea. Mejor 2 oraciones completas que 4 cortadas.'
       const visionPrompt = picQuery.mode === 'bot'
-        ? `Esta es TU PROPIA foto de perfil. Descríbela con orgullo y sarcasmo, como si te miraras al espejo. Comenta el estilo, el outfit, lo que se vea. No digas "no tengo foto" — la estás viendo. Máximo 3-4 oraciones.`
-        : `Opina sobre la foto de perfil ${targetLabel}. Sé descriptivo, sarcástico (sin pasarte si es Ache), comenta lo que ves: ropa, pose, ambiente, vibra. Máximo 3-4 oraciones.`
+        ? `Esta es TU PROPIA foto de perfil. Descríbela con orgullo y sarcasmo, como si te miraras al espejo. Comenta el estilo, el outfit, lo que se vea. NO digas "no tengo foto" — la estás viendo. ${lengthRule}`
+        : `Opina sobre la foto de perfil ${targetLabel}. La persona se llama ${targetName}. Sé descriptivo y sarcástico (sin pasarte si es Ache), comenta lo que ves: ropa, pose, ambiente, vibra, expresión. ${lengthRule}`
 
       const completion = await groqChatWithFallback({
         model: 'meta-llama/llama-4-scout-17b-16e-instruct',
-        max_tokens: 300,
+        max_tokens: 450,
         messages: [
           { role: 'system', content: SYSTEM_PROMPT + '\n\n' + visionPrompt },
           { role: 'user', content: [
@@ -4017,7 +4032,23 @@ const imgMsg = content.imageMessage ||
           ]}
         ]
       })
-      const reply = sanitizeForAI(completion.choices[0]?.message?.content) || 'No supe qué decir de esa foto 😏'
+      let reply = sanitizeForAI(completion.choices[0]?.message?.content) || 'No supe qué decir de esa foto 😏'
+
+      // Si la respuesta termina abruptamente (sin punto final), recortar a la última frase completa
+      reply = reply.trim()
+      if (reply && !/[.!?…)"'»]$/.test(reply)) {
+        const lastSentenceEnd = Math.max(
+          reply.lastIndexOf('.'),
+          reply.lastIndexOf('!'),
+          reply.lastIndexOf('?'),
+          reply.lastIndexOf('…')
+        )
+        if (lastSentenceEnd > 30) {
+          reply = reply.slice(0, lastSentenceEnd + 1).trim()
+        } else {
+          reply = reply + '.'
+        }
+      }
       await sock.sendMessage(from, { text: reply, mentions: [sender, targetJid].filter(Boolean) }, sendOptions())
       addToMemory(from, 'Botsito', reply, 'bot', meta?.subject || '')
       console.log(`📸 Foto perfil (${picQuery.mode}) analizada`)
