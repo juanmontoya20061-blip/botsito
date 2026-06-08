@@ -174,8 +174,43 @@ function sanitizeForAI(text) {
   return text
     .replace(/\d{10,20}@(lid|s\.whatsapp\.net)/g, '') // quitar JIDs crudos
     .replace(/\(JID\s*[^)]*\)/gi, '')                  // quitar "(JID xxx)"
-    .replace(/@\d{12,20}/g, '')                        // quitar @LID desnudos
+    // NOTE: ya NO quitamos @\d+ porque ahora se usan para menciones legítimas.
+    // Si la IA usa @número, lo dejamos pasar para que post-process lo convierta en mention real.
     .replace(/\s{2,}/g, ' ')                           // limpiar espacios dobles
+}
+
+// Extrae todas las menciones @número de un texto y devuelve los JIDs correspondientes.
+// También sanitiza @números que NO estén en la lista de válidos para evitar leak de IDs.
+// validNumbers: Set de strings de dígitos válidos (teléfonos del grupo).
+function processMentionsInText(text, validNumbers = null) {
+  if (!text) return { text, mentions: [] }
+  const mentions = new Set()
+  let cleaned = String(text)
+
+  // Patrón: @ seguido de 7 a 20 dígitos
+  cleaned = cleaned.replace(/@(\d{7,20})/g, (match, num) => {
+    if (validNumbers && !validNumbers.has(num)) {
+      // No está en la lista — quitar la mención
+      return ''
+    }
+    mentions.add(`${num}@s.whatsapp.net`)
+    return `@${num}`
+  })
+
+  // Limpiar espacios dobles que pudieron quedar
+  cleaned = cleaned.replace(/\s{2,}/g, ' ').replace(/\s+([.,;!?])/g, '$1').trim()
+  return { text: cleaned, mentions: Array.from(mentions) }
+}
+
+// Devuelve Set de números válidos del grupo (admins + miembros) para validar menciones de la IA
+function getGroupValidMentionNumbers(meta) {
+  const nums = new Set()
+  if (!meta?.participants) return nums
+  for (const p of meta.participants) {
+    const num = getMentionNumber(p)
+    if (num) nums.add(num)
+  }
+  return nums
 }
 
 // ============================================================
@@ -716,6 +751,23 @@ function getBestParticipantName(participant) {
   return dn(jidForLookup) || ''
 }
 
+// Resuelve el número (digits) que debe usarse para una mención.
+// Para LIDs intenta convertir a teléfono real; si no, usa los digits del id.
+function getMentionNumber(participant) {
+  if (!participant) return ''
+  const rawId = participant.id || participant.lid || participant.phoneNumber || ''
+  if (!rawId) return ''
+  // Resolver LID a phone si es posible
+  const resolved = (typeof resolvePhoneJid === 'function' ? resolvePhoneJid(rawId) : rawId) || rawId
+  return String(resolved).split('@')[0].split(':')[0].replace(/\D/g, '')
+}
+
+// Devuelve el JID para usar en `mentions: [...]` de sendMessage.
+function getMentionJid(participant) {
+  const num = getMentionNumber(participant)
+  return num ? `${num}@s.whatsapp.net` : ''
+}
+
 function buildGroupInfoBlock(from, meta) {
   if (!meta) return ''
   const subject = meta.subject || ''
@@ -724,11 +776,12 @@ function buildGroupInfoBlock(from, meta) {
   const admins = participants.filter(p => p.admin === 'admin' || p.admin === 'superadmin')
   const members = participants.filter(p => !p.admin)
 
-  // Obtener nombres reales (no números)
-  const adminEntries = admins.slice(0, 15).map(p => {
-    const name = getBestParticipantName(p)
-    return name
-  }).filter(n => n && n.length > 0)
+  // Obtener nombres + números para que la IA pueda mencionarlos con @número
+  const adminEntries = admins.slice(0, 20).map(p => {
+    const name = getBestParticipantName(p) || 'Sin nombre'
+    const num = getMentionNumber(p)
+    return { name, num }
+  }).filter(e => e.num)
 
   const memberCount = members.length
   const totalCount = participants.length
@@ -737,8 +790,9 @@ function buildGroupInfoBlock(from, meta) {
   if (desc) parts.push(`Descripción del grupo: ${String(desc).slice(0, 300)}`)
   parts.push(`Total de miembros: ${totalCount}.`)
   if (adminEntries.length) {
-    parts.push(`Administradores (${admins.length} en total): ${adminEntries.join(', ')}.`)
-    parts.push(`Al mencionar a los admins usa SOLO sus nombres/apodos, NUNCA números de teléfono ni IDs.`)
+    const formatted = adminEntries.map(e => `${e.name} (puedes mencionarlo escribiendo @${e.num})`).join('\n  • ')
+    parts.push(`Administradores (${admins.length} en total):\n  • ${formatted}`)
+    parts.push(`Cuando quieras mencionar a alguien, USA EL FORMATO @número (ejemplo: "saludos @${adminEntries[0].num}"). NUNCA inventes números — usa SOLO los de la lista de arriba. WhatsApp convertirá @número en mención clickeable automáticamente.`)
   }
   parts.push(`Miembros normales (no admins): ${memberCount}.`)
   return parts.join('\n')
@@ -4337,7 +4391,13 @@ return
       max_tokens: maxTokens,
       temperature: 0.9,
     })
-const reply = sanitizeForAI(completion.choices[0]?.message?.content) || 'El sistema no supo qué decir... raro 😏'
+let reply = sanitizeForAI(completion.choices[0]?.message?.content) || 'El sistema no supo qué decir... raro 😏'
+
+// Procesar menciones @número que la IA haya usado para que se renderice como clickeable
+const validMentionNums = groupMetaForPrompt ? getGroupValidMentionNumbers(groupMetaForPrompt) : null
+const mentionResult = processMentionsInText(reply, validMentionNums)
+reply = mentionResult.text
+const extraMentions = mentionResult.mentions
 
 // Si el usuario pidió respuesta en audio, generar TTS (sin límite de longitud)
 if (audioRequested) {
@@ -4374,7 +4434,7 @@ if (audioRequested) {
       if (fbBuf && fbBuf.length > 1000) {
         await sock.sendMessage(from, { audio: fbBuf, mimetype: 'audio/ogg; codecs=opus', ptt: true }, sendOptions())
         // Pero también mando el texto real (porque la pregrabada solo dice "no pude")
-        await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
+        await sock.sendMessage(from, { text: reply, mentions: [sender, ...extraMentions] }, sendOptions())
         addToMemory(from, 'Botsito', reply, 'bot')
         sentAudio = true
         console.log('🎙️ Audio fallback (pregrabada) + texto real')
@@ -4384,11 +4444,11 @@ if (audioRequested) {
 
   // Si TODO falló, al menos mandar el texto
   if (!sentAudio) {
-    await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
+    await sock.sendMessage(from, { text: reply, mentions: [sender, ...extraMentions] }, sendOptions())
     addToMemory(from, 'Botsito', reply, 'bot')
   }
 } else {
-  await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
+  await sock.sendMessage(from, { text: reply, mentions: [sender, ...extraMentions] }, sendOptions())
   addToMemory(from, 'Botsito', reply, 'bot')
 }
 
