@@ -447,7 +447,7 @@ function extractSummarizeQuery(text, hasQuotedDocument, hasQuotedText, youtubeUr
 // ============================================================
 // Las más recientes ARRIBA. Mantener máx 15 para que el mensaje sea legible.
 const RECENT_FEATURES = [
-  { fecha: '2026-06-09', emoji: '🧠', titulo: 'Base de datos: el bot recuerda cada mensaje (texto y audio) de cada usuario en todos los grupos. Pregúntale /quien Emily' },
+  { fecha: '2026-06-09', emoji: '🧠', titulo: 'Base de datos: el bot recuerda cada mensaje (texto y audio) de cada usuario en todos los grupos.' },
   { fecha: '2026-06-09', emoji: '📊', titulo: 'Estadísticas profundas (/miperfil): palabras top, hora pico, vibra, emojis favoritos, top interacciones' },
   { fecha: '2026-06-09', emoji: '🌙', titulo: 'Resumen automático diario a las 23:00 del grupo (admin: /resumendiario on|off|test)' },
   { fecha: '2026-06-09', emoji: '🤝', titulo: 'Bienvenida personalizada: si te conozco de otro grupo, te saludo distinto' },
