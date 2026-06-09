@@ -4894,9 +4894,15 @@ if (chatMsg && !ownMessage) {
     }
 
     // 🆕 RESUMEN DE PDF / YOUTUBE
-    const youtubeUrl = extractYoutubeId(chatMsg)
+    // Buscar link de YouTube en: el chatMsg propio, el quoted text, el quoted caption
+    const quotedTextForYT = content.extendedTextMessage?.contextInfo?.quotedMessage?.conversation ||
+                            content.extendedTextMessage?.contextInfo?.quotedMessage?.extendedTextMessage?.text ||
+                            content.extendedTextMessage?.contextInfo?.quotedMessage?.imageMessage?.caption ||
+                            content.extendedTextMessage?.contextInfo?.quotedMessage?.videoMessage?.caption || ''
+    const youtubeUrl = extractYoutubeId(chatMsg) || extractYoutubeId(quotedTextForYT)
     const isPdf = quotedDocument && /\.pdf$/i.test(quotedDocument.fileName || '')
-    const summarizeQuery = extractSummarizeQuery(chatMsg, !!isPdf, !!content.extendedTextMessage?.contextInfo?.quotedMessage?.conversation, youtubeUrl)
+    const summarizeQuery = extractSummarizeQuery(chatMsg, !!isPdf, !!quotedTextForYT, youtubeUrl)
+    if (youtubeUrl) console.log(`🎥 YouTube URL detectada: ${youtubeUrl}`)
     if (summarizeQuery) {
       try {
         let sourceText = ''
