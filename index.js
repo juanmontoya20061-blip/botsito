@@ -295,6 +295,70 @@ async function searchDuckDuckGo(query) {
 }
 
 // ============================================================
+// FÚTBOL (TheSportsDB, gratis sin API key)
+// ============================================================
+async function searchFootballTeam(teamName) {
+  try {
+    const url = `https://www.thesportsdb.com/api/v1/json/3/searchteams.php?t=${encodeURIComponent(teamName)}`
+    const r = await axios.get(url, { timeout: 10000, headers: WEB_HEADERS })
+    const teams = (r.data?.teams || []).filter(t => t.strSport === 'Soccer')
+    return teams[0] || null
+  } catch (e) {
+    console.log('Error search team:', e.message?.slice(0, 100))
+    return null
+  }
+}
+
+async function getTeamNextEvents(teamId) {
+  try {
+    const r = await axios.get(`https://www.thesportsdb.com/api/v1/json/3/eventsnext.php?id=${teamId}`, { timeout: 10000, headers: WEB_HEADERS })
+    return r.data?.events || []
+  } catch (e) { return [] }
+}
+
+async function getTeamLastEvents(teamId) {
+  try {
+    const r = await axios.get(`https://www.thesportsdb.com/api/v1/json/3/eventslast.php?id=${teamId}`, { timeout: 10000, headers: WEB_HEADERS })
+    return r.data?.results || []
+  } catch (e) { return [] }
+}
+
+// Detecta consultas de fútbol y devuelve { type, team } o null
+function extractFootballQuery(text) {
+  if (!text) return null
+  const t = String(text).trim()
+  if (t.length < 6 || t.length > 200) return null
+
+  // "próximo partido de X" / "siguiente juego de X"
+  let m = t.match(/(?:pr[oó]ximo|siguiente|cu[aá]ndo\s+juega|cu[aá]l\s+es\s+el\s+pr[oó]ximo)\s+(?:partido|juego|encuentro|cotejo)?\s*(?:de|del)\s+(.+?)[?¿!¡.]?$/i)
+  if (m) return { type: 'next', team: m[1].trim() }
+
+  // "último partido de X" / "cómo le fue a X"
+  m = t.match(/(?:[uú]ltimo|anterior|c[oó]mo\s+(?:le\s+)?fue\s+a)\s+(?:partido|juego|resultado)?\s*(?:de|del|a)\s+(.+?)[?¿!¡.]?$/i)
+  if (m) return { type: 'last', team: m[1].trim() }
+
+  // "resultados de X" / "resultado del X"
+  m = t.match(/(?:resultados?|score)\s+(?:de|del)\s+(.+?)[?¿!¡.]?$/i)
+  if (m) return { type: 'last', team: m[1].trim() }
+
+  return null
+}
+
+async function getFootballInfo(query) {
+  const team = await searchFootballTeam(query.team)
+  if (!team) return null
+  const teamId = team.idTeam
+  const teamName = team.strTeam
+  if (query.type === 'next') {
+    const events = await getTeamNextEvents(teamId)
+    return { team: teamName, events: events.slice(0, 3), type: 'next' }
+  } else {
+    const events = await getTeamLastEvents(teamId)
+    return { team: teamName, events: events.slice(0, 3), type: 'last' }
+  }
+}
+
+// ============================================================
 // TRADUCCIONES (LLM con TTS multi-idioma)
 // ============================================================
 // Mapa de nombres de idiomas (en español/inglés) a códigos ISO para gTTS
@@ -1051,7 +1115,8 @@ CAPACIDADES (NO digas que NO puedes hacerlas):
 
   return [
     preset.body,
-    `Tu creador se llama Ache. Usuario actual: ${nick}.`,
+    `⚠️ EL USUARIO QUE TE HABLA AHORA ES: ${nick}. Respóndele a ${nick}, no a otros usuarios del grupo. Si vas a mencionar a alguien (@), DEBE ser ${nick} u otra persona específicamente relevante a la pregunta. NO menciones a usuarios random del grupo solo por completar la respuesta.`,
+    `Tu creador se llama Ache.`,
     groupInfo || `Grupo: ${groupName}.`,
     getCurrentDateTimeBlock(sender),
     profilePicBlock,
@@ -4124,7 +4189,48 @@ const _stubFrom = chatJidFromMessage(msg)
 const _stubIsGroup = isGroupJid(_stubFrom)
 if (msg.messageStubType && _stubIsGroup && CONFIG.onlyPriorityGroups && !isPriorityGroupJid(_stubFrom)) {
   // Grupo no autorizado — ignorar stubs silenciosamente
-  if (msg.messageStubType === 29 || msg.messageStubType === 30 || msg.messageStubType === 32) return
+  if ([28, 29, 30, 32].includes(msg.messageStubType)) return
+}
+
+// ── EXPULSADO POR ADMIN (STUB 28) ─────────────────────────
+// Distingue expulsión de salida voluntaria. msg.key.participant es el admin.
+if (msg.messageStubType === 28) {
+  const from = chatJidFromMessage(msg)
+  const adminJid = msg.key.participant || ''
+  const adminName = dn(adminJid)
+  const params = msg.messageStubParameters || []
+  for (const paramStr of params) {
+    try {
+      let kickedJid = ''
+      if (typeof paramStr === 'string') {
+        if (paramStr.trim().startsWith('{')) {
+          const data = JSON.parse(paramStr)
+          if (data.id && data.phoneNumber) addLidMapping(data.id, data.phoneNumber)
+          kickedJid = data.phoneNumber || data.id || ''
+        } else {
+          kickedJid = paramStr.includes('@') ? paramStr : `${paramStr}@s.whatsapp.net`
+        }
+      }
+      if (!kickedJid) continue
+      const kickedName = dn(kickedJid)
+      // Marcar para que el handler de 'remove' del group-participants.update no duplique
+      recentlyKicked.add(kickedJid)
+      setTimeout(() => recentlyKicked.delete(kickedJid), 10000)
+
+      const lineas = [
+        `🥾 *@${adminName}* expulsó a *@${kickedName}*\nLa purga continúa. El grupo selecciona sus miembros con criterio 💀`,
+        `⚔️ *@${adminName}* sacó a *@${kickedName}* del grupo\nUn admin con autoridad. El que no aporta se va 🔥`,
+        `🚪 *@${adminName}* dijo "fuera" y *@${kickedName}* tuvo que irse\nJusticia administrativa aplicada 😈`,
+      ]
+      await sock.sendMessage(from, {
+        text: pick(lineas),
+        mentions: [adminJid, kickedJid].filter(Boolean)
+      }, sendOptions()).catch(() => {})
+    } catch (e) {
+      console.log('Error STUB 28:', e.message)
+    }
+  }
+  return
 }
 
 // ── PROMOTE / DEMOTE ──────────────────────────────────────
@@ -4137,9 +4243,23 @@ if (msg.messageStubType === 29 || msg.messageStubType === 30) {
 
   for (const paramStr of params) {
     try {
-      const aQuienJid = typeof paramStr === 'string'
-        ? (paramStr.includes('@') ? paramStr : `${paramStr}@s.whatsapp.net`)
-        : ''
+      // WhatsApp puede enviar el parámetro como JID directo o como JSON.
+      // Probar parseo JSON primero, fallback a JID directo.
+      let aQuienJid = ''
+      if (typeof paramStr === 'string') {
+        if (paramStr.trim().startsWith('{')) {
+          // Es JSON: extraer phoneNumber/id
+          try {
+            const data = JSON.parse(paramStr)
+            if (data.id && data.phoneNumber) addLidMapping(data.id, data.phoneNumber)
+            aQuienJid = data.phoneNumber || data.id || ''
+          } catch { aQuienJid = '' }
+        } else {
+          // JID directo (formato viejo)
+          aQuienJid = paramStr.includes('@') ? paramStr : `${paramStr}@s.whatsapp.net`
+        }
+      }
+      if (!aQuienJid) continue
       const aQuien = dn(aQuienJid)
 
       // Comparar por JID resuelto para detectar mismo usuario (LID vs phone)
@@ -4838,6 +4958,25 @@ return
             console.log(`🧮 Math: ${mathRes.operation}(${mathRes.expression}) = ${mathRes.result}`)
           }
         } catch (e) { console.log('Error math:', e.message) }
+      }
+    }
+
+    // 0aa) FÚTBOL: próximo/último partido de [equipo]
+    if (!webInfo) {
+      const footballQuery = extractFootballQuery(chatMsgClean)
+      if (footballQuery) {
+        try {
+          const result = await getFootballInfo(footballQuery)
+          if (result && result.events.length > 0) {
+            const formatted = result.events.map(e => {
+              const date = e.dateEvent ? `${e.dateEvent} ${e.strTime || ''}`.trim() : '?'
+              const score = (e.intHomeScore !== null && e.intAwayScore !== null) ? ` (${e.intHomeScore}-${e.intAwayScore})` : ''
+              return `${e.strEvent || '?'} — ${date}${score}${e.strLeague ? ` [${e.strLeague}]` : ''}`
+            }).join('\n')
+            webInfo = `\n\n⚽ FÚTBOL (TheSportsDB) — ${result.type === 'next' ? 'PRÓXIMOS' : 'ÚLTIMOS'} partidos de ${result.team}:\n${formatted}\n\nPresenta esta info al usuario con tu personalidad. Comenta lo que veas (rivalidad, liga, etc).`
+            console.log(`⚽ Fútbol: ${result.team} (${result.type}) → ${result.events.length} eventos`)
+          }
+        } catch (e) { console.log('Error fútbol:', e.message) }
       }
     }
 
