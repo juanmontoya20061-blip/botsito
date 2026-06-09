@@ -9133,6 +9133,7 @@ if (comando === 'karma') {
             // ── NARRADOR ON/OFF ────────────────────────────
 if (comando === 'stats') {
   if (!isGroup) { await sendText(sock, from, 'Stats solo funciona en grupos.', [], 'stats'); return }
+  await ensureGroupMeta()
   const state = getGroupState(from)
   const totals = state.stats.totals
   const today = state.stats.days[todayKey()] || { messages: 0, users: {} }
@@ -9173,13 +9174,45 @@ if (comando === 'stats') {
   const topPalabras = [...wordCount.entries()].sort((a,b) => b[1]-a[1]).slice(0, 5)
 
   // Tasas
+  // Texto normal = mensajes que NO son media (audio/img/sticker/doc) NI comandos
+  const totalMedia = (totals.audio || 0) + (totals.images || 0) + (totals.stickers || 0) + (totals.documents || 0)
+  const textoNormal = Math.max(0, (totals.messages || 0) - totalMedia - (totals.commands || 0))
+  const ratioTexto = totals.messages ? Math.round(textoNormal / totals.messages * 100) : 0
   const ratioAudio = totals.messages ? Math.round((totals.audio || 0) / totals.messages * 100) : 0
   const ratioImg = totals.messages ? Math.round((totals.images || 0) / totals.messages * 100) : 0
+  const ratioStk = totals.messages ? Math.round((totals.stickers || 0) / totals.messages * 100) : 0
+  const ratioDoc = totals.messages ? Math.round((totals.documents || 0) / totals.messages * 100) : 0
   const ratioCmd = totals.messages ? Math.round((totals.commands || 0) / totals.messages * 100) : 0
 
   // Día más activo (últimos 7d)
   const dias = Object.entries(state.stats.days || {}).sort((a,b) => b[0].localeCompare(a[0])).slice(0, 7)
   const diaPico = dias.sort((a,b) => (b[1]?.messages || 0) - (a[1]?.messages || 0))[0]
+
+  // 👥 ACTIVOS vs INACTIVOS hoy
+  const myJid = safeNormalizeJid(sock.user?.id || '')
+  const myKey = myJid.split('@')[0].split(':')[0]
+  const todayUserCount = Object.keys(today.users || {}).length
+  let totalMembers = 0
+  let activosHoy = 0
+  let inactivosHoy = 0
+  if (meta?.participants) {
+    const membersSet = new Set()
+    for (const p of meta.participants) {
+      const resolved = resolvePhoneJid(p.id) || p.id
+      const k = resolved.split('@')[0].split(':')[0]
+      if (k && k !== myKey) membersSet.add(k)
+    }
+    totalMembers = membersSet.size
+    // Activos hoy = los que aparecen en today.users (resolviendo LIDs)
+    const activosSet = new Set()
+    for (const statKey of Object.keys(today.users || {})) {
+      const resolved = resolvePhoneJid(statKey) || statKey
+      const k = resolved.split('@')[0].split(':')[0]
+      if (k && k !== myKey && membersSet.has(k)) activosSet.add(k)
+    }
+    activosHoy = activosSet.size
+    inactivosHoy = Math.max(0, totalMembers - activosHoy)
+  }
 
   const cuerpo =
 `📊 *STATS DEL GRUPO*
@@ -9195,11 +9228,18 @@ Hora pico: *${String(horaPico).padStart(2,'0')}:00* (${pctHoraPico}% de la activ
 ${diaPico ? `Día más activo: *${diaPico[0]}* (${diaPico[1].messages} msgs)` : ''}
 
 *📁 TIPOS DE MENSAJE*
-Audios: ${totals.audio || 0} (${ratioAudio}%)
-Imágenes: ${totals.images || 0} (${ratioImg}%)
-Stickers: ${totals.stickers || 0}
-Documentos: ${totals.documents || 0}
-Comandos: ${totals.commands || 0} (${ratioCmd}%)
+📝 Texto normal: ${textoNormal} (${ratioTexto}%)
+🎙️ Audios: ${totals.audio || 0} (${ratioAudio}%)
+🖼️ Imágenes: ${totals.images || 0} (${ratioImg}%)
+🎴 Stickers: ${totals.stickers || 0} (${ratioStk}%)
+📄 Documentos: ${totals.documents || 0} (${ratioDoc}%)
+⚡ Comandos: ${totals.commands || 0} (${ratioCmd}%)
+
+*👥 MIEMBROS HOY*
+Total miembros: *${totalMembers}*
+🟢 Activos hoy: *${activosHoy}*
+⚪ Sin actividad hoy: *${inactivosHoy}*
+_Usa /actividad para ver la lista completa_
 
 *🔤 PALABRAS TOP (7d)*
 ${topPalabras.length ? topPalabras.map(([w, c], i) => `${i+1}. *${w}* (${c})`).join('\n') : '_sin datos_'}
