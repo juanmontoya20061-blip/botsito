@@ -3161,9 +3161,9 @@ async function youtubeWebSearch(query) {
     const seen = new Set()
     for (const m of r.data.matchAll(/"videoId":"([a-zA-Z0-9_-]{11})"/g)) {
       if (!seen.has(m[1])) { seen.add(m[1]); ids.push(m[1]) }
-      if (ids.length >= 5) break
+      if (ids.length >= 3) break  // 3 candidatos suficientes — más es perder tiempo
     }
-    return ids // devolver hasta 5 candidatos
+    return ids
   } catch (e) {
     console.log('youtubeWebSearch error:', e.message?.slice(0, 100))
     return []
@@ -3196,8 +3196,9 @@ async function downloadViaYtDlp(query, cookiesFile) {
   const baseFlags = [
     '--no-check-certificates', '--no-playlist', '--no-warnings', '--socket-timeout', '30',
     // Múltiples player_clients en cascada (yt-dlp prueba el siguiente si uno falla)
-    // NO especificar player_client — dejar que yt-dlp nightly use sus defaults
-    // (las versiones nightly ajustan los clients según lo que funciona ese día)
+    // player_client mediaconnect: el que históricamente más ha funcionado
+    // sin requerir PO token. Si falla, yt-dlp default es el fallback automático.
+    '--extractor-args', 'youtube:player_client=mediaconnect,default',
     // User-Agent de Chrome real para parecer un navegador
     '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
     // Headers extra que un navegador real envía
@@ -3231,7 +3232,6 @@ async function downloadViaYtDlp(query, cookiesFile) {
       try {
         await ytDlp.execPromise([
           candidateUrl,
-          // SIN filtro de tamaño — recodearemos después si es grande
           '--format', 'bestaudio/best/worst',
           '--extract-audio', '--audio-format', 'mp3', '--audio-quality', '5',
           '--ffmpeg-location', ffmpegPath,
@@ -3242,27 +3242,16 @@ async function downloadViaYtDlp(query, cookiesFile) {
         break
       } catch (e) {
         lastError = e
-        // Loguear el ERROR REAL (no el comando completo)
         const errLines = String(e?.message || '').split('\n')
         const realError = errLines.find(l => l.includes('ERROR')) || errLines.find(l => l.trim()) || ''
-        console.log(`❌ Candidato ${i + 1} mp3 falló:`, realError.slice(0, 200))
-      }
+        console.log(`❌ Candidato ${i + 1} mp3 falló:`, realError.slice(0, 150))
 
-      // Si la conversión a mp3 falló, intentar SIN conversión
-      try {
-        await ytDlp.execPromise([
-          candidateUrl,
-          '--format', 'bestaudio/bestaudio*/worstaudio/best',
-          '-o', output,
-          ...baseFlags,
-        ], { windowsHide: true, maxBuffer: 1024 * 1024 * 32 })
-        downloadOk = true
-        break
-      } catch (e) {
-        lastError = e
-        const errLines = String(e?.message || '').split('\n')
-        const realError = errLines.find(l => l.includes('ERROR')) || errLines.find(l => l.trim()) || ''
-        console.log(`❌ Candidato ${i + 1} sin convert falló:`, realError.slice(0, 200))
+        // Si es error de auth, NO seguir probando candidatos con esta cookie
+        // (todos van a fallar igual). Romper el loop para que se cambie de cookie.
+        if (/Sign in to confirm|you'?re not a bot|--cookies for the authentication/i.test(realError)) {
+          console.log(`⚠️ Auth error detectado — saltando resto de candidatos con esta cookie`)
+          throw lastError
+        }
       }
     }
 
@@ -9240,8 +9229,9 @@ if (comando === 'play') {
     const hasCookiesFile = await pathExists(cookiesPath)
     const searchFlags = [
       '--no-check-certificates', '--no-playlist', '--no-warnings', '--socket-timeout', '30',
-      // NO especificar player_client — dejar que yt-dlp nightly use sus defaults
-    // (las versiones nightly ajustan los clients según lo que funciona ese día)
+      // player_client mediaconnect: el que históricamente más ha funcionado
+    // sin requerir PO token. Si falla, yt-dlp default es el fallback automático.
+    '--extractor-args', 'youtube:player_client=mediaconnect,default',
       '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
       ...(hasCookiesFile ? ['--cookies', cookiesPath] : []),
     ]
@@ -9403,17 +9393,19 @@ if (comando === 'play') {
     const errMsg = String(e?.message || '')
     let userMsg
     if (errMsg.includes('NEEDS_COOKIES')) {
-      userMsg = `⚠️ YouTube requiere autenticación para descargar.\n\n🔑`
-    } else if (errMsg.includes('Sign in') || errMsg.includes('confirm') || errMsg.includes('bot') || errMsg.includes('PIPED_ALL_FAILED')) {
-      userMsg = `⚠️ No se pudo descargar de YouTube ahora.\n\n⏳ Intenta de nuevo en unos minutos.`
-    } else if (errMsg.includes('NO_AUDIO_FILE') || errMsg.includes('no video') || errMsg.includes('No video')) {
-      userMsg = `❌ No encontré resultados para *${query}*.\n\n💡 *Intenta:*\n• Ser más específico: artista + nombre de canción\n• Revisar si el nombre está bien escrito\n• Ejemplo: /play bad bunny titi me pregunto`
+      userMsg = `🔒 *YouTube bloqueó las descargas*\n\nLas cookies del bot están vencidas. Le aviso a Ache pa' que las renueve.\n\n_Mientras tanto, también probé SoundCloud pero no la tenía._`
+    } else if (errMsg.includes('DRM protected')) {
+      userMsg = `🔒 *Audio protegido*\n\nEsa canción tiene protección anti-descarga (DRM). No se puede bajar de esta fuente.\n\n_Intenta con otra canción._`
+    } else if (errMsg.includes('Sign in') || errMsg.includes('confirm') || errMsg.includes('PIPED_ALL_FAILED')) {
+      userMsg = `⚠️ *YouTube está bloqueando descargas ahora*\n\nLas cookies del bot vencieron. Le aviso a Ache.\n\n⏳ Intenta en unos minutos o con otra canción.`
+    } else if (errMsg.includes('NO_AUDIO_FILE') || errMsg.includes('no video') || errMsg.includes('No video') || errMsg.includes('no formats found')) {
+      userMsg = `❌ *No encontré la canción*\n\n💡 Intenta:\n• Ser más específico: *artista + nombre*\n• Revisar la ortografía\n• Ejemplo: \`/play bad bunny titi me pregunto\``
     } else if (errMsg.includes('HTTP Error 429') || errMsg.includes('Too Many Requests')) {
-      userMsg = `⏳ YouTube está limitando las descargas ahora mismo.\n\n`
+      userMsg = `⏳ *YouTube está limitando*\n\nHubo muchas descargas seguidas. Espera 1-2 minutos.`
     } else if (errMsg.includes('EBUSY') || errMsg.includes('spawn')) {
-      userMsg = `⏳ Hay otra descarga en proceso. Espera unos segundos e intenta de nuevo.`
+      userMsg = `⏳ Otra descarga en proceso. Espera unos segundos y reintenta.`
     } else {
-      userMsg = `❌ No pude descargar *${query}*.\n\n💡 *Posibles soluciones:*\n• Intenta con otro nombre o sé más específico\n• Asegúrate de escribir artista + canción\n• Ejemplo: /play shakira waka waka`
+      userMsg = `❌ *No pude descargar* "${query}"\n\n💡 Intenta:\n• Otro nombre o más específico\n• Artista + canción\n• \`/play shakira waka waka\``
     }
     await sock.sendMessage(from, { text: userMsg }, sendOptions())
   } finally {
