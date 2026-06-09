@@ -2722,8 +2722,12 @@ function dn(jid) {
   return userNickname(normalized, displayNumber(normalized))
 }
 
+// Devuelve YYYY-MM-DD pero en hora COLOMBIA (UTC-5), no UTC.
+// Esto significa que el "día" se resetea a las 12:00 AM hora COL,
+// no a las 7:00 PM (que sería medianoche UTC).
+// Afecta: stats diarios, misiones diarias, resumen diario.
 function todayKey() {
-  return new Date().toISOString().slice(0, 10)
+  return new Date(Date.now() - 5 * 3600 * 1000).toISOString().slice(0, 10)
 }
 
 function parseDurationMs(input = '', fallbackMs = 10 * 60 * 1000) {
@@ -2962,6 +2966,8 @@ const KNOWN_COMMANDS = new Set([
   'miperfil','misstats','statsuser','perfildeep',
   // resumen automático
   'resumendiario','resumendia','dailysum',
+  // actividad completa
+  'actividad','actividadhoy','actividaddia',
   // OCULTO del menú a propósito:
   'removeme','sacame','salirme',
 ])
@@ -3479,9 +3485,9 @@ const BOREDOM_TRIGGERS = [
 const DAILY_SUMMARY_HOUR = 23
 const DAILY_SUMMARY_MIN = 0
 
+// Usar todayKey() (hora COL) para consistencia con el resto de stats
 function todayDateKey() {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
+  return todayKey()
 }
 
 async function generateAndSendDailySummary(sock, groupJid) {
@@ -9205,6 +9211,120 @@ if (comando === 'topactivos') {
   if (!top.length) { await sendText(sock, from, 'Todavia no tengo actividad suficiente para rankear.', [], 'topactivos'); return }
   const lines = top.map(([jid, s], i) => `${i + 1}. @${dn(jid)} - ${s.messages} mensajes (${s.words || 0} palabras)`)
   await sendGif(sock, from, 'topactivos', `*Top usuarios mas activos*\n\n${lines.join('\n')}`, top.map(([jid]) => jid))
+  return
+}
+
+// /actividad — ranking de TODOS los miembros del grupo del DÍA (12am hora COL → reset)
+// Activos primero (orden desc), luego inactivos (los que no escribieron hoy)
+if (comando === 'actividad' || comando === 'actividadhoy' || comando === 'actividaddia') {
+  if (!isGroup) { await sendText(sock, from, 'Solo en grupos.', [], 'general'); return }
+  if (!(await ensureGroupMeta())) {
+    await sock.sendMessage(from, { text: 'No pude leer la lista de miembros del grupo.' }, sendOptions())
+    return
+  }
+  const state = getGroupState(from)
+  const day = todayKey()
+  const dayData = state.stats.days[day] || { messages: 0, users: {} }
+  const todayUsers = dayData.users || {} // { jid: msgCount }
+
+  // Lista de TODOS los participantes del grupo (excepto el bot)
+  const myJid = safeNormalizeJid(sock.user?.id || '')
+  const myKey = myJid.split('@')[0].split(':')[0]
+  const participants = (meta?.participants || [])
+    .map(p => p.id || p.jid)
+    .filter(jid => jid)
+
+  // Normalizar y resolver LIDs a teléfono real
+  const allMembers = new Map() // resolvedJid -> { jid, msgs }
+  for (const pid of participants) {
+    const resolved = resolvePhoneJid(pid) || pid
+    const k = resolved.split('@')[0].split(':')[0]
+    if (k === myKey || k === 'Botsito') continue
+    if (!allMembers.has(k)) {
+      // Buscar msgs hoy del usuario (puede estar como LID o como teléfono en stats)
+      let msgs = 0
+      for (const [statKey, count] of Object.entries(todayUsers)) {
+        const statResolved = resolvePhoneJid(statKey) || statKey
+        const statK = statResolved.split('@')[0].split(':')[0]
+        if (statK === k) msgs += count
+      }
+      allMembers.set(k, { jid: resolved, msgs, originalJid: pid })
+    }
+  }
+
+  // También incluir usuarios que escribieron HOY pero NO están en participants
+  // (ex-miembros que escribieron antes de salir, o sender que aparece distinto)
+  for (const [statKey, count] of Object.entries(todayUsers)) {
+    const resolved = resolvePhoneJid(statKey) || statKey
+    const k = resolved.split('@')[0].split(':')[0]
+    if (k === myKey || k === 'Botsito') continue
+    if (!allMembers.has(k)) {
+      allMembers.set(k, { jid: resolved, msgs: count, exMember: true })
+    }
+  }
+
+  if (allMembers.size === 0) {
+    await sock.sendMessage(from, { text: '😔 No pude obtener la lista de miembros.' }, sendOptions())
+    return
+  }
+
+  // Separar activos vs inactivos
+  const all = Array.from(allMembers.values())
+  const active = all.filter(u => u.msgs > 0).sort((a, b) => b.msgs - a.msgs)
+  const inactive = all.filter(u => u.msgs === 0)
+
+  // Construir mensaje
+  const lines = []
+  lines.push(`📊 *ACTIVIDAD DEL DÍA — ${day}*`)
+  lines.push(`_Hora Colombia · Reset a las 12:00 AM_`)
+  lines.push('')
+  lines.push(`👥 *${all.length} miembros* · 💬 *${dayData.messages || 0} msgs hoy*`)
+  lines.push('')
+
+  const mentions = []
+
+  if (active.length > 0) {
+    lines.push(`🟢 *Activos hoy (${active.length}):*`)
+    active.forEach((u, i) => {
+      const k = u.jid.split('@')[0].split(':')[0]
+      const profile = userMemory[k] || {}
+      const display = profile.nickname || profile.name
+      const name = display || `@${k}`
+      lines.push(`${i + 1}. ${name} — ${u.msgs} msg${u.msgs !== 1 ? 's' : ''}${u.exMember ? ' _(ex-miembro)_' : ''}`)
+      mentions.push(`${k}@s.whatsapp.net`)
+    })
+    lines.push('')
+  }
+
+  if (inactive.length > 0) {
+    lines.push(`⚪ *Sin actividad hoy (${inactive.length}):*`)
+    // Para inactivos: usar @número (los etiqueta) — máximo 50 para no inflar
+    const showInactive = inactive.slice(0, 50)
+    const inactiveStr = showInactive.map(u => {
+      const k = u.jid.split('@')[0].split(':')[0]
+      mentions.push(`${k}@s.whatsapp.net`)
+      return `@${k}`
+    }).join(' ')
+    lines.push(inactiveStr)
+    if (inactive.length > 50) {
+      lines.push(`_+ ${inactive.length - 50} más..._`)
+    }
+  }
+
+  // Partir si supera límite de WhatsApp
+  const full = lines.join('\n')
+  if (full.length <= 4000) {
+    await sock.sendMessage(from, { text: full, mentions }, sendOptions())
+  } else {
+    // Mandar header + activos en un msg, inactivos en otro
+    const headerActive = lines.slice(0, lines.indexOf('⚪ *Sin actividad hoy (' + inactive.length + '):*')).join('\n')
+    const inactivePart = lines.slice(lines.indexOf('⚪ *Sin actividad hoy (' + inactive.length + '):*')).join('\n')
+    // Filtrar mentions por mensaje
+    const activeKeys = active.map(u => u.jid.split('@')[0].split(':')[0] + '@s.whatsapp.net')
+    const inactiveKeys = inactive.map(u => u.jid.split('@')[0].split(':')[0] + '@s.whatsapp.net')
+    if (headerActive.trim()) await sock.sendMessage(from, { text: headerActive, mentions: activeKeys }, sendOptions())
+    if (inactivePart.trim()) await sock.sendMessage(from, { text: inactivePart, mentions: inactiveKeys }, sendOptions())
+  }
   return
 }
 
