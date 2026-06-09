@@ -361,11 +361,16 @@ async function getYoutubeTranscript(videoId) {
 }
 
 // Detecta si el mensaje sugiere "procesar/analizar/opinar" sobre algo.
-// LÓGICA: si hay un reply CON contenido (PDF, video, imagen, audio, etc),
-//   casi CUALQUIER palabra que sugiera interés es válida.
-// Si no hay reply, solo verbos explícitos de resumir/analizar.
+// LÓGICA SIMPLE:
+//   Con contexto (PDF/YouTube): casi CUALQUIER palabra (excepto saludos puros)
+//   Sin contexto: solo verbos explícitos
 function extractSummarizeQuery(text, hasQuotedDocument, hasQuotedText, youtubeUrl) {
-  if (!text) return null
+  if (!text) {
+    // Sin texto pero con contexto → asumir resumen
+    if (youtubeUrl) return { mode: 'youtube', url: youtubeUrl }
+    if (hasQuotedDocument) return { mode: 'pdf' }
+    return null
+  }
   const t = String(text).toLowerCase().trim()
     .replace(/\bq\b/gi, 'qué')
     .replace(/\bk\b/gi, 'que')
@@ -373,34 +378,49 @@ function extractSummarizeQuery(text, hasQuotedDocument, hasQuotedText, youtubeUr
 
   const hasContext = hasQuotedDocument || youtubeUrl
 
+  if (hasContext) {
+    // Con contexto, solo descartar si es CLARAMENTE chat casual
+    const isJustChatter = /^(?:hola|holi|holis|buenas|buenos\s+d[ií]as|buenas\s+(?:tardes|noches)|saludos|hey|ey|oye|jajaja+|jeje+|xd+|lol|si|no|ok|okey|listo|dale|gracias|grax|chao|adi[oó]s|nada|ya|bien|mal|tal\s+vez|claro|exacto|obvio)[!.?¿¡]?$/i.test(t)
+    if (isJustChatter) return null
+    // Cualquier otra cosa → procesar
+    if (youtubeUrl) return { mode: 'youtube', url: youtubeUrl }
+    if (hasQuotedDocument) return { mode: 'pdf' }
+  }
+
   // SIN contexto: solo verbos explícitos
   const askingStrict = /(?:res[uú]meme|res[uú]me|resumir|res[uú]men|sint[eé]tiza|sint[eé]tizar|qu[eé]\s+dice|qu[eé]\s+ves|de\s+qu[eé]\s+(?:trata|va|habla)|abrev[ií]ame|expl[ií]came|l[eé]elo|anal[ií]zalo|examina|interpreta)/i.test(t)
-
-  // CON contexto (PDF/YouTube quoted): casi cualquier palabra que sugiera procesar
-  // Lista muy amplia para evitar tener que adivinar verbos exactos
-  const askingLoose = hasContext && /\b(?:resumen|resume|res[uú]m|sint[eé]tiz|anal[ií]z|exam[ií]n|l[eé]e|interpr|opin(?:a|as|amos|en|i[oó]n)|piens|cre(?:o|es)|info|haz|hacer|ayuda|ay[uú]dame|dime|d[ií]me|cu[eé]nt|describe|describ|mira|m[ií]r|c[oó]mo\s+ves|qu[eé]\s+(?:hay|dice|sale|aparece|tiene|ves|opina|piensa|trata|hace|es|onda)|de\s+qu[eé]|extra(?:e|er)|saca(?:r|me)?|tradu(?:c|z)|comenta|coment[aá]me|reseña|rese[ñn][aá])\b/i.test(t)
-  // O simplemente palabras de interés muy genéricas (con contexto)
-  const askingGeneric = hasContext && /\b(?:bot|esto|esta|este|ese|ah[ií]|aqu[ií]|nada|algo|p[uo]rfa|porfis|please|venga|dale)\b/i.test(t) && t.length < 50
-
-  if (!askingStrict && !askingLoose && !askingGeneric) return null
-
-  if (youtubeUrl) return { mode: 'youtube', url: youtubeUrl }
-  if (hasQuotedDocument) return { mode: 'pdf' }
-  if (hasQuotedText) return { mode: 'text' }
+  if (askingStrict) {
+    if (hasQuotedText) return { mode: 'text' }
+  }
   return null
 }
 
 // ============================================================
 // OPINIÓN DE IMAGEN/VIDEO/STICKER QUOTED
 // ============================================================
-// Si el usuario hace reply a una foto/video/sticker y dice algo,
-// el bot opina sobre ese contenido visual.
+// REGLA SIMPLE: si hay reply a contenido visual Y el mensaje NO es
+// puro saludo/agradecimiento/reacción corta, asumir que el usuario
+// quiere que el bot lo analice/opine.
 function shouldAnalyzeQuotedImage(text, hasQuotedImage, hasQuotedVideo, hasQuotedSticker) {
-  if (!text || (!hasQuotedImage && !hasQuotedVideo && !hasQuotedSticker)) return null
+  if (!hasQuotedImage && !hasQuotedVideo && !hasQuotedSticker) return null
+  if (!text) {
+    // Sin texto pero con reply visual → asumir "opina"
+    if (hasQuotedSticker) return { mode: 'sticker' }
+    if (hasQuotedVideo) return { mode: 'video' }
+    return { mode: 'image' }
+  }
+  // Normalizar abreviaturas
   const t = String(text).toLowerCase().trim()
-  // Verbos muy permisivos cuando hay imagen/video citado
-  const wantsAnalysis = /\b(?:opina|opin[aá]|piens|qu[eé]|c[oó]mo\s+(?:se\s+ve|ves)|m[ií]ra|mira|analiza|exam[ií]n|describe|describ|c[oó]mente|coment|reseña|cu[eé]nt|dime|d[ií]me|info|ayuda|ay[uú]dame|tradu(?:c|z)|qu[eé]\s+(?:dice|hay|sale|aparece|ves|opina|piensa|es|onda|tiene)|de\s+qu[eé]|esto|esta|esto\s+es|sale|onda|ah[ií]|aqu[ií]|extrae|saca|le[eé]|l[eé]e|texto|escrito)\b/i.test(t)
-  if (!wantsAnalysis) return null
+    .replace(/\bq\b/gi, 'qué')
+    .replace(/\bk\b/gi, 'que')
+    .replace(/\bxq\b/gi, 'porque')
+
+  // DESCARTAR solo si es CLARAMENTE un saludo/reacción que NO pide opinión
+  // (lista corta de chat casual que NO debería disparar análisis)
+  const isJustChatter = /^(?:hola|holi|holis|buenas|buenos\s+d[ií]as|buenas\s+(?:tardes|noches)|saludos|hey|ey|oye|jajaja+|jeje+|xd+|lol|si|no|ok|okey|listo|dale|gracias|grax|chao|adi[oó]s|nada|ya|bien|mal|tal\s+vez|claro|exacto|obvio)[!.?¿¡]?$/i.test(t)
+  if (isJustChatter) return null
+
+  // Cualquier otra cosa (verbos, preguntas, frases con sentido) → analizar
   if (hasQuotedSticker) return { mode: 'sticker' }
   if (hasQuotedVideo) return { mode: 'video' }
   return { mode: 'image' }
