@@ -3737,7 +3737,56 @@ let _lastWorkingCookieIdx = 0
 // Marcar cookies como agotadas temporalmente para no insistir
 const _exhaustedCookiesUntil = new Map() // path -> timestamp until
 
-async function downloadYoutubeAudio(query) {
+/**
+ * Detecta si el usuario pidió un formato específico (mp3/mp4/audio/video).
+ * Devuelve: 'mp3' | 'mp4' | null
+ *
+ * Patrones aceptados:
+ *  - "en mp3", "en mp4", "como mp3", "formato mp3", "a mp3"
+ *  - "en audio", "como audio", "solo audio" → mp3
+ *  - "en video", "como video", "con video" → mp4
+ */
+function detectDownloadFormat(text) {
+  if (!text) return null
+  const t = String(text).toLowerCase()
+  // MP4 / video
+  if (/\b(?:en|como|a|en\s+formato|formato|tipo)\s+mp4\b/i.test(t)) return 'mp4'
+  if (/\b(?:en|como|con|solo|en\s+formato)\s+(?:video|v[ií]deo|vid)\b/i.test(t)) return 'mp4'
+  if (/\bmp4\b/i.test(t) && /\b(?:descarga|baja|baj[aá]me|desc[aá]rgame|guarda|qu[ie]ero)\b/i.test(t)) return 'mp4'
+  // MP3 / audio
+  if (/\b(?:en|como|a|en\s+formato|formato|tipo)\s+mp3\b/i.test(t)) return 'mp3'
+  if (/\b(?:en|como|solo|en\s+formato)\s+(?:audio|m[uú]sica|sonido|cancion|canci[oó]n)\b/i.test(t)) return 'mp3'
+  if (/\bmp3\b/i.test(t) && /\b(?:descarga|baja|baj[aá]me|desc[aá]rgame|guarda|qu[ie]ero)\b/i.test(t)) return 'mp3'
+  return null
+}
+
+/**
+ * Extrae el audio (MP3) de un buffer de video usando ffmpeg.
+ * Útil cuando el usuario pide MP3 pero la plataforma (TikTok/IG/etc) devuelve video.
+ */
+async function extractAudioFromVideo(videoBuffer) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bot-extract-'))
+  const videoPath = path.join(dir, 'input.mp4')
+  const audioPath = path.join(dir, 'output.mp3')
+  try {
+    await fs.writeFile(videoPath, videoBuffer)
+    await new Promise((resolve, reject) => {
+      const ff = spawn(ffmpegPath, [
+        '-y', '-i', videoPath,
+        '-vn', '-c:a', 'libmp3lame', '-b:a', '128k', '-ar', '44100',
+        audioPath
+      ], { windowsHide: true })
+      const timer = setTimeout(() => { ff.kill('SIGKILL'); reject(new Error('ffmpeg timeout')) }, 90000)
+      ff.on('close', code => { clearTimeout(timer); code === 0 ? resolve() : reject(new Error('ffmpeg exit '+code)) })
+    })
+    const audio = await fs.readFile(audioPath)
+    return audio
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
+async function downloadYoutubeAudio(query, format = 'mp3') {
   const cookieFiles = await listCookieFiles()
   const hasAnyCookies = cookieFiles.length > 0
 
@@ -3762,7 +3811,7 @@ async function downloadYoutubeAudio(query) {
       }
       try {
         console.log(`🍪 Intentando con ${cookieName} (cookie ${idx + 1}/${cookieFiles.length})`)
-        const result = await downloadViaYtDlp(query, cookiesFile)
+        const result = await downloadViaYtDlp(query, cookiesFile, format)
         if (result) {
           _lastWorkingCookieIdx = idx
           console.log(`✅ Descarga OK con ${cookieName}`)
@@ -3784,7 +3833,7 @@ async function downloadYoutubeAudio(query) {
           console.log(`🔄 yt-dlp desactualizado, forzando update y reintentando...`)
           try {
             await ensureYtDlp(true)  // forzar update
-            const retryResult = await downloadViaYtDlp(query, cookiesFile)
+            const retryResult = await downloadViaYtDlp(query, cookiesFile, format)
             if (retryResult) {
               _lastWorkingCookieIdx = idx
               console.log(`✅ Descarga OK con ${cookieName} (tras update)`)
@@ -3805,16 +3854,19 @@ async function downloadYoutubeAudio(query) {
   }
 
   // Método 2: Piped API (no requiere auth — funciona si las instancias están vivas)
-  try {
-    const result = await downloadViaPiped(query)
-    if (result) return result
-  } catch (e) {
-    console.log('Piped falló:', e.message)
+  // Piped solo devuelve audio, así que lo saltamos si pidieron video
+  if (format !== 'mp4') {
+    try {
+      const result = await downloadViaPiped(query)
+      if (result) return result
+    } catch (e) {
+      console.log('Piped falló:', e.message)
+    }
   }
 
   // Método 3: yt-dlp sin cookies (último recurso YouTube)
   try {
-    const result = await downloadViaYtDlp(query, null)
+    const result = await downloadViaYtDlp(query, null, format)
     if (result) return result
   } catch (e) {
     const msg = String(e?.message || '')
@@ -3824,16 +3876,18 @@ async function downloadYoutubeAudio(query) {
     }
   }
 
-  // Método 4: SOUNDCLOUD fallback (sin cookies, no requiere auth)
-  try {
-    console.log(`🎧 Intentando SoundCloud para: ${query}`)
-    const result = await downloadViaSoundCloud(query)
-    if (result) {
-      console.log('✅ Descarga OK desde SoundCloud')
-      return result
+  // Método 4: SOUNDCLOUD fallback (sin cookies, no requiere auth) — solo audio
+  if (format !== 'mp4') {
+    try {
+      console.log(`🎧 Intentando SoundCloud para: ${query}`)
+      const result = await downloadViaSoundCloud(query)
+      if (result) {
+        console.log('✅ Descarga OK desde SoundCloud')
+        return result
+      }
+    } catch (e) {
+      console.log('SoundCloud falló:', e.message?.slice(0, 100))
     }
-  } catch (e) {
-    console.log('SoundCloud falló:', e.message?.slice(0, 100))
   }
 
   throw new Error(`NEEDS_COOKIES: No se pudo descargar de YouTube ni SoundCloud. ${hasAnyCookies ? `Las ${cookieFiles.length} cookies de YouTube están vencidas — renueva al menos una.` : 'Pídele a Ache que suba cookies.txt al bot.'}`)
@@ -3917,7 +3971,8 @@ async function youtubeWebSearch(query) {
   }
 }
 
-async function downloadViaYtDlp(query, cookiesFile) {
+async function downloadViaYtDlp(query, cookiesFile, format = 'mp3') {
+  const isVideo = format === 'mp4'
   const ytDlp = await ensureYtDlp()
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bot-play-'))
   const output = path.join(dir, '%(title).80s.%(ext)s')
@@ -3977,21 +4032,31 @@ async function downloadViaYtDlp(query, cookiesFile) {
       } catch {}
 
       try {
+        const formatFlags = isVideo
+          ? [
+              // Video MP4 priorizando bitrate medio para no pasar 16MB
+              '--format', 'bv*[ext=mp4][filesize<15M]+ba[ext=m4a]/b[ext=mp4][filesize<15M]/bv*[height<=480]+ba/b[height<=480]/best',
+              '--merge-output-format', 'mp4',
+              '--ffmpeg-location', ffmpegPath,
+            ]
+          : [
+              '--format', 'bestaudio/best/worst',
+              '--extract-audio', '--audio-format', 'mp3', '--audio-quality', '5',
+              '--ffmpeg-location', ffmpegPath,
+            ]
         await ytDlp.execPromise([
           candidateUrl,
-          '--format', 'bestaudio/best/worst',
-          '--extract-audio', '--audio-format', 'mp3', '--audio-quality', '5',
-          '--ffmpeg-location', ffmpegPath,
+          ...formatFlags,
           '-o', output,
           ...baseFlags,
-        ], { windowsHide: true, maxBuffer: 1024 * 1024 * 32 })
+        ], { windowsHide: true, maxBuffer: 1024 * 1024 * 64 })
         downloadOk = true
         break
       } catch (e) {
         lastError = e
         const errLines = String(e?.message || '').split('\n')
         const realError = errLines.find(l => l.includes('ERROR')) || errLines.find(l => l.trim()) || ''
-        console.log(`❌ Candidato ${i + 1} mp3 falló:`, realError.slice(0, 150))
+        console.log(`❌ Candidato ${i + 1} ${format} falló:`, realError.slice(0, 150))
 
         // Si es error de auth, NO seguir probando candidatos con esta cookie
         // (todos van a fallar igual). Romper el loop para que se cambie de cookie.
@@ -4007,6 +4072,40 @@ async function downloadViaYtDlp(query, cookiesFile) {
     }
 
     const files = await fs.readdir(dir)
+
+    // ── Video MP4 ──
+    if (isVideo) {
+      const videoFile = files.find(f => /\.(mp4|webm|mkv)$/i.test(f))
+      if (!videoFile) throw new Error('NO_VIDEO_FILE')
+      const videoPath = path.join(dir, videoFile)
+      let video = await fs.readFile(videoPath)
+      // Si pasa de 16MB recodear a 480p / 700k
+      const VIDEO_LIMIT = 16 * 1024 * 1024
+      if (video.length > VIDEO_LIMIT) {
+        console.log(`📦 Video ${(video.length/1024/1024).toFixed(1)}MB > 16MB, recomprimiendo...`)
+        try {
+          const smallerPath = path.join(dir, `compressed_${Date.now()}.mp4`)
+          await new Promise((resolve, reject) => {
+            const ff = spawn(ffmpegPath, [
+              '-y', '-i', videoPath,
+              '-vf', 'scale=-2:480',
+              '-c:v', 'libx264', '-preset', 'fast', '-crf', '28',
+              '-c:a', 'aac', '-b:a', '96k',
+              '-movflags', '+faststart',
+              smallerPath
+            ], { windowsHide: true })
+            const timer = setTimeout(() => { ff.kill('SIGKILL'); reject(new Error('ffmpeg timeout')) }, 180000)
+            ff.on('close', code => { clearTimeout(timer); code === 0 ? resolve() : reject(new Error('ffmpeg exit '+code)) })
+          })
+          video = await fs.readFile(smallerPath)
+          console.log(`📦 Video recomprimido: ${(video.length/1024/1024).toFixed(1)}MB`)
+        } catch (e) {
+          console.log('⚠️ Recompresión video falló:', e.message?.slice(0,100))
+        }
+      }
+      return { title, video, dir, mimetype: 'video/mp4', isVideo: true }
+    }
+
     const audioFile = files.find(f => /\.(mp3|m4a|webm|opus|ogg)$/i.test(f))
     if (!audioFile) throw new Error('NO_AUDIO_FILE')
 
@@ -5461,24 +5560,51 @@ if (chatMsg && !ownMessage) {
     if (socialUrl && wantsDownload(chatMsg, socialUrl.url)) {
       try {
         const isYT = /YouTube/i.test(socialUrl.platform)
-        await sock.sendMessage(from, { text: `📥 *Descargando de ${socialUrl.platform}...*` }, sendOptions())
+        const requestedFormat = detectDownloadFormat(chatMsg) || detectDownloadFormat(quotedTextForYT)
+        const formatLabel = requestedFormat ? ` (${requestedFormat.toUpperCase()})` : ''
+        await sock.sendMessage(from, { text: `📥 *Descargando de ${socialUrl.platform}${formatLabel}...*` }, sendOptions())
 
         // Si es YouTube y piden "descarga", usar el pipeline normal de YouTube con cookies
         if (isYT) {
-          const ytResult = await downloadYoutubeAudio(socialUrl.url)
+          const ytFormat = requestedFormat || 'mp3'
+          const ytResult = await downloadYoutubeAudio(socialUrl.url, ytFormat)
+          if (ytResult?.video) {
+            await sock.sendMessage(from, {
+              video: ytResult.video,
+              mimetype: 'video/mp4',
+              caption: ytResult.title ? `🎬 ${ytResult.title.slice(0, 200)}` : undefined,
+            }, sendOptions())
+            if (ytResult.dir) await fs.rm(ytResult.dir, { recursive: true, force: true }).catch(() => {})
+            console.log(`📥 YouTube MP4 descargado: ${ytResult.title?.slice(0, 60)}`)
+            return
+          }
           if (ytResult?.audio) {
             await sock.sendMessage(from, {
               audio: ytResult.audio,
               mimetype: ytResult.mimetype || 'audio/mpeg',
             }, sendOptions())
             if (ytResult.dir) await fs.rm(ytResult.dir, { recursive: true, force: true }).catch(() => {})
-            console.log(`📥 YouTube descargado: ${ytResult.title?.slice(0, 60)}`)
+            console.log(`📥 YouTube MP3 descargado: ${ytResult.title?.slice(0, 60)}`)
             return
           }
         }
 
         // Otras plataformas (TikTok, IG, etc) — usar pipeline social
         const result = await downloadSocialMedia(socialUrl.url, socialUrl.platform)
+
+        // Si pidió MP3 y la plataforma devolvió video, extraer audio
+        if (requestedFormat === 'mp3' && result.isVideo && result.buffer) {
+          try {
+            const audioBuf = await extractAudioFromVideo(result.buffer)
+            if (audioBuf && audioBuf.length > 1000) {
+              await sock.sendMessage(from, { audio: audioBuf, mimetype: 'audio/mpeg', mentions: [sender] }, sendOptions())
+              await fs.rm(result.dir, { recursive: true, force: true }).catch(() => {})
+              console.log(`📥 Descargado de ${socialUrl.platform} y convertido a MP3`)
+              return
+            }
+          } catch (e) { console.log('extractAudioFromVideo falló:', e.message) }
+        }
+
         const sendMessage = result.isVideo
           ? { video: result.buffer, caption: `📥 *${result.platform}*\n${result.title.slice(0, 200)}`, mentions: [sender] }
           : result.isImage
