@@ -295,6 +295,84 @@ async function searchDuckDuckGo(query) {
 }
 
 // ============================================================
+// PDF SUMMARIZER (pdf-parse + LLM)
+// ============================================================
+async function extractPdfText(buffer) {
+  try {
+    const pdfParse = require('pdf-parse')
+    const data = await pdfParse(buffer)
+    return {
+      text: data.text || '',
+      pages: data.numpages || 0,
+      info: data.info || {},
+    }
+  } catch (e) {
+    console.log('Error pdf-parse:', e.message?.slice(0, 150))
+    return null
+  }
+}
+
+// ============================================================
+// YOUTUBE SUMMARIZER (youtube-transcript + LLM)
+// ============================================================
+function extractYoutubeId(text) {
+  if (!text) return null
+  const t = String(text)
+  // youtube.com/watch?v=ID, youtu.be/ID, shorts/ID, embed/ID
+  const patterns = [
+    /(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/shorts\/|youtube\.com\/embed\/)([a-zA-Z0-9_-]{11})/,
+    /youtube\.com\/.*[?&]v=([a-zA-Z0-9_-]{11})/,
+  ]
+  for (const re of patterns) {
+    const m = t.match(re)
+    if (m && m[1]) return m[1]
+  }
+  return null
+}
+
+async function getYoutubeTranscript(videoId) {
+  try {
+    const { YoutubeTranscript } = require('youtube-transcript')
+    // Intentar primero en español
+    let segments
+    try {
+      segments = await YoutubeTranscript.fetchTranscript(videoId, { lang: 'es' })
+    } catch {
+      // Fallback a inglés o automático
+      try {
+        segments = await YoutubeTranscript.fetchTranscript(videoId, { lang: 'en' })
+      } catch {
+        segments = await YoutubeTranscript.fetchTranscript(videoId)
+      }
+    }
+    if (!segments || !segments.length) return null
+    // Concatenar el texto y decodificar entities HTML
+    const text = segments.map(s => s.text).join(' ')
+      .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&nbsp;/g, ' ')
+      .replace(/\s{2,}/g, ' ').trim()
+    return { text, segmentCount: segments.length }
+  } catch (e) {
+    console.log('Error YouTube transcript:', e.message?.slice(0, 150))
+    return null
+  }
+}
+
+// Detecta si el usuario pidió resumir algo
+// Devuelve { mode: 'pdf'|'youtube', target? } o null
+function extractSummarizeQuery(text, hasQuotedDocument, hasQuotedText, youtubeUrl) {
+  if (!text) return null
+  const t = String(text).toLowerCase().trim()
+  const askingSummary = /(?:res[uú]meme|res[uú]me|resumir|res[uú]men|sint[eé]tiza|sint[eé]tizar|qu[eé]\s+dice|de\s+qu[eé]\s+(?:trata|se\s+trata)|abrev[ií]ame|expl[ií]came\s+r[aá]pido)/i.test(t)
+  if (!askingSummary) return null
+
+  if (youtubeUrl) return { mode: 'youtube', url: youtubeUrl }
+  if (hasQuotedDocument) return { mode: 'pdf' }
+  if (hasQuotedText) return { mode: 'text' }
+  return null
+}
+
+// ============================================================
 // FÚTBOL (ESPN + TheSportsDB, gratis sin API key)
 // ============================================================
 // Mapa de ligas comunes a códigos ESPN
@@ -4805,11 +4883,87 @@ if (chatMsg && !ownMessage) {
     const quotedStanzaId = content.extendedTextMessage?.contextInfo?.stanzaId
     const quotedAudioMsg = content.extendedTextMessage?.contextInfo?.quotedMessage?.audioMessage ||
                            content.extendedTextMessage?.contextInfo?.quotedMessage?.pttMessage
+    // PDF / documento citado
+    const quotedDocument = content.extendedTextMessage?.contextInfo?.quotedMessage?.documentMessage ||
+                           content.extendedTextMessage?.contextInfo?.quotedMessage?.documentWithCaptionMessage?.message?.documentMessage
 
     let playedSong = null
     if (quotedStanzaId && sentPlaySongs.has(quotedStanzaId)) {
       playedSong = sentPlaySongs.get(quotedStanzaId)
       console.log(`🎵 Reply a canción del bot: "${playedSong.title}"`)
+    }
+
+    // 🆕 RESUMEN DE PDF / YOUTUBE
+    const youtubeUrl = extractYoutubeId(chatMsg)
+    const isPdf = quotedDocument && /\.pdf$/i.test(quotedDocument.fileName || '')
+    const summarizeQuery = extractSummarizeQuery(chatMsg, !!isPdf, !!content.extendedTextMessage?.contextInfo?.quotedMessage?.conversation, youtubeUrl)
+    if (summarizeQuery) {
+      try {
+        let sourceText = ''
+        let sourceLabel = ''
+        if (summarizeQuery.mode === 'youtube') {
+          await sock.sendMessage(from, { text: '🎥 *Obteniendo transcripción del video...*' }, sendOptions())
+          const trans = await getYoutubeTranscript(summarizeQuery.url)
+          if (!trans?.text) {
+            await sock.sendMessage(from, { text: '😔 No pude obtener la transcripción de ese video.\n\nPuede que:\n• El video no tenga subtítulos\n• Sea privado o regional-bloqueado\n• Solo tenga subtítulos en idiomas raros' }, sendOptions())
+            return
+          }
+          sourceText = trans.text.slice(0, 15000)
+          sourceLabel = `video de YouTube (${trans.segmentCount} segmentos de transcripción)`
+          console.log(`🎥 Transcripción YouTube: ${trans.text.length} chars`)
+        } else if (summarizeQuery.mode === 'pdf') {
+          await sock.sendMessage(from, { text: '📄 *Leyendo el PDF...*' }, sendOptions())
+          const stream = await downloadContentFromMessage(quotedDocument, 'document')
+          const chunks = []
+          for await (const chunk of stream) chunks.push(chunk)
+          const buf = Buffer.concat(chunks)
+          const pdf = await extractPdfText(buf)
+          if (!pdf?.text || pdf.text.length < 50) {
+            await sock.sendMessage(from, { text: '😔 No pude extraer texto de ese PDF.\n\nPuede que sea un PDF escaneado (imágenes en vez de texto) o esté protegido.' }, sendOptions())
+            return
+          }
+          sourceText = pdf.text.slice(0, 15000)
+          sourceLabel = `PDF de ${pdf.pages} página${pdf.pages !== 1 ? 's' : ''} (${pdf.text.length} caracteres totales)`
+          console.log(`📄 PDF extraído: ${pdf.pages} págs, ${pdf.text.length} chars`)
+        }
+
+        if (sourceText) {
+          // Usar groq para resumir
+          const sysPrompt = `Eres Botsito, bot sarcástico colombiano. Te dieron un ${sourceLabel} para resumir. Estructura tu respuesta así:
+
+📌 *Resumen:*
+[3-5 puntos clave, claros y concisos]
+
+🎯 *Lo más importante:*
+[1-2 oraciones con la idea central]
+
+💬 *Mi opinión:*
+[1-2 oraciones con tu personalidad — opinión, sarcasmo, observación]
+
+Sé fiel al contenido. No inventes. Si el contenido es técnico, explícalo simple. Si es ridículo, comenta con humor. Máximo 600 palabras en total.`
+
+          const completion = await groqChatWithFallback({
+            messages: [
+              { role: 'system', content: sysPrompt },
+              { role: 'user', content: `Contenido a resumir:\n\n${sourceText}\n\nDame el resumen estructurado.` }
+            ],
+            max_tokens: 1200,
+            temperature: 0.7,
+          })
+          const summary = sanitizeForAI(completion.choices[0]?.message?.content) || 'No pude generar resumen 😭'
+          const header = summarizeQuery.mode === 'youtube' ? '🎥 *RESUMEN DEL VIDEO*\n' : '📄 *RESUMEN DEL DOCUMENTO*\n'
+          await sock.sendMessage(from, {
+            text: header + summary,
+            mentions: [sender]
+          }, sendOptions())
+          addToMemory(from, 'Botsito', summary, 'bot', meta?.subject || '')
+          return
+        }
+      } catch (e) {
+        console.log('Error resumen:', e.message?.slice(0, 200))
+        await sock.sendMessage(from, { text: '😔 Hubo un problema procesando el resumen.\n\n_Intenta de nuevo en un ratito._' }, sendOptions())
+        return
+      }
     }
 
     let quotedAudioText = null
