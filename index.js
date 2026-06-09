@@ -399,7 +399,8 @@ function extractSummarizeQuery(text, hasQuotedDocument, hasQuotedText, youtubeUr
 // DESCARGADOR UNIVERSAL (TikTok, IG, Twitter, FB, Reddit, Twitch)
 // ============================================================
 // Detecta URL de plataforma social en el texto
-function extractSocialUrl(text) {
+// includeYoutube=true incluye YouTube (para cuando piden descargar)
+function extractSocialUrl(text, includeYoutube = false) {
   if (!text) return null
   const t = String(text)
   const patterns = [
@@ -419,6 +420,14 @@ function extractSocialUrl(text) {
     { re: /(https?:\/\/(?:www\.|clips\.)?twitch\.tv\/(?:[^\/\s]+\/clip\/|videos\/)[^\s]+)/i, platform: 'Twitch' },
     { re: /(https?:\/\/clips\.twitch\.tv\/[^\s]+)/i, platform: 'Twitch' },
   ]
+  // YouTube solo si lo piden explícitamente (para flujo de descarga directa)
+  if (includeYoutube) {
+    patterns.unshift(
+      { re: /(https?:\/\/(?:www\.|m\.)?youtube\.com\/watch\?v=[a-zA-Z0-9_-]+[^\s]*)/i, platform: 'YouTube' },
+      { re: /(https?:\/\/youtu\.be\/[a-zA-Z0-9_-]+[^\s]*)/i, platform: 'YouTube' },
+      { re: /(https?:\/\/(?:www\.)?youtube\.com\/shorts\/[a-zA-Z0-9_-]+[^\s]*)/i, platform: 'YouTube Shorts' },
+    )
+  }
   for (const { re, platform } of patterns) {
     const m = t.match(re)
     if (m) return { url: m[1], platform }
@@ -5238,7 +5247,8 @@ if (chatMsg && !ownMessage && chatMsg.length >= 4) {
                            content.extendedTextMessage?.contextInfo?.quotedMessage?.videoMessage?.caption || ''
   const _fullText = chatMsg + ' ' + _quotedTextCheck
   const _hasYouTubeUrl = extractYoutubeId(chatMsg) || extractYoutubeId(_quotedTextCheck)
-  const _hasSocialUrl = extractSocialUrl(_fullText)
+  const _explicitDl = /\b(?:desc[aá]rga(?:me|lo)?|baj[aá]me|baj[aá]r|guard[aá]me|d[oó]wnload)\b/i.test(chatMsg)
+  const _hasSocialUrl = extractSocialUrl(_fullText, _explicitDl)
   const _hasWebUrl = extractWebUrl(_fullText)
   if (_quotedDocCheck || _hasYouTubeUrl || _hasSocialUrl || _hasWebUrl) {
     const tag = _quotedDocCheck ? 'doc' : _hasYouTubeUrl ? 'youtube' : _hasSocialUrl ? _hasSocialUrl.platform : 'web'
@@ -5301,11 +5311,31 @@ if (chatMsg && !ownMessage) {
                             content.extendedTextMessage?.contextInfo?.quotedMessage?.videoMessage?.caption || ''
     const fullSearchText = `${chatMsg} ${quotedTextForYT}`
 
-    // 🆕 DESCARGADOR UNIVERSAL: TikTok, Instagram, Twitter, Facebook, Reddit, Twitch
-    const socialUrl = extractSocialUrl(fullSearchText)
+    // 🆕 DESCARGADOR UNIVERSAL: TikTok, Instagram, Twitter, Facebook, Reddit, Twitch, YouTube
+    // Verbos claros de descarga (para incluir YouTube en este flujo)
+    const explicitDownload = /\b(?:desc[aá]rga(?:me|lo|me\s+esto)?|desc[aá]rgar|baj[aá]me|baj[aá]r|guard[aá]me|guard[aá]r|sav[ae]?(?:me)?|d[oó]wnload)\b/i.test(chatMsg)
+    // Si dice claramente "descarga", incluir YouTube en la búsqueda de URL social
+    const socialUrl = extractSocialUrl(fullSearchText, explicitDownload)
     if (socialUrl && wantsDownload(chatMsg, socialUrl.url)) {
       try {
+        const isYT = /YouTube/i.test(socialUrl.platform)
         await sock.sendMessage(from, { text: `📥 *Descargando de ${socialUrl.platform}...*` }, sendOptions())
+
+        // Si es YouTube y piden "descarga", usar el pipeline normal de YouTube con cookies
+        if (isYT) {
+          const ytResult = await downloadYoutubeAudio(socialUrl.url)
+          if (ytResult?.audio) {
+            await sock.sendMessage(from, {
+              audio: ytResult.audio,
+              mimetype: ytResult.mimetype || 'audio/mpeg',
+            }, sendOptions())
+            if (ytResult.dir) await fs.rm(ytResult.dir, { recursive: true, force: true }).catch(() => {})
+            console.log(`📥 YouTube descargado: ${ytResult.title?.slice(0, 60)}`)
+            return
+          }
+        }
+
+        // Otras plataformas (TikTok, IG, etc) — usar pipeline social
         const result = await downloadSocialMedia(socialUrl.url, socialUrl.platform)
         const sendMessage = result.isVideo
           ? { video: result.buffer, caption: `📥 *${result.platform}*\n${result.title.slice(0, 200)}`, mentions: [sender] }
@@ -5317,8 +5347,13 @@ if (chatMsg && !ownMessage) {
         console.log(`📥 Descargado de ${socialUrl.platform}`)
         return
       } catch (e) {
-        console.log('Error descarga social:', e.message?.slice(0, 200))
-        await sock.sendMessage(from, { text: `❌ No pude descargar de ${socialUrl.platform}.\n\nPuede que el contenido sea privado o esté restringido por la plataforma.` }, sendOptions())
+        console.log('Error descarga:', e.message?.slice(0, 200))
+        const errMsg = String(e?.message || '')
+        if (errMsg.includes('NEEDS_COOKIES') || errMsg.includes('Sign in')) {
+          await sock.sendMessage(from, { text: `🔒 YouTube requiere autenticación.\n\n_Las cookies del bot necesitan renovación. Avísale a Ache._` }, sendOptions())
+        } else {
+          await sock.sendMessage(from, { text: `❌ No pude descargar de ${socialUrl.platform}.\n\nPuede que el contenido sea privado o esté restringido.` }, sendOptions())
+        }
         return
       }
     }
