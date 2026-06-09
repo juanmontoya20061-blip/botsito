@@ -5957,11 +5957,15 @@ Sé fiel al contenido. No inventes. Si el contenido es técnico, explícalo simp
                             : `un ${label}`
         const visionInstr = `El usuario hace reply a ${contextLabel} y dice: "${chatMsg}". Analiza la imagen/video con tu personalidad sarcástica colombiana. Describe lo que ves, opina sobre el contenido (ropa, ambiente, expresión, estilo, texto si hay), comenta con humor. Si pregunta algo específico, responde eso. Máximo 4 oraciones COMPLETAS. NO menciones IDs ni números técnicos.`
 
+        // System prompt local — corto y específico para análisis visual.
+        // (No usamos el SYSTEM_PROMPT del chat porque se declara más abajo y daría TDZ.)
+        const visionSystemPrompt = `Eres Botsito, un bot de WhatsApp sarcástico colombiano, tóxico-suave y con humor. Hablas en español colombiano natural. NUNCA menciones LIDs ni IDs técnicos. Quien te habla ahora es ${userNickname(sender, senderName)}.`
+
         const completion = await groqChatWithFallback({
           model: 'meta-llama/llama-4-scout-17b-16e-instruct',
           max_tokens: 400,
           messages: [
-            { role: 'system', content: SYSTEM_PROMPT + '\n\n' + visionInstr },
+            { role: 'system', content: visionSystemPrompt + '\n\n' + visionInstr },
             { role: 'user', content: [
               { type: 'image_url', image_url: { url: `data:image/png;base64,${b64}` } },
               { type: 'text', text: chatMsg }
