@@ -2260,7 +2260,159 @@ function touchUser(jid, name) {
   p.interactions = (p.interactions || 0) + 1
   p.lastSeen = Date.now()
   if (name && !p.name) p.name = name
+  // Si llega un nuevo pushName diferente, actualizar (la gente cambia nombres)
+  if (name && p.name && p.name !== name && name.length >= 2 && !/^[\d+\-\s]+$/.test(name)) {
+    if (!Array.isArray(p.previousNames)) p.previousNames = []
+    if (!p.previousNames.includes(p.name)) p.previousNames.push(p.name)
+    if (p.previousNames.length > 5) p.previousNames = p.previousNames.slice(-5)
+    p.name = name
+  }
   if (p.interactions % 10 === 0) saveUserMemory()
+}
+
+/**
+ * Registra un mensaje completo del usuario en su perfil global (cross-group).
+ * Sirve para que el bot tenga conocimiento de QUÉ HABLA cada usuario,
+ * más allá del grupo en el que está conversando ahora.
+ *
+ * Llama también a touchUser internamente.
+ *
+ * @param {string} jid       JID del usuario
+ * @param {string} name      pushName / nickname conocido
+ * @param {string} text      contenido del mensaje (texto o transcripción de audio)
+ * @param {string} groupJid  grupo donde escribió (o '' si es privado)
+ * @param {string} type      'text' | 'audio' | 'image' | 'sticker' | 'document'
+ */
+function recordUserMessage(jid, name, text, groupJid, type = 'text') {
+  if (!jid || !text) return
+  const p = getUserProfile(jid)
+  touchUser(jid, name)
+  if (!Array.isArray(p.recentMessages)) p.recentMessages = []
+  // Evitar duplicar el mismo texto si llega 2 veces seguidas (echo)
+  const last = p.recentMessages[p.recentMessages.length - 1]
+  if (last && last.text === text && Date.now() - last.ts < 5000) return
+  p.recentMessages.push({
+    text: String(text).slice(0, 500),
+    ts: Date.now(),
+    groupJid: groupJid || '',
+    type,
+  })
+  // Mantener últimos 40 mensajes por usuario
+  if (p.recentMessages.length > 40) p.recentMessages = p.recentMessages.slice(-40)
+  // Track de grupos donde participa
+  if (groupJid) {
+    if (!Array.isArray(p.groups)) p.groups = []
+    if (!p.groups.includes(groupJid)) {
+      p.groups.push(groupJid)
+      if (p.groups.length > 20) p.groups = p.groups.slice(-20)
+    }
+  }
+  // Persistir cada 5 mensajes
+  if (p.recentMessages.length % 5 === 0) saveUserMemory()
+}
+
+/**
+ * Busca un usuario por nombre/nickname (case-insensitive, parcial).
+ * Devuelve { jid, profile } o null si no encuentra.
+ * Prefiere matches exactos > partial. Desempata por lastSeen más reciente.
+ */
+function findUserByName(query) {
+  if (!query) return null
+  const q = String(query).toLowerCase().trim()
+  if (q.length < 2) return null
+  let exact = null
+  const partials = []
+  for (const [key, profile] of Object.entries(userMemory)) {
+    const name = (profile.name || '').toLowerCase()
+    const nick = (profile.nickname || '').toLowerCase()
+    const prev = (profile.previousNames || []).map(n => n.toLowerCase())
+    if (!name && !nick && prev.length === 0) continue
+    if (name === q || nick === q || prev.includes(q)) {
+      if (!exact || (profile.lastSeen || 0) > (exact.profile.lastSeen || 0)) {
+        exact = { jid: key, profile }
+      }
+      continue
+    }
+    // Match parcial: el query está contenido en el nombre o viceversa
+    const matchesAny = [name, nick, ...prev].some(n =>
+      n && n.length >= 2 && (n.includes(q) || (q.length >= 4 && q.includes(n)))
+    )
+    if (matchesAny) {
+      partials.push({ jid: key, profile, lastSeen: profile.lastSeen || 0 })
+    }
+  }
+  if (exact) return exact
+  if (partials.length === 0) return null
+  partials.sort((a, b) => b.lastSeen - a.lastSeen)
+  return { jid: partials[0].jid, profile: partials[0].profile }
+}
+
+/**
+ * Genera un bloque de texto con información del usuario para el prompt de la IA.
+ * Útil para preguntas tipo "qué opinas de Emily" → el bot sabe quién es.
+ *
+ * @param {string} query  Nombre a buscar
+ * @returns {string|null} Bloque listo para inyectar en el system prompt o null si no se encontró
+ */
+function userKnowledgeBlock(query) {
+  const found = findUserByName(query)
+  if (!found) return null
+  const p = found.profile
+  const nick = p.nickname || p.name || query
+  const lines = [`📋 Información que sé sobre ${nick}:`]
+  if (found.jid) lines.push(`- Número: ${found.jid.split('@')[0]}`)
+  if (p.interactions) lines.push(`- Ha interactuado conmigo ${p.interactions} veces`)
+  if (p.lastSeen) {
+    const days = Math.floor((Date.now() - p.lastSeen) / (24 * 60 * 60 * 1000))
+    lines.push(`- Última vez visto: ${days === 0 ? 'hoy' : days === 1 ? 'ayer' : `hace ${days} días`}`)
+  }
+  if (p.likes?.length) lines.push(`- Le gusta: ${p.likes.slice(-5).join(', ')}`)
+  if (p.dislikes?.length) lines.push(`- No le gusta: ${p.dislikes.slice(-5).join(', ')}`)
+  if (p.notes?.length) lines.push(`- Notas: ${p.notes.slice(-5).join(' | ')}`)
+  if (p.previousNames?.length) lines.push(`- También se ha llamado: ${p.previousNames.slice(-3).join(', ')}`)
+  if (p.recentMessages?.length) {
+    const recent = p.recentMessages.slice(-8).map(m => `  • "${m.text.slice(0, 120)}"`).join('\n')
+    lines.push(`- Cosas que ha dicho recientemente:\n${recent}`)
+  }
+  return lines.join('\n')
+}
+
+/**
+ * Detecta nombres mencionados en el mensaje del usuario para buscarlos en la DB.
+ * Heurísticas:
+ *  - "opina de X", "qué piensas de X", "qué sabes de X"
+ *  - "X es ..." (no muy confiable, lo dejamos)
+ *  - Capitalized words como nombres propios cuando hay "de NAME"
+ */
+function extractMentionedNames(text) {
+  if (!text) return []
+  const names = new Set()
+  const patterns = [
+    /\b(?:opin[ae]s?|piensa(?:s)?|sabes?|conoces?|crees?|recuerdas?|opin[oó]n)\s+(?:de|sobre|acerca\s+de)\s+([a-záéíóúñü][\w]{2,25}(?:\s+[a-záéíóúñü][\w]{1,20})?)/gi,
+    /\b(?:dime|cu[eé]ntame|h[aá]blame|expl[ií]came)\s+(?:de|sobre|acerca\s+de)\s+([a-záéíóúñü][\w]{2,25}(?:\s+[a-záéíóúñü][\w]{1,20})?)/gi,
+    /\bqui[eé]n\s+es\s+([a-záéíóúñü][\w]{2,25}(?:\s+[a-záéíóúñü][\w]{1,20})?)/gi,
+  ]
+  // Lista negra de palabras que NO son nombres
+  const stopWords = new Set([
+    'mi','tu','su','el','la','los','las','un','una','este','esto','eso','ese','esa','esta',
+    'aqui','ahi','alla','alli','aca','que','quien','donde','cuando','como','cual',
+    'todo','nada','algo','alguien','nadie','siempre','nunca','tambien','tampoco',
+    'bot','botsito','grupo','chat','wsp','whatsapp','vida','cosa','cosas','dia','dias',
+    'hora','horas','momento','tiempo','vez','veces','manera','forma','modo',
+    'audio','voz','video','foto','imagen','musica','cancion','tema','link','enlace'
+  ])
+  for (const re of patterns) {
+    let m
+    while ((m = re.exec(text)) !== null) {
+      const name = (m[1] || '').trim().toLowerCase()
+      if (!name || name.length < 3) continue
+      // Filtrar stop words
+      const firstWord = name.split(/\s+/)[0]
+      if (stopWords.has(firstWord)) continue
+      names.add(name)
+    }
+  }
+  return Array.from(names)
 }
 
 function userNickname(jid, fallback) {
@@ -5386,6 +5538,8 @@ if (!ownMessage && isGroup) {
 if (!ownMessage && text) {
   const groupNameForMemory = meta?.subject || groupMetaCache.get(from)?.meta?.subject || ''
   addToMemory(from, senderRawNumber, text, 'text', groupNameForMemory)
+  // También al perfil global del usuario (cross-group memory)
+  recordUserMessage(sender, senderName, text, isGroup ? from : '', 'text')
 }
 
 // Recolectar samples de voz si el usuario está en modo /clonarvoz iniciar
@@ -6105,12 +6259,32 @@ const groupMetaForPrompt = isGroup ? (meta || groupMetaCache.get(from)?.meta) : 
 const groupInfoBlock = groupMetaForPrompt ? buildGroupInfoBlock(from, groupMetaForPrompt) : ''
 const botHasPic = await botHasProfilePic(sock)
 
-    const SYSTEM_PROMPT = buildBotSystemPrompt({
+    let SYSTEM_PROMPT = buildBotSystemPrompt({
       nick, sender, groupName, contextStr,
       personality: isGroup ? getGroupSettings(from).personality : 'toxico',
       groupInfo: groupInfoBlock,
       botHasProfilePic: botHasPic,
     })
+
+    // 🧠 CONOCIMIENTO DE USUARIOS MENCIONADOS
+    // Si el chatMsg menciona nombres ("opina de Emily", "qué sabes de Juan"),
+    // buscar en la DB de perfiles globales e inyectar info al system prompt.
+    try {
+      const mentionedNames = extractMentionedNames(chatMsg)
+      if (mentionedNames.length > 0) {
+        const blocks = []
+        for (const name of mentionedNames.slice(0, 3)) { // max 3 para no inflar prompt
+          const block = userKnowledgeBlock(name)
+          if (block) blocks.push(block)
+          else blocks.push(`📋 No tengo información sobre "${name}" en mi base de datos. Si nunca ha interactuado conmigo, responde con honestidad que no lo conoces.`)
+        }
+        if (blocks.length > 0) {
+          SYSTEM_PROMPT += '\n\n🧠 BASE DE CONOCIMIENTO DE USUARIOS MENCIONADOS:\n' + blocks.join('\n\n') +
+            '\n\n⚠️ Usa esta info para responder con conocimiento real. NO inventes datos si no están aquí.'
+          console.log(`🧠 Inyectado conocimiento de: ${mentionedNames.join(', ')}`)
+        }
+      }
+    } catch (e) { console.log('Error inyectando user knowledge:', e.message) }
 
 // Detectar imagen, sticker o citada
 const quotedMsg = content.extendedTextMessage?.contextInfo?.quotedMessage
@@ -6655,6 +6829,8 @@ if (isAudio && !ownMessage) {
     if (transcription) {
       const nick = userNickname(sender, senderName)
       addToMemory(from, nick, `[AUDIO]: ${transcription}`, 'audio', meta?.subject || '')
+      // Perfil global cross-group también guarda la transcripción
+      recordUserMessage(sender, senderName, transcription, isGroup ? from : '', 'audio')
       console.log(`[AUDIO] ${nick}: ${transcription}`)
 
       // Detectar si mencionan al bot con variantes
@@ -7346,6 +7522,31 @@ if (comando === 'deeproast') {
 }
 
 // ── ANALIZAR ──────────────────────────────────────────────
+// /quien <nombre> — qué sabe el bot de ese usuario
+if (comando === 'quien' || comando === 'quién' || comando === 'sabes' || comando === 'conoces') {
+  const query = argText?.trim() || (target ? dn(target) : '')
+  if (!query || query.length < 2) {
+    await sock.sendMessage(from, { text: 'Ejemplo: /quien Emily\n_o también /quien @usuario_' }, sendOptions())
+    return
+  }
+  // Si tienen mencionado, buscar por su JID directo primero
+  let block = null
+  if (target) {
+    const p = getUserProfile(target)
+    if (p && (p.interactions || p.recentMessages?.length)) {
+      const found = { jid: target.split('@')[0] + '@s.whatsapp.net', profile: p }
+      block = userKnowledgeBlock(p.name || p.nickname || dn(target))
+    }
+  }
+  if (!block) block = userKnowledgeBlock(query)
+  if (!block) {
+    await sock.sendMessage(from, { text: `😔 No tengo info de "${query}" en mi base de datos.\n\n_Nunca ha interactuado conmigo o no lo reconozco por ese nombre._` }, sendOptions())
+    return
+  }
+  await sock.sendMessage(from, { text: `🧠 *Lo que sé sobre "${query}":*\n\n${block}` }, sendOptions())
+  return
+}
+
 if (comando === 'analizar') {
   if (!target) {
     await sock.sendMessage(from, { text: 'Ejemplo: /analizar @usuario 😏' }, sendOptions())

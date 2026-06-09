@@ -93,6 +93,7 @@ const KNOWN_COMMANDS = new Set([
   'adivina','ahorcado','letra','numero','concurso','acertijo','misterio','categoria','miedo','bloquear','desbloquear',
   'clima','chiste','curiosidad','fact','consejo','horoscopo','frase','insulto','elogio','marry','divorce','family','aceptar','rechazar',
   'modo18on','modo18off',
+  'quien','quién','sabes','conoces',
 ])
 
 const FALLBACK_GIF_CATEGORIES = [
