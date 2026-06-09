@@ -226,6 +226,53 @@ const WEB_CACHE_TTL = 10 * 60 * 1000
 // el bot sabe exactamente qué canción es (no tiene que transcribirla).
 const sentPlaySongs = new Map()
 
+// Sender → timestamp. Cuando el usuario pide un comando + "en audio", se marca aquí.
+// Comandos que generan texto IA (roast, deeproast, chiste, etc.) revisan este map
+// y convierten el resultado a audio si está activo.
+const audioPendingPerSender = new Map()
+function markAudioPending(senderJid) {
+  if (!senderJid) return
+  audioPendingPerSender.set(senderJid, Date.now())
+  setTimeout(() => audioPendingPerSender.delete(senderJid), 60_000) // 1 min TTL
+}
+function consumeAudioPending(senderJid) {
+  if (!senderJid) return false
+  const ts = audioPendingPerSender.get(senderJid)
+  if (!ts || Date.now() - ts > 60_000) return false
+  audioPendingPerSender.delete(senderJid)
+  return true
+}
+
+// Si el sender pidió audio, convierte el texto a TTS y lo envía como voice note.
+// Devuelve true si se envió como audio, false si no (el caller debe enviar texto normal).
+// `ttsText` puede ser distinto a `fullText` (ej: omitir headers tipo "🔥 ROAST DE @").
+async function maybeSendAsAudio(sock, from, sender, ttsText, sendOpts = {}) {
+  if (!consumeAudioPending(safeNormalizeJid(sender))) return false
+  try {
+    // Limpiar emojis y markdown del texto para TTS (no se leen bonito)
+    const cleanForTTS = String(ttsText || '')
+      .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')  // emojis
+      .replace(/\*([^*]+)\*/g, '$1')                              // bold
+      .replace(/_([^_]+)_/g, '$1')                                // italic
+      .replace(/`([^`]+)`/g, '$1')                                // code
+      .replace(/\s+/g, ' ')
+      .trim()
+    if (!cleanForTTS || cleanForTTS.length < 2) return false
+    const audioBuf = await textToSpeech(cleanForTTS)
+    if (!audioBuf || audioBuf.length < 1000) return false
+    await sock.sendMessage(from, {
+      audio: audioBuf,
+      mimetype: 'audio/ogg; codecs=opus',
+      ptt: true,
+      ...sendOpts,
+    }, sendOptions())
+    return true
+  } catch (e) {
+    console.log('Error maybeSendAsAudio:', e.message)
+    return false
+  }
+}
+
 // User-Agent requerido por Wikipedia (regla de su API)
 const WEB_HEADERS = {
   'User-Agent': 'BotsitoV4/1.0 (https://github.com/ache/botsito-v4; ache@bot.local) axios/1.x',
@@ -1427,12 +1474,14 @@ function wantsAudioReply(text) {
   if (!text) return false
   const t = String(text).toLowerCase()
   // Trigger verbs + (en/con) + (audio/voz)
-  const hasTrigger = /\b(responde|resp[oó]ndeme|cont[eé]sta|cont[eé]stame|d[ií]me|d[ií]melo|cu[eé]ntame|cu[eé]nta|m[aá]ndame|env[ií]ame|env[ií]a|h[aá]z(?:lo|melo|me))\b/i.test(t)
-  const hasAudio = /\b(?:en|con|usando|en\s+forma\s+de|en\s+modo)\s+(?:audio|voz|nota\s+de\s+voz|hablado|hablando|audio\s+de\s+voz)\b/i.test(t)
+  const hasTrigger = /\b(responde|resp[oó]ndeme|cont[eé]sta|cont[eé]stame|d[ií]me|d[ií]melo|cu[eé]ntame|cu[eé]nta|m[aá]nda(?:me)?|env[ií]a(?:me)?|h[aá]z(?:lo|melo|me)|dame|tira(?:me)?|lan[zc]a(?:me)?|grita(?:me)?)\b/i.test(t)
+  const hasAudio = /\b(?:en|con|usando|en\s+forma\s+de|en\s+modo|tipo|como)\s+(?:audio|voz|nota\s+de\s+voz|hablado|hablando|audio\s+de\s+voz|nota\s+hablada)\b/i.test(t)
   if (hasTrigger && hasAudio) return true
   // Patrones especiales
   if (/\bh[aá]blame\b/i.test(t)) return true
   if (/\bres?p[oó]nde(?:me)?\s+hablando\b/i.test(t)) return true
+  // "en audio" / "en voz" como modificador suelto (ej: "roast a juan en audio")
+  if (/\b(?:en|con)\s+(?:audio|voz|nota\s+de\s+voz)\b/i.test(t)) return true
   return false
 }
 
@@ -5314,6 +5363,11 @@ if (chatMsg && !ownMessage && chatMsg.length >= 4) {
   if (intent) {
     const dangerCommands = new Set(['kick','banear','tempban','cerrargrupo','promote','demote','eliminargrupo'])
     if (!dangerCommands.has(intent.command) && intent.args && intent.args.length > 0 && !intent.args.startsWith('[')) {
+      // Si el usuario pidió audio (en cualquier forma), marcar al sender
+      if (wantsAudioReply(chatMsg)) {
+        markAudioPending(safeNormalizeJid(sender))
+        console.log(`🎙️ Audio pending marcado para ${dn(sender)} (comando ${intent.command})`)
+      }
       // Comando seguro con args claros — ejecutar directamente sin pedir confirmación
       const synthText = `/${intent.command} ${intent.args}`
       await sendText(sock, from, `🎯 Entendido, ejecutando *${synthText}*...`, [sender], 'menu')
@@ -5691,10 +5745,43 @@ Sé fiel al contenido. No inventes. Si el contenido es técnico, explícalo simp
                             : isViewOnce ? `👁️ *Analizando ${label} de una sola vez...*`
                             : `🖼️ *Analizando ${label}...*`
         await sock.sendMessage(from, { text: analyzingMsg }, sendOptions())
-        const stream = await downloadContentFromMessage(mediaMsg, mediaType)
-        const chunks = []
-        for await (const c of stream) chunks.push(c)
-        let buf = Buffer.concat(chunks)
+
+        // Para view-once a veces la mediaKey ya está consumida — intentar buffer recuperado
+        let buf = null
+        if (!mediaMsg.mediaKey || mediaMsg.mediaKey.length === 0) {
+          // Buscar en el buffer de mensajes recientes (anti-delete)
+          const stanzaId = content.extendedTextMessage?.contextInfo?.stanzaId
+          if (stanzaId) {
+            const recalled = recallMessage(stanzaId)
+            if (recalled?.msg?.message) {
+              const recoveredQ = extractQuotedMedia({ [Object.keys(recalled.msg.message)[0]]: recalled.msg.message[Object.keys(recalled.msg.message)[0]] })
+              const recoveredMsg = visualQuery.mode === 'image' ? recoveredQ.image
+                                  : visualQuery.mode === 'video' ? recoveredQ.video
+                                  : recoveredQ.sticker
+              if (recoveredMsg?.mediaKey) {
+                console.log('🔄 Recuperando media del buffer anti-delete')
+                mediaMsg = recoveredMsg
+              }
+            }
+          }
+        }
+
+        try {
+          const stream = await downloadContentFromMessage(mediaMsg, mediaType)
+          const chunks = []
+          for await (const c of stream) chunks.push(c)
+          buf = Buffer.concat(chunks)
+          if (buf.length < 100) throw new Error('Buffer vacío')
+        } catch (downloadErr) {
+          console.log('Error descargando media:', downloadErr.message?.slice(0, 200))
+          // Si era view-once probablemente ya se "consumió"
+          await sock.sendMessage(from, {
+            text: isViewOnce
+              ? '😔 No puedo analizar ese contenido de *una sola vez* — la imagen ya fue vista/consumida.\n\n_Solo funciona si el contenido no ha sido abierto antes._'
+              : `😔 No pude descargar el ${label}.\n\n_La media puede estar expirada o protegida._`
+          }, sendOptions())
+          return
+        }
 
         // Para video, extraer un frame con ffmpeg
         if (mediaType === 'video') {
@@ -6923,7 +7010,11 @@ if (comando === 'roast') {
         { role: 'user', content: `Haz un roast brutal de ${targetNum} basado en estos mensajes suyos:\n${contexto}\n\nQue sea un párrafo cerrado, con golpe final.` }
       ]
     })
-    const reply = res.choices[0]?.message?.content || 'No pude destruirlo 😭'
+    let reply = sanitizeForAI(res.choices[0]?.message?.content) || 'No pude destruirlo 😭'
+
+    // Si el usuario pidió audio, convertir a voz (solo el roast, sin header)
+    if (await maybeSendAsAudio(sock, from, sender, reply, { mentions: [target] })) return
+
     await sock.sendMessage(from, { text: `🔥 *ROAST DE @${targetNum}*\n\n${reply}`, mentions: [target] }, sendOptions())
   } catch (e) {
     await sock.sendMessage(from, { text: 'Error en el roast 😭' }, sendOptions())
@@ -10932,9 +11023,9 @@ if (comando === 'real') {
                 'Me provocas cosas que no se resuelven solo con palabras, bebé 🫦',
                 'Tu cuerpo pide que lo veneren con la boca y con las manos 😌'
               ]
-              await sendGif(sock, from, 'piropo', 
-                `🔥 *PIROPO CALIENTE:*\n\n${pickFresh(piropos, `piropo:${from}`, recentBotReplies, 6)}`
-              )
+              const piropo = pickFresh(piropos, `piropo:${from}`, recentBotReplies, 6)
+              if (await maybeSendAsAudio(sock, from, sender, piropo)) return
+              await sendGif(sock, from, 'piropo', `🔥 *PIROPO CALIENTE:*\n\n${piropo}`)
               return
             }
 
@@ -12527,8 +12618,9 @@ await sendGif(sock, from, 'ahorcado',
                 'Qué le dice un cementerio a un vivo? Relájate, al final todos terminamos aquí 😭',
                 'Por qué el divorcio es tan caro? Porque hasta la libertad tiene un precio hijueputa 🔥'
               ]
-              await sendGif(sock, from, 'chiste', 
-                `😂 *CHISTE DEL BOT:*\n\n${pickFresh(chistes, `chiste:${from}`, recentBotReplies, 8)}`)
+              const chiste = pickFresh(chistes, `chiste:${from}`, recentBotReplies, 8)
+              if (await maybeSendAsAudio(sock, from, sender, chiste)) return
+              await sendGif(sock, from, 'chiste', `😂 *CHISTE DEL BOT:*\n\n${chiste}`)
               return
             }
 
@@ -12551,8 +12643,9 @@ await sendGif(sock, from, 'ahorcado',
                 '🐬 Los delfines se dan nombres... y probablemente se burlan de los humanos.',
                 '☠️ El veneno de una rana puede matar 20.000 ratones... la gente en este chat mata el buen humor más rápido.'
               ]
-              await sendGif(sock, from, 'curiosidad', 
-                `🤯 *CURIOSIDAD:* \n\n${pickFresh(curiosidades, `fact:${from}`, recentBotReplies, 8)}`)
+              const fact = pickFresh(curiosidades, `fact:${from}`, recentBotReplies, 8)
+              if (await maybeSendAsAudio(sock, from, sender, fact)) return
+              await sendGif(sock, from, 'curiosidad', `🤯 *CURIOSIDAD:* \n\n${fact}`)
               return
             }
 
@@ -12572,8 +12665,9 @@ await sendGif(sock, from, 'ahorcado',
                 '💡 La mejor venganza es vivir bien... y que vean que estás más rico y más feliz.',
                 '💡 Si te caes 7 veces, levántate 8... o quédate en el piso y descansa, también es una opción válida.'
               ]
-              await sendGif(sock, from, 'consejo', 
-                `✨ *CONSEJO DEL BOT:*\n\n${pickFresh(consejos, `consejo:${from}`, recentBotReplies, 7)}`)
+              const consejo = pickFresh(consejos, `consejo:${from}`, recentBotReplies, 7)
+              if (await maybeSendAsAudio(sock, from, sender, consejo)) return
+              await sendGif(sock, from, 'consejo', `✨ *CONSEJO DEL BOT:*\n\n${consejo}`)
               return
             }
 
@@ -12617,8 +12711,9 @@ await sendGif(sock, from, 'ahorcado',
                 '"Haz hoy lo que otros no harán y mañana tendrás lo que otros no tienen." \n\nO sigue durmiendo hasta las 2pm, total, mañana es otro día.',
                 '"El dolor es temporal, el orgullo es para siempre." \n\nHasta que te llega la realidad y te baja el ego de un putazo.'
               ]
-              await sendGif(sock, from, 'frase', 
-                `💬 *FRASE DEL DÍA (CON REALIDAD INCLUIDA):*\n\n${pickFresh(frases, `frase:${from}`, recentBotReplies, 7)}`)
+              const frase = pickFresh(frases, `frase:${from}`, recentBotReplies, 7)
+              if (await maybeSendAsAudio(sock, from, sender, frase)) return
+              await sendGif(sock, from, 'frase', `💬 *FRASE DEL DÍA (CON REALIDAD INCLUIDA):*\n\n${frase}`)
               return
             }
             if (comando === 'insulto') {
@@ -12667,9 +12762,11 @@ await sendGif(sock, from, 'ahorcado',
     `@${tNum} tiene cara de "me gusta que me orinen en la boca"`,
     `@${tNum} es tan asqueroso que cuando habla dan ganas de lavarse los oídos con lejía`
 ]
-              await sendGif(sock, from, 'insulto',
-                `😈 *INSULTO SUAVE:*\n\n${pickFresh(insultos, `insulto:${from}`, recentBotReplies, 5)}`,
-                target2 ? [target2] : [sender])
+              const insulto = pickFresh(insultos, `insulto:${from}`, recentBotReplies, 5)
+              // Para audio, reemplazar "@NUMERO" con un placeholder neutro
+              const insultoForTTS = insulto.replace(/@\d+/g, 'tú')
+              if (await maybeSendAsAudio(sock, from, sender, insultoForTTS, { mentions: target2 ? [target2] : [sender] })) return
+              await sendGif(sock, from, 'insulto', `😈 *INSULTO SUAVE:*\n\n${insulto}`, target2 ? [target2] : [sender])
               return
             }
 
@@ -12708,9 +12805,10 @@ await sendGif(sock, from, 'ahorcado',
                 `@${tNum} es el sueño húmedo de medio grupo y ni se da cuenta 🔥`,
                 `@${tNum} tiene un atractivo tan brutal que hasta los bots nos ponemos tontos`,
               ]
-              await sendGif(sock, from, 'elogio',
-                `✨ *ELOGIO SABROSO:*\n\n${pickFresh(elogios, `elogio:${from}`, recentBotReplies, 5)}`,
-                target2 ? [target2] : [sender])
+              const elogio = pickFresh(elogios, `elogio:${from}`, recentBotReplies, 5)
+              const elogioForTTS = elogio.replace(/@\d+/g, 'tú')
+              if (await maybeSendAsAudio(sock, from, sender, elogioForTTS, { mentions: target2 ? [target2] : [sender] })) return
+              await sendGif(sock, from, 'elogio', `✨ *ELOGIO SABROSO:*\n\n${elogio}`, target2 ? [target2] : [sender])
               return
             }
 
