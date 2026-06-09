@@ -448,7 +448,7 @@ function wantsDownload(text, hasSocialUrl) {
     return true
   }
   // Sin URL: solo verbos claros
-  return /\b(?:descarga|descargar|desc[aá]rgame|baja|baj[aá]me|guarda|guardar|sav[ae]me|d[oó]wnload)\b/i.test(t)
+  return /\b(?:desc[aá]rg(?:[aá]|[aá]me|[aá]lo|ueme|uelo|[aá]r|uele|[aá]rme|uenme)?|b[aá]j(?:[aá]|[aá]me|[aá]lo|[aá]r)?|gu[aá]rd(?:[aá]|[aá]me|[aá]lo|[aá]r)?|sav[ae]?(?:me)?|d[oó]wnload)\b/i.test(t)
 }
 
 async function downloadSocialMedia(url, platform) {
@@ -5313,7 +5313,7 @@ if (chatMsg && !ownMessage) {
 
     // 🆕 DESCARGADOR UNIVERSAL: TikTok, Instagram, Twitter, Facebook, Reddit, Twitch, YouTube
     // Verbos claros de descarga (para incluir YouTube en este flujo)
-    const explicitDownload = /\b(?:desc[aá]rga(?:me|lo|me\s+esto)?|desc[aá]rgar|baj[aá]me|baj[aá]r|guard[aá]me|guard[aá]r|sav[ae]?(?:me)?|d[oó]wnload)\b/i.test(chatMsg)
+    const explicitDownload = /\b(?:desc[aá]rg(?:a|ame|alo|ueme|uelo|ar|uele|arme)?|baj(?:a|ame|alo|ar|ame\s+esto)?|guard(?:a|ame|alo|ar)?|sav[ae]?(?:me)?|d[oó]wnload)\b/i.test(chatMsg)
     // Si dice claramente "descarga", incluir YouTube en la búsqueda de URL social
     const socialUrl = extractSocialUrl(fullSearchText, explicitDownload)
     if (socialUrl && wantsDownload(chatMsg, socialUrl.url)) {
@@ -5454,6 +5454,35 @@ Sé técnico pero claro. Si el código es obvio o muy simple, no inventes proble
     // 🆕 RESUMEN DE PDF / YOUTUBE
     const youtubeUrl = extractYoutubeId(chatMsg) || extractYoutubeId(quotedTextForYT)
     const isPdf = quotedDocument && /\.pdf$/i.test(quotedDocument.fileName || '')
+
+    // SI hay link de YouTube + verbo CLARO de descarga → ir directo al descargador,
+    // NO al resumen (el bloque anterior ya debió manejarlo, pero por si acaso)
+    const wantsDl = /\b(?:desc[aá]rg(?:a|ame|alo|ueme|uelo|ar|uele|arme)?|baj(?:a|ame|alo|ar)?|guard(?:a|ame|alo|ar)?|d[oó]wnload)\b/i.test(chatMsg)
+    if (youtubeUrl && wantsDl) {
+      try {
+        const ytFullUrl = `https://www.youtube.com/watch?v=${youtubeUrl}`
+        await sock.sendMessage(from, { text: '📥 *Descargando audio de YouTube...*' }, sendOptions())
+        const ytResult = await downloadYoutubeAudio(ytFullUrl)
+        if (ytResult?.audio) {
+          await sock.sendMessage(from, {
+            audio: ytResult.audio,
+            mimetype: ytResult.mimetype || 'audio/mpeg',
+          }, sendOptions())
+          if (ytResult.dir) await fs.rm(ytResult.dir, { recursive: true, force: true }).catch(() => {})
+          console.log(`📥 YouTube descargado (chat !): ${ytResult.title?.slice(0, 60)}`)
+          return
+        }
+      } catch (e) {
+        const msg = String(e?.message || '')
+        if (msg.includes('NEEDS_COOKIES') || msg.includes('Sign in')) {
+          await sock.sendMessage(from, { text: `🔒 YouTube requiere autenticación.\n\n_Las cookies del bot necesitan renovación._` }, sendOptions())
+        } else {
+          await sock.sendMessage(from, { text: `❌ No pude descargar el video.\n\n_${msg.slice(0, 100)}_` }, sendOptions())
+        }
+        return
+      }
+    }
+
     const summarizeQuery = extractSummarizeQuery(chatMsg, !!isPdf, !!quotedTextForYT, youtubeUrl)
     if (youtubeUrl) console.log(`🎥 YouTube URL detectada: ${youtubeUrl}`)
     if (summarizeQuery) {
