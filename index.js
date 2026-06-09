@@ -299,15 +299,17 @@ async function searchDuckDuckGo(query) {
 // ============================================================
 async function extractPdfText(buffer) {
   try {
-    const pdfParse = require('pdf-parse')
-    const data = await pdfParse(buffer)
+    // pdf-parse v2.x usa API de clase PDFParse
+    const { PDFParse } = require('pdf-parse')
+    const parser = new PDFParse({ data: buffer })
+    const result = await parser.getText()
     return {
-      text: data.text || '',
-      pages: data.numpages || 0,
-      info: data.info || {},
+      text: result?.text || '',
+      pages: result?.pages?.length || result?.numPages || 0,
+      info: result?.info || {},
     }
   } catch (e) {
-    console.log('Error pdf-parse:', e.message?.slice(0, 150))
+    console.log('Error pdf-parse:', e.message?.slice(0, 200))
     return null
   }
 }
@@ -358,12 +360,17 @@ async function getYoutubeTranscript(videoId) {
   }
 }
 
-// Detecta si el usuario pidió resumir algo
-// Devuelve { mode: 'pdf'|'youtube', target? } o null
+// Detecta si el usuario pidió resumir/analizar/leer algo
+// Devuelve { mode: 'pdf'|'youtube'|'text', target? } o null
 function extractSummarizeQuery(text, hasQuotedDocument, hasQuotedText, youtubeUrl) {
   if (!text) return null
+  // Normalizar abreviaturas
   const t = String(text).toLowerCase().trim()
-  const askingSummary = /(?:res[uú]meme|res[uú]me|resumir|res[uú]men|sint[eé]tiza|sint[eé]tizar|qu[eé]\s+dice|de\s+qu[eé]\s+(?:trata|se\s+trata)|abrev[ií]ame|expl[ií]came\s+r[aá]pido)/i.test(t)
+    .replace(/\bq\b/gi, 'qué')
+    .replace(/\bk\b/gi, 'que')
+    .replace(/\bxq\b/gi, 'porque')
+
+  const askingSummary = /(?:res[uú]meme|res[uú]me|resumir|res[uú]men|sint[eé]tiza|sint[eé]tizar|qu[eé]\s+dice|qu[eé]\s+ves|qu[eé]\s+(?:hay|sale|aparece)|de\s+qu[eé]\s+(?:trata|se\s+trata|va|habla)|abrev[ií]ame|expl[ií]came(?:\s+r[aá]pido)?|l[eé]e(?:lo|me)?|anal[ií]za(?:lo|me)?|examina(?:lo|me)?|m[ií]ralo|interpreta(?:lo|me)?)/i.test(t)
   if (!askingSummary) return null
 
   if (youtubeUrl) return { mode: 'youtube', url: youtubeUrl }
@@ -450,34 +457,56 @@ function resolveLeagueCode(text) {
   return null
 }
 
-// Detecta consultas de fútbol y devuelve { type, team?, league? }
+// Detecta consultas de fútbol. Acepta abreviaturas comunes ('q' = qué).
+// Devuelve { type, team?, league? } o null
 function extractFootballQuery(text) {
   if (!text) return null
-  const t = String(text).trim()
-  if (t.length < 5 || t.length > 200) return null
+  // Normalizar abreviaturas comunes
+  let t = String(text).trim()
+    .replace(/\bq\b/gi, 'qué')
+    .replace(/\bk\b/gi, 'que')
+    .replace(/\bxq\b/gi, 'porque')
+    .replace(/\btb\b/gi, 'también')
+  if (t.length < 5 || t.length > 250) return null
+  const tLow = t.toLowerCase()
 
-  // "fútbol en vivo en X" / "qué partidos hay en vivo en X" / "cómo va el partido de X"
-  let m = t.match(/(?:f[uú]tbol\s+en\s+vivo|partidos?\s+en\s+vivo|en\s+vivo|live)\s+(?:de|en|del?)\s+(.+?)[?¿!¡.]?$/i)
+  // "partido de hoy en X" / "qué partidos hay hoy en X" / "fútbol hoy X"
+  let m = tLow.match(/(?:partidos?\s+(?:de\s+)?(?:hoy|ahora|esta\s+noche)|f[uú]tbol\s+(?:de\s+)?(?:hoy|ahora))\s+(?:en|de|del?|por)?\s*(.+?)[?¿!¡.]?$/i)
   if (m) return { type: 'live', league: m[1].trim() }
 
-  m = t.match(/(?:c[oó]mo\s+va|c[oó]mo\s+est[aá]|resultado(?:s)?\s+del?)\s+(?:el\s+)?(?:partido\s+(?:de\s+)?|f[uú]tbol\s+(?:de\s+)?|liga\s+(?:de\s+)?|en)?\s*(.+?)[?¿!¡.]?$/i)
+  // "qué partidos hay" / "qué partidos juegan hoy"
+  if (/qu[eé]\s+partidos\s+(?:hay|juegan|se\s+juegan|hay\s+hoy)/i.test(tLow)) {
+    const m2 = tLow.match(/(?:en|de|del?)\s+(.+?)[?¿!¡.]?$/i)
+    if (m2) return { type: 'live', league: m2[1].trim() }
+    return { type: 'live', league: 'colombia' } // default
+  }
+
+  // "fútbol en vivo en X"
+  m = tLow.match(/(?:f[uú]tbol\s+en\s+vivo|partidos?\s+en\s+vivo|en\s+vivo|live)\s+(?:de|en|del?)\s+(.+?)[?¿!¡.]?$/i)
+  if (m) return { type: 'live', league: m[1].trim() }
+
+  // "hoy juega X" / "está jugando X" / "ya jugó X"
+  m = tLow.match(/(?:hoy\s+(?:juega|jug[oó])|est[aá]\s+jugando|ya\s+jug[oó])\s+(?:el\s+|la\s+|los\s+)?(.+?)[?¿!¡.]?$/i)
+  if (m) return { type: 'team-live', team: m[1].trim() }
+
+  // "cómo va el partido (de) X" / "cómo está X" / "resultado del X"
+  m = tLow.match(/(?:c[oó]mo\s+va|c[oó]mo\s+est[aá]|resultado(?:s)?\s+del?)\s+(?:el\s+)?(?:partido\s+(?:de\s+)?|f[uú]tbol\s+(?:de\s+)?|liga\s+(?:de\s+)?|en)?\s*(.+?)[?¿!¡.]?$/i)
   if (m) {
     const arg = m[1].trim()
-    // Si es una liga conocida, modo live; si es nombre de equipo, modo team
     if (resolveLeagueCode(arg)) return { type: 'live', league: arg }
     return { type: 'team-live', team: arg }
   }
 
-  // "próximo partido de X"
-  m = t.match(/(?:pr[oó]ximo|siguiente|cu[aá]ndo\s+juega|cu[aá]l\s+es\s+el\s+pr[oó]ximo)\s+(?:partido|juego|encuentro|cotejo)?\s*(?:de|del)?\s*(.+?)[?¿!¡.]?$/i)
+  // "próximo partido de X" / "cuándo juega X"
+  m = tLow.match(/(?:pr[oó]ximo|siguiente|cu[aá]ndo\s+juega|cu[aá]ndo\s+es\s+el\s+pr[oó]ximo)\s+(?:partido|juego|encuentro|cotejo)?\s*(?:de|del)?\s*(.+?)[?¿!¡.]?$/i)
   if (m) return { type: 'next', team: m[1].trim() }
 
-  // "último partido de X"
-  m = t.match(/(?:[uú]ltimo|anterior)\s+(?:partido|juego|resultado)?\s*(?:de|del)\s+(.+?)[?¿!¡.]?$/i)
+  // "último partido de X" / "cómo le fue a X"
+  m = tLow.match(/(?:[uú]ltimo|anterior|c[oó]mo\s+(?:le\s+)?fue\s+a)\s+(?:partido|juego|resultado)?\s*(?:de|del|a)\s+(.+?)[?¿!¡.]?$/i)
   if (m) return { type: 'last', team: m[1].trim() }
 
-  // "resultados de X"
-  m = t.match(/(?:resultados?|score)\s+(?:de|del)\s+(.+?)[?¿!¡.]?$/i)
+  // "resultados de X" / "resultado del X"
+  m = tLow.match(/(?:resultados?|score)\s+(?:de|del)\s+(.+?)[?¿!¡.]?$/i)
   if (m) {
     const arg = m[1].trim()
     if (resolveLeagueCode(arg)) return { type: 'live', league: arg }
@@ -4372,6 +4401,13 @@ if (narrLeave && narrLeave.trim()) {
       void (async () => {
         try {
      if (!msg?.message && !msg?.messageStubType) return
+
+// 🔍 LOG TEMPRANO de TODOS los mensajes para diagnosticar el bug de "primer comando no llega"
+const _earlyText = msg?.message ? (getText(msg.message) || '').slice(0, 50) : ''
+const _earlyFrom = chatJidFromMessage(msg)?.slice(0, 20) || '?'
+if (_earlyText && (_earlyText.startsWith('/') || _earlyText.startsWith('!'))) {
+  console.log(`📥 IN [${type}] from=${_earlyFrom} text="${_earlyText}" id=${msg.key?.id?.slice(-8)}`)
+}
 
 if (msg.messageStubType && msg.messageStubType !== 2) {
   console.log('STUB:', msg.messageStubType, JSON.stringify(msg.messageStubParameters))

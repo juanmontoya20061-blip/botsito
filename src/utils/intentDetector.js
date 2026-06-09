@@ -157,9 +157,14 @@ function detectCommandIntent(text, knownCommands) {
   // ── SHIP ──
   if (/(ship[ea]?|empareja|junta)\s+a/i.test(t)) return { command: 'ship', args: '' }
 
-  // ── RESUMEN ──
-  m = t.match(/(resume|res[uú]meme|qu[eé]\s+pas[oó])\s+(el\s+grupo|esto|la\s+conversaci[oó]n|el\s+chat)?(\s+de\s+las\s+[uú]ltimas\s+(\d+)\s*h)?/i)
-  if (m) return { command: 'resumen', args: m[4] ? `${m[4]}h` : '' }
+  // ── RESUMEN — solo si menciona EXPLÍCITAMENTE el grupo/chat/conversación ──
+  // (porque "resumen de este PDF" no es /resumen del grupo, es resumir el PDF citado)
+  // Si menciona "pdf", "documento", "video", "link", "youtube" → NO es /resumen
+  const isAboutMedia = /\b(pdf|documento|archivo|video|v[ií]deo|link|enlace|youtube|youtu\.be|imagen|foto|m[uú]sica|canci[oó]n|audio)\b/i.test(t)
+  if (!isAboutMedia) {
+    m = t.match(/(resume|res[uú]meme|qu[eé]\s+pas[oó])\s+(el\s+grupo|esto|la\s+conversaci[oó]n|el\s+chat)(\s+de\s+las\s+[uú]ltimas\s+(\d+)\s*h)?/i)
+    if (m) return { command: 'resumen', args: m[4] ? `${m[4]}h` : '' }
+  }
 
   // ── STATS ──
   if (/(stats|estad[ií]sticas|datos)\s+(del\s+)?(grupo|chat)/i.test(t)) return { command: 'stats', args: '' }
