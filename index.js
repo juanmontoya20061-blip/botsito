@@ -361,17 +361,22 @@ async function getYoutubeTranscript(videoId) {
 }
 
 // Detecta si el usuario pidió resumir/analizar/leer algo
-// Devuelve { mode: 'pdf'|'youtube'|'text', target? } o null
+// Si hay PDF o YouTube citado, es MUY permisivo: cualquier verbo de procesamiento.
+// Si no hay nada citado, es más estricto.
+// Devuelve { mode: 'pdf'|'youtube'|'text', url? } o null
 function extractSummarizeQuery(text, hasQuotedDocument, hasQuotedText, youtubeUrl) {
   if (!text) return null
-  // Normalizar abreviaturas
   const t = String(text).toLowerCase().trim()
     .replace(/\bq\b/gi, 'qué')
     .replace(/\bk\b/gi, 'que')
     .replace(/\bxq\b/gi, 'porque')
 
-  const askingSummary = /(?:res[uú]meme|res[uú]me|resumir|res[uú]men|sint[eé]tiza|sint[eé]tizar|qu[eé]\s+dice|qu[eé]\s+ves|qu[eé]\s+(?:hay|sale|aparece)|de\s+qu[eé]\s+(?:trata|se\s+trata|va|habla)|abrev[ií]ame|expl[ií]came(?:\s+r[aá]pido)?|l[eé]e(?:lo|me)?|anal[ií]za(?:lo|me)?|examina(?:lo|me)?|m[ií]ralo|interpreta(?:lo|me)?)/i.test(t)
-  if (!askingSummary) return null
+  // Si hay PDF/YouTube citado, ser MUY permisivo — cualquier verbo de procesamiento basta
+  const hasContext = hasQuotedDocument || youtubeUrl
+  const askingSummaryStrict = /(?:res[uú]meme|res[uú]me|resumir|res[uú]men|sint[eé]tiza|sint[eé]tizar|qu[eé]\s+dice|qu[eé]\s+ves|qu[eé]\s+(?:hay|sale|aparece)|de\s+qu[eé]\s+(?:trata|se\s+trata|va|habla)|abrev[ií]ame|expl[ií]came(?:\s+r[aá]pido)?|l[eé]e(?:lo|me)?|anal[ií]za(?:lo|me)?|examina(?:lo|me)?|m[ií]ralo|interpreta(?:lo|me)?)/i.test(t)
+  const askingSummaryLoose = hasContext && /\b(?:resumen|resume|res[uú]melo|resumir|sint[eé]tiz|anal[ií]z|exam[ií]n|l[eé]e|m[ií]ra|interpr|qu[eé]\s+(?:hay|dice|sale|aparece|tiene|ves|opina|piensa|trata)|de\s+qu[eé]|opin(?:a|as|amos|en)|opinion|opini[oó]n|piensa|piensas|cre(?:o|es|emos)|saca|sacar|extra|info|haz|hacer|ayuda|ay[uú]dame|dime|explica|exp[lí]ic|cuenta|cu[eé]nt|describe|describ|mira|m[ií]r|c[oó]mo\s+ves)\b/i.test(t)
+
+  if (!askingSummaryStrict && !askingSummaryLoose) return null
 
   if (youtubeUrl) return { mode: 'youtube', url: youtubeUrl }
   if (hasQuotedDocument) return { mode: 'pdf' }
@@ -4881,6 +4886,19 @@ if (isGroup && getGroupSettings(from).botDisabledHere && !isOwner && !isAcheSend
 // Si el mensaje con ! suena como un pedido de comando, se ejecuta directamente
 // si no es peligroso y tiene args claros. Si es peligroso o sin args, pide confirmación.
 if (chatMsg && !ownMessage && chatMsg.length >= 4) {
+  // PRIORIDAD: si hay PDF/documento citado o link de YouTube, NO ejecutar intent detector.
+  // El flujo del chat ! (más abajo) se encargará de resumir según contexto.
+  const _quotedDocCheck = content.extendedTextMessage?.contextInfo?.quotedMessage?.documentMessage ||
+                          content.extendedTextMessage?.contextInfo?.quotedMessage?.documentWithCaptionMessage?.message?.documentMessage
+  const _quotedTextCheck = content.extendedTextMessage?.contextInfo?.quotedMessage?.conversation ||
+                           content.extendedTextMessage?.contextInfo?.quotedMessage?.extendedTextMessage?.text ||
+                           content.extendedTextMessage?.contextInfo?.quotedMessage?.imageMessage?.caption ||
+                           content.extendedTextMessage?.contextInfo?.quotedMessage?.videoMessage?.caption || ''
+  const _hasYouTubeUrl = extractYoutubeId(chatMsg) || extractYoutubeId(_quotedTextCheck)
+  if (_quotedDocCheck || _hasYouTubeUrl) {
+    console.log(`📎 Quoted detectado (${_quotedDocCheck ? 'doc' : 'youtube'}) — saltando intent detector`)
+    // No procesar como /comando — el flujo de resumen se encarga
+  } else {
   const rawIntent = detectCommandIntent(chatMsg, KNOWN_COMMANDS)
   const intent = validateIntent(rawIntent, KNOWN_COMMANDS)
   if (intent) {
@@ -4909,6 +4927,7 @@ if (chatMsg && !ownMessage && chatMsg.length >= 4) {
       return
     }
   }
+  }  // cierre del else (no había quoted document/youtube)
 }
 
  // ── CHAT CON EL BOT via / ──────────────────────
