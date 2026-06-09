@@ -360,10 +360,10 @@ async function getYoutubeTranscript(videoId) {
   }
 }
 
-// Detecta si el usuario pidió resumir/analizar/leer algo
-// Si hay PDF o YouTube citado, es MUY permisivo: cualquier verbo de procesamiento.
-// Si no hay nada citado, es más estricto.
-// Devuelve { mode: 'pdf'|'youtube'|'text', url? } o null
+// Detecta si el mensaje sugiere "procesar/analizar/opinar" sobre algo.
+// LÓGICA: si hay un reply CON contenido (PDF, video, imagen, audio, etc),
+//   casi CUALQUIER palabra que sugiera interés es válida.
+// Si no hay reply, solo verbos explícitos de resumir/analizar.
 function extractSummarizeQuery(text, hasQuotedDocument, hasQuotedText, youtubeUrl) {
   if (!text) return null
   const t = String(text).toLowerCase().trim()
@@ -371,17 +371,39 @@ function extractSummarizeQuery(text, hasQuotedDocument, hasQuotedText, youtubeUr
     .replace(/\bk\b/gi, 'que')
     .replace(/\bxq\b/gi, 'porque')
 
-  // Si hay PDF/YouTube citado, ser MUY permisivo — cualquier verbo de procesamiento basta
   const hasContext = hasQuotedDocument || youtubeUrl
-  const askingSummaryStrict = /(?:res[uú]meme|res[uú]me|resumir|res[uú]men|sint[eé]tiza|sint[eé]tizar|qu[eé]\s+dice|qu[eé]\s+ves|qu[eé]\s+(?:hay|sale|aparece)|de\s+qu[eé]\s+(?:trata|se\s+trata|va|habla)|abrev[ií]ame|expl[ií]came(?:\s+r[aá]pido)?|l[eé]e(?:lo|me)?|anal[ií]za(?:lo|me)?|examina(?:lo|me)?|m[ií]ralo|interpreta(?:lo|me)?)/i.test(t)
-  const askingSummaryLoose = hasContext && /\b(?:resumen|resume|res[uú]melo|resumir|sint[eé]tiz|anal[ií]z|exam[ií]n|l[eé]e|m[ií]ra|interpr|qu[eé]\s+(?:hay|dice|sale|aparece|tiene|ves|opina|piensa|trata)|de\s+qu[eé]|opin(?:a|as|amos|en)|opinion|opini[oó]n|piensa|piensas|cre(?:o|es|emos)|saca|sacar|extra|info|haz|hacer|ayuda|ay[uú]dame|dime|explica|exp[lí]ic|cuenta|cu[eé]nt|describe|describ|mira|m[ií]r|c[oó]mo\s+ves)\b/i.test(t)
 
-  if (!askingSummaryStrict && !askingSummaryLoose) return null
+  // SIN contexto: solo verbos explícitos
+  const askingStrict = /(?:res[uú]meme|res[uú]me|resumir|res[uú]men|sint[eé]tiza|sint[eé]tizar|qu[eé]\s+dice|qu[eé]\s+ves|de\s+qu[eé]\s+(?:trata|va|habla)|abrev[ií]ame|expl[ií]came|l[eé]elo|anal[ií]zalo|examina|interpreta)/i.test(t)
+
+  // CON contexto (PDF/YouTube quoted): casi cualquier palabra que sugiera procesar
+  // Lista muy amplia para evitar tener que adivinar verbos exactos
+  const askingLoose = hasContext && /\b(?:resumen|resume|res[uú]m|sint[eé]tiz|anal[ií]z|exam[ií]n|l[eé]e|interpr|opin(?:a|as|amos|en|i[oó]n)|piens|cre(?:o|es)|info|haz|hacer|ayuda|ay[uú]dame|dime|d[ií]me|cu[eé]nt|describe|describ|mira|m[ií]r|c[oó]mo\s+ves|qu[eé]\s+(?:hay|dice|sale|aparece|tiene|ves|opina|piensa|trata|hace|es|onda)|de\s+qu[eé]|extra(?:e|er)|saca(?:r|me)?|tradu(?:c|z)|comenta|coment[aá]me|reseña|rese[ñn][aá])\b/i.test(t)
+  // O simplemente palabras de interés muy genéricas (con contexto)
+  const askingGeneric = hasContext && /\b(?:bot|esto|esta|este|ese|ah[ií]|aqu[ií]|nada|algo|p[uo]rfa|porfis|please|venga|dale)\b/i.test(t) && t.length < 50
+
+  if (!askingStrict && !askingLoose && !askingGeneric) return null
 
   if (youtubeUrl) return { mode: 'youtube', url: youtubeUrl }
   if (hasQuotedDocument) return { mode: 'pdf' }
   if (hasQuotedText) return { mode: 'text' }
   return null
+}
+
+// ============================================================
+// OPINIÓN DE IMAGEN/VIDEO/STICKER QUOTED
+// ============================================================
+// Si el usuario hace reply a una foto/video/sticker y dice algo,
+// el bot opina sobre ese contenido visual.
+function shouldAnalyzeQuotedImage(text, hasQuotedImage, hasQuotedVideo, hasQuotedSticker) {
+  if (!text || (!hasQuotedImage && !hasQuotedVideo && !hasQuotedSticker)) return null
+  const t = String(text).toLowerCase().trim()
+  // Verbos muy permisivos cuando hay imagen/video citado
+  const wantsAnalysis = /\b(?:opina|opin[aá]|piens|qu[eé]|c[oó]mo\s+(?:se\s+ve|ves)|m[ií]ra|mira|analiza|exam[ií]n|describe|describ|c[oó]mente|coment|reseña|cu[eé]nt|dime|d[ií]me|info|ayuda|ay[uú]dame|tradu(?:c|z)|qu[eé]\s+(?:dice|hay|sale|aparece|ves|opina|piensa|es|onda|tiene)|de\s+qu[eé]|esto|esta|esto\s+es|sale|onda|ah[ií]|aqu[ií]|extrae|saca|le[eé]|l[eé]e|texto|escrito)\b/i.test(t)
+  if (!wantsAnalysis) return null
+  if (hasQuotedSticker) return { mode: 'sticker' }
+  if (hasQuotedVideo) return { mode: 'video' }
+  return { mode: 'image' }
 }
 
 // ============================================================
@@ -5023,6 +5045,90 @@ Sé fiel al contenido. No inventes. Si el contenido es técnico, explícalo simp
       } catch (e) {
         console.log('Error resumen:', e.message?.slice(0, 200))
         await sock.sendMessage(from, { text: '😔 Hubo un problema procesando el resumen.\n\n_Intenta de nuevo en un ratito._' }, sendOptions())
+        return
+      }
+    }
+
+    // 🆕 ANÁLISIS DE IMAGEN/VIDEO/STICKER en REPLY
+    // Si el usuario hizo reply a una foto/video/sticker (incluyendo view-once) y dice
+    // CUALQUIER palabra sugerente, el bot opina/analiza con visión IA.
+    const quotedImgInReply = content.extendedTextMessage?.contextInfo?.quotedMessage?.imageMessage ||
+                             content.extendedTextMessage?.contextInfo?.quotedMessage?.viewOnceMessage?.message?.imageMessage ||
+                             content.extendedTextMessage?.contextInfo?.quotedMessage?.viewOnceMessageV2?.message?.imageMessage
+    const quotedVidInReply = content.extendedTextMessage?.contextInfo?.quotedMessage?.videoMessage ||
+                             content.extendedTextMessage?.contextInfo?.quotedMessage?.viewOnceMessage?.message?.videoMessage ||
+                             content.extendedTextMessage?.contextInfo?.quotedMessage?.viewOnceMessageV2?.message?.videoMessage
+    const quotedStkInReply = content.extendedTextMessage?.contextInfo?.quotedMessage?.stickerMessage
+    const visualQuery = shouldAnalyzeQuotedImage(chatMsg, !!quotedImgInReply, !!quotedVidInReply, !!quotedStkInReply)
+    if (visualQuery) {
+      try {
+        let mediaMsg, mediaType, label
+        if (visualQuery.mode === 'image') { mediaMsg = quotedImgInReply; mediaType = 'image'; label = 'imagen' }
+        else if (visualQuery.mode === 'video') { mediaMsg = quotedVidInReply; mediaType = 'video'; label = 'video' }
+        else { mediaMsg = quotedStkInReply; mediaType = 'sticker'; label = 'sticker' }
+
+        // Verificar si fue view-once para mensajear distinto
+        const isViewOnce = !!(content.extendedTextMessage?.contextInfo?.quotedMessage?.viewOnceMessage ||
+                              content.extendedTextMessage?.contextInfo?.quotedMessage?.viewOnceMessageV2)
+        if (isViewOnce) console.log('👁️ Analizando view-once en reply')
+
+        await sock.sendMessage(from, { text: `🖼️ *Analizando ${label}...*` }, sendOptions())
+        const stream = await downloadContentFromMessage(mediaMsg, mediaType)
+        const chunks = []
+        for await (const c of stream) chunks.push(c)
+        let buf = Buffer.concat(chunks)
+
+        // Para video, extraer un frame con ffmpeg
+        if (mediaType === 'video') {
+          const tmpVideo = path.join(os.tmpdir(), `qvid_${Date.now()}.mp4`)
+          const tmpFrame = path.join(os.tmpdir(), `qframe_${Date.now()}.jpg`)
+          await fs.writeFile(tmpVideo, buf)
+          await new Promise((resolve, reject) => {
+            const ff = spawn(ffmpegPath, ['-y','-i',tmpVideo,'-ss','00:00:01','-vframes','1','-q:v','2',tmpFrame], { windowsHide: true })
+            const timer = setTimeout(() => { ff.kill('SIGKILL'); reject(new Error('timeout')) }, 12000)
+            ff.on('close', code => { clearTimeout(timer); code === 0 ? resolve() : reject(new Error(`ff exit ${code}`)) })
+          })
+          buf = await fs.readFile(tmpFrame)
+          await fs.rm(tmpVideo, { force: true }).catch(() => {})
+          await fs.rm(tmpFrame, { force: true }).catch(() => {})
+        }
+
+        // Para sticker animado, extraer primer frame
+        if (mediaType === 'sticker') {
+          try { buf = await sharp(buf, { animated: false }).png().toBuffer() } catch {}
+        }
+
+        // Redimensionar para no usar tanta data
+        try { buf = await sharp(buf).resize(800, 800, { fit: 'inside' }).png().toBuffer() } catch {}
+        const b64 = buf.toString('base64')
+
+        const visionInstr = `El usuario hace reply a ${isViewOnce ? 'una foto/video de UNA SOLA VEZ' : `un ${label}`} y dice: "${chatMsg}". Analiza la imagen/video con tu personalidad sarcástica colombiana. Describe lo que ves, opina sobre el contenido (ropa, ambiente, expresión, estilo, texto si hay), comenta con humor. Si pregunta algo específico, responde eso. Máximo 4 oraciones COMPLETAS. NO menciones IDs ni números técnicos.`
+
+        const completion = await groqChatWithFallback({
+          model: 'meta-llama/llama-4-scout-17b-16e-instruct',
+          max_tokens: 400,
+          messages: [
+            { role: 'system', content: SYSTEM_PROMPT + '\n\n' + visionInstr },
+            { role: 'user', content: [
+              { type: 'image_url', image_url: { url: `data:image/png;base64,${b64}` } },
+              { type: 'text', text: chatMsg }
+            ]}
+          ]
+        })
+        let reply = sanitizeForAI(completion.choices[0]?.message?.content) || `No supe qué decir de eso 😏`
+        // Recortar a frase completa si terminó cortado
+        reply = reply.trim()
+        if (reply && !/[.!?…)"'»]$/.test(reply)) {
+          const lastEnd = Math.max(reply.lastIndexOf('.'), reply.lastIndexOf('!'), reply.lastIndexOf('?'))
+          if (lastEnd > 30) reply = reply.slice(0, lastEnd + 1).trim()
+        }
+        await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
+        addToMemory(from, 'Botsito', reply, 'bot', meta?.subject || '')
+        console.log(`🖼️ ${label}${isViewOnce ? ' (view-once)' : ''} analizado`)
+        return
+      } catch (e) {
+        console.log('Error análisis visual reply:', e.message?.slice(0, 200))
+        await sock.sendMessage(from, { text: `😔 No pude analizar ese ${visualQuery?.mode || 'contenido'}.\n\n_Intenta otra vez o con otro contenido._` }, sendOptions())
         return
       }
     }
@@ -9745,10 +9851,10 @@ if (comando === 'play') {
       info = { title: query, uploader: 'Desconocido', channel: 'Desconocido', duration: '?', date: '?', ext: 'mp3', thumbnail: null, url: null, views: null }
     }
 
-    // FALLBACK: Si yt-dlp no pudo extraer info pero tenemos un videoId de YouTube,
-    // usar oEmbed (público, sin auth) para obtener título y thumbnail confiables.
+    // FALLBACK: Si yt-dlp no pudo extraer info pero tenemos un videoId de YouTube
     const isYoutubeUrl = /^https?:\/\/(www\.)?(youtube\.com|youtu\.be)\//i.test(search)
-    if (isYoutubeUrl && (info.title === query || info.uploader === 'Desconocido' || !info.thumbnail)) {
+    if (isYoutubeUrl && (info.title === query || info.uploader === 'Desconocido' || !info.thumbnail || info.duration === '?' || info.date === '?')) {
+      // 1) oEmbed para título, autor, thumbnail
       try {
         const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(search)}&format=json`
         const oe = await axios.get(oembedUrl, { timeout: 8000 })
@@ -9758,9 +9864,49 @@ if (comando === 'play') {
           info.channel = oe.data.author_name || info.channel
           info.thumbnail = oe.data.thumbnail_url || info.thumbnail
           info.url = info.url || search
-          console.log(`📺 Info enriquecida vía oEmbed: ${info.title}`)
         }
-      } catch (e) { /* silencio, ya tenemos info parcial */ }
+      } catch {}
+
+      // 2) Scraping del watch page para DURACIÓN, FECHA y VIEWS (oEmbed no los tiene)
+      try {
+        const html = (await axios.get(search, {
+          timeout: 10000,
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0',
+            'Accept-Language': 'es-CO,es;q=0.9',
+          }
+        })).data
+
+        // Duración en segundos (lengthSeconds) o ISO 8601 (duration)
+        if (info.duration === '?') {
+          const mLen = html.match(/"lengthSeconds":"(\d+)"/)
+          if (mLen) {
+            const secs = parseInt(mLen[1])
+            const h = Math.floor(secs / 3600)
+            const m = Math.floor((secs % 3600) / 60)
+            const s = secs % 60
+            info.duration = h > 0
+              ? `${h}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`
+              : `${m}:${String(s).padStart(2,'0')}`
+          }
+        }
+
+        // Fecha de publicación (publishDate o uploadDate)
+        if (info.date === '?') {
+          const mDate = html.match(/"publishDate":"([\d-]+)"/) || html.match(/"uploadDate":"([\d-]+)"/) || html.match(/<meta itemprop="datePublished" content="([\d-]+)"/)
+          if (mDate) {
+            const [y, mo, d] = mDate[1].split('-')
+            info.date = `${d}/${mo}/${y}`
+          }
+        }
+
+        // Views (si no las tenemos)
+        if (!info.views) {
+          const mViews = html.match(/"viewCount":"(\d+)"/)
+          if (mViews) info.views = Number(mViews[1]).toLocaleString('es-CO')
+        }
+        console.log(`📺 Info enriquecida vía oEmbed+scrape: ${info.title} (${info.duration}, ${info.date})`)
+      } catch (e) { /* silencio */ }
     }
 
     // Verificar duración — máximo 10 minutos
