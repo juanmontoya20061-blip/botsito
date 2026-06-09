@@ -5228,18 +5228,22 @@ if (isGroup && getGroupSettings(from).botDisabledHere && !isOwner && !isAcheSend
 // Si el mensaje con ! suena como un pedido de comando, se ejecuta directamente
 // si no es peligroso y tiene args claros. Si es peligroso o sin args, pide confirmación.
 if (chatMsg && !ownMessage && chatMsg.length >= 4) {
-  // PRIORIDAD: si hay PDF/documento citado o link de YouTube, NO ejecutar intent detector.
-  // El flujo del chat ! (más abajo) se encargará de resumir según contexto.
+  // PRIORIDAD: si hay PDF/documento citado, link YT/red social, NO ejecutar intent detector.
+  // El flujo del chat ! (más abajo) se encargará según contexto.
   const _quotedDocCheck = content.extendedTextMessage?.contextInfo?.quotedMessage?.documentMessage ||
                           content.extendedTextMessage?.contextInfo?.quotedMessage?.documentWithCaptionMessage?.message?.documentMessage
   const _quotedTextCheck = content.extendedTextMessage?.contextInfo?.quotedMessage?.conversation ||
                            content.extendedTextMessage?.contextInfo?.quotedMessage?.extendedTextMessage?.text ||
                            content.extendedTextMessage?.contextInfo?.quotedMessage?.imageMessage?.caption ||
                            content.extendedTextMessage?.contextInfo?.quotedMessage?.videoMessage?.caption || ''
+  const _fullText = chatMsg + ' ' + _quotedTextCheck
   const _hasYouTubeUrl = extractYoutubeId(chatMsg) || extractYoutubeId(_quotedTextCheck)
-  if (_quotedDocCheck || _hasYouTubeUrl) {
-    console.log(`📎 Quoted detectado (${_quotedDocCheck ? 'doc' : 'youtube'}) — saltando intent detector`)
-    // No procesar como /comando — el flujo de resumen se encarga
+  const _hasSocialUrl = extractSocialUrl(_fullText)
+  const _hasWebUrl = extractWebUrl(_fullText)
+  if (_quotedDocCheck || _hasYouTubeUrl || _hasSocialUrl || _hasWebUrl) {
+    const tag = _quotedDocCheck ? 'doc' : _hasYouTubeUrl ? 'youtube' : _hasSocialUrl ? _hasSocialUrl.platform : 'web'
+    console.log(`📎 Contexto detectado (${tag}) — saltando intent detector`)
+    // No procesar como /comando — el flujo de chat se encarga
   } else {
   const rawIntent = detectCommandIntent(chatMsg, KNOWN_COMMANDS)
   const intent = validateIntent(rawIntent, KNOWN_COMMANDS)
@@ -6964,20 +6968,24 @@ if (comando === 'terapia') {
 if (comando === 'confesar') {
   if (!isGroup) return
   if (!(await ensureGroupMeta())) return
-  const miembros = meta.participants.map(p => dn(p.id))
+  // Filtrar miembros con nombre real (no números). Si solo hay número, usar genérico.
+  const miembrosNamed = meta.participants
+    .map(p => getBestParticipantName(p))
+    .filter(n => n && !/^\d+$/.test(n) && n.length > 1 && n.length < 50)
+  const miembros = miembrosNamed.length > 0 ? miembrosNamed : ['alguien del grupo']
   const msgs = (chatMemory[from]?.messages || []).slice(-30)
-  const contexto = msgs.map(m => `${dn(m.sender)}: ${m.text}`).join('\n')
+  // Sanitizar contexto para que la IA no copie IDs/LIDs internos
+  const contexto = sanitizeForAI(msgs.map(m => `${dn(m.sender)}: ${m.text}`).join('\n'))
   const personaje = miembros[Math.floor(Math.random() * miembros.length)]
   try {
-    const res = await groq.chat.completions.create({
-      model: 'llama-3.3-70b-versatile',
+    const res = await groqChatWithFallback({
       max_tokens: 400,
       messages: [
-        { role: 'system', content: 'Eres Botsito, bot sarcástico colombiano. Inventa un secreto gracioso, vergonzoso y completo (con setup + reveal) de un miembro del grupo basándote en el contexto. Humor negro colombiano. IMPORTANTE: el secreto debe ser una historia cerrada, no incompleta.' },
-        { role: 'user', content: `Inventa un secreto gracioso y completo de ${personaje} basándote en:\n${contexto}\n\nDebe tener setup y reveal.` }
+        { role: 'system', content: 'Eres Botsito, bot sarcástico colombiano. Inventa un secreto gracioso, vergonzoso y completo (con setup + reveal) de un miembro del grupo basándote en el contexto. Humor negro colombiano. IMPORTANTE: el secreto debe ser una historia cerrada, no incompleta. NUNCA uses números de teléfono, IDs ni códigos largos en la respuesta — solo nombres/apodos.' },
+        { role: 'user', content: `Inventa un secreto gracioso y completo de ${personaje} basándote en:\n${contexto}\n\nDebe tener setup y reveal. Refiérete al personaje por su nombre, NUNCA por números.` }
       ]
     })
-    const reply = res.choices[0]?.message?.content || 'Los secretos de este grupo son inconfesables 😭'
+    let reply = sanitizeForAI(res.choices[0]?.message?.content) || 'Los secretos de este grupo son inconfesables 😭'
     await sock.sendMessage(from, { text: `🤫 *CONFESIÓN ANÓNIMA*\n\n${reply}` }, sendOptions())
   } catch (e) {
     await sock.sendMessage(from, { text: 'No pude confesar nada 😭' }, sendOptions())
