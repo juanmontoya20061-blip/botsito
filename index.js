@@ -5720,7 +5720,26 @@ Sé técnico pero claro. Si el código es obvio o muy simple, no inventes proble
     }
 
     // 🆕 RESUMEN DE PDF / YOUTUBE — también busca en mensaje reciente del usuario
-    const youtubeUrl = extractYoutubeId(chatMsg) || extractYoutubeId(quotedTextForYT) || extractYoutubeId(recentUserLink)
+    // PERO: si el usuario hizo reply a una imagen/video/sticker/viewOnce/estado,
+    // NO debemos buscar links del historial, porque está claramente preguntando
+    // por la media adjunta, no por un link viejo.
+    const _earlyQ = content.extendedTextMessage?.contextInfo?.quotedMessage || {}
+    const _hasQuotedVisualMedia = !!(
+      _earlyQ.imageMessage || _earlyQ.videoMessage || _earlyQ.stickerMessage ||
+      _earlyQ.viewOnceMessage?.message?.imageMessage ||
+      _earlyQ.viewOnceMessage?.message?.videoMessage ||
+      _earlyQ.viewOnceMessageV2?.message?.imageMessage ||
+      _earlyQ.viewOnceMessageV2?.message?.videoMessage ||
+      _earlyQ.viewOnceMessageV2Extension?.message?.imageMessage ||
+      _earlyQ.viewOnceMessageV2Extension?.message?.videoMessage ||
+      _earlyQ.groupStatusMentionMessage?.message?.imageMessage ||
+      _earlyQ.groupStatusMentionMessage?.message?.videoMessage ||
+      _earlyQ.statusMentionMessage?.message?.imageMessage ||
+      _earlyQ.statusMentionMessage?.message?.videoMessage
+    )
+    const youtubeUrl = extractYoutubeId(chatMsg)
+      || extractYoutubeId(quotedTextForYT)
+      || (_hasQuotedVisualMedia ? null : extractYoutubeId(recentUserLink))
     const isPdf = quotedDocument && /\.pdf$/i.test(quotedDocument.fileName || '')
 
     // SI hay link de YouTube + verbo CLARO de descarga → ir directo al descargador,
