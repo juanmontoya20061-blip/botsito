@@ -396,6 +396,60 @@ function extractSummarizeQuery(text, hasQuotedDocument, hasQuotedText, youtubeUr
 }
 
 // ============================================================
+// NOVEDADES (lista de features recientes — actualizar al agregar funciones)
+// ============================================================
+// Las más recientes ARRIBA. Mantener máx 15 para que el mensaje sea legible.
+const RECENT_FEATURES = [
+  { fecha: '2026-06-09', emoji: '📥', titulo: 'Descargar de YouTube por link directo' },
+  { fecha: '2026-06-09', emoji: '🛡️', titulo: 'Detector de links peligrosos (auto + /verificar)' },
+  { fecha: '2026-06-09', emoji: '⚡', titulo: 'Speedtest del bot (/speedtest)' },
+  { fecha: '2026-06-09', emoji: '🧠', titulo: 'Code review — reply a código + qué hace' },
+  { fecha: '2026-06-09', emoji: '🌐', titulo: 'Resumen de cualquier página web' },
+  { fecha: '2026-06-09', emoji: '📥', titulo: 'Descargas de TikTok, IG, Twitter, FB, Reddit, Twitch' },
+  { fecha: '2026-06-08', emoji: '👁️', titulo: 'Analizar fotos/videos de una sola vez' },
+  { fecha: '2026-06-08', emoji: '📱', titulo: 'Opinar sobre estados de WhatsApp mencionados' },
+  { fecha: '2026-06-08', emoji: '📄', titulo: 'Resumen de PDFs (reply al doc)' },
+  { fecha: '2026-06-08', emoji: '🎥', titulo: 'Resumen de videos de YouTube' },
+  { fecha: '2026-06-08', emoji: '🧮', titulo: 'Matemáticas avanzadas (derivadas, integrales, sqrt, etc)' },
+  { fecha: '2026-06-08', emoji: '🌐', titulo: 'Traducciones a 24 idiomas + audio en idioma destino' },
+  { fecha: '2026-06-08', emoji: '⚽', titulo: 'Fútbol en tiempo real (vivo, próximos, resultados)' },
+  { fecha: '2026-06-08', emoji: '🌤️', titulo: 'Clima de cualquier ciudad' },
+  { fecha: '2026-06-08', emoji: '📸', titulo: 'Opinar sobre fotos de perfil (incluso en reply)' },
+]
+
+function detectarPreguntaNovedades(text) {
+  if (!text) return false
+  const t = String(text).toLowerCase().trim()
+    .replace(/\bq\b/gi, 'qué').replace(/\bk\b/gi, 'que')
+
+  // Patrones múltiples
+  const patterns = [
+    // "qué [hay] nuevo / nuevas"
+    /\bqu[eé]\s+(?:hay\s+(?:de\s+)?(?:nuevo|nuevas?)|(?:cosa|cosas|funciones?|features?|opciones?|features?)\s+(?:nuevas?|recientes?))\b/i,
+    // "qué te agregaron / añadieron / metieron / implementaron"
+    /\bte\s+(?:agregaron|a[nñ]adieron|implementaron|metieron|pusieron|incluyeron|integraron)\b/i,
+    // "novedades", "cambios", "changelog"
+    /\b(?:novedades?|changelog)\b/i,
+    /\bcambios?\s+(?:recientes?|[uú]ltimos?|nuevos?)\b/i,
+    // "qué sabes / puedes hacer ahora / de nuevo / nuevo"
+    /\b(?:sabes|puedes)\s+hacer\s+(?:ahora|de\s+nuevo|nuevo)\b/i,
+    // "cuáles son las / tus nuevas / últimas / recientes"
+    /\bcu[aá]les?\s+son\s+(?:las|tus)\s+(?:nuevas?|[uú]ltimas?|recientes?)\b/i,
+    // "qué cosas nuevas / qué tienes nuevo"
+    /\bqu[eé]\s+(?:tienes|hay)\s+(?:nuevo|nuevas?)\b/i,
+    // "qué nuevas funciones tienes"
+    /\bqu[eé]\s+nuevas?\s+(?:funciones?|features?|cosas?|opciones?|cambios?)\s+(?:tienes|hay)\b/i,
+  ]
+  return patterns.some(re => re.test(t))
+}
+
+function formatRecentFeatures(limit = 10) {
+  const list = RECENT_FEATURES.slice(0, limit)
+  const lines = list.map(f => `${f.emoji} ${f.titulo}`)
+  return `🎉 *Mis novedades más recientes:*\n\n${lines.join('\n')}\n\n_¿Quieres saber más de alguna? Solo pregúntame por nombre._`
+}
+
+// ============================================================
 // DESCARGADOR UNIVERSAL (TikTok, IG, Twitter, FB, Reddit, Twitch)
 // ============================================================
 // Detecta URL de plataforma social en el texto
@@ -2392,7 +2446,7 @@ const KNOWN_COMMANDS = new Set([
   'picante',
   'clonarvoz','hablarcomo',
   'antidelete','borrados',
-  'autorizargrupo','desautorizargrupo','grupos','cookies','speedtest','speed','verificar','safe','safelink','eslink',
+  'autorizargrupo','desautorizargrupo','grupos','cookies','speedtest','speed','verificar','safe','safelink','eslink','novedades','nuevo','cambios','whatsnew','changelog',
   'gifson','gifsoff',
   'ayudaweb','web','comandosweb',
   // OCULTO del menú a propósito:
@@ -5310,6 +5364,13 @@ if (chatMsg && !ownMessage) {
                             content.extendedTextMessage?.contextInfo?.quotedMessage?.imageMessage?.caption ||
                             content.extendedTextMessage?.contextInfo?.quotedMessage?.videoMessage?.caption || ''
     const fullSearchText = `${chatMsg} ${quotedTextForYT}`
+
+    // 🆕 NOVEDADES — "qué hay de nuevo" / "qué te agregaron"
+    if (detectarPreguntaNovedades(chatMsg)) {
+      await sock.sendMessage(from, { text: formatRecentFeatures(10), mentions: [sender] }, sendOptions())
+      console.log('🎉 Mostrando novedades')
+      return
+    }
 
     // 🆕 DESCARGADOR UNIVERSAL: TikTok, Instagram, Twitter, Facebook, Reddit, Twitch, YouTube
     // Verbos claros de descarga (para incluir YouTube en este flujo)
@@ -8546,6 +8607,11 @@ if (comando === 'desautorizargrupo') {
   gstate.authorized = false
   await saveGroupState()
   await sendText(sock, from, `🚫 *Grupo desautorizado:* ${nombreGrupo}\n\nEl bot dejará de responder aquí. Solo tú (Ache) podrás reactivarlo con /autorizargrupo.`, [], 'menu')
+  return
+}
+
+if (comando === 'novedades' || comando === 'nuevo' || comando === 'cambios' || comando === 'whatsnew' || comando === 'changelog') {
+  await sock.sendMessage(from, { text: formatRecentFeatures(12), mentions: [sender] }, sendOptions())
   return
 }
 
