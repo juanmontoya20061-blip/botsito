@@ -6070,6 +6070,11 @@ if (isGroup && getGroupSettings(from).botDisabledHere && !isOwner && !isAcheSend
         await sendText(sock, from, `⚠️ */${pending.command}* es un comando de admin. Escríbelo tú directamente.`, [sender], 'permiso')
         return
       }
+      // Si el pending guardó wantsAudio (del mensaje original), restaurar el flag
+      if (pending.wantsAudio) {
+        markAudioPending(senderKey)
+        console.log(`🎙️ Audio pending restaurado al confirmar /${pending.command}`)
+      }
       // Ejecutar directamente sin pedir que copien el comando
       const synthArgs = (pending.args && !pending.args.startsWith('[')) ? pending.args : ''
       const synthText = synthArgs ? `/${pending.command} ${synthArgs}` : `/${pending.command}`
@@ -6135,9 +6140,11 @@ if (chatMsg && !ownMessage && chatMsg.length >= 4) {
       }, sendOptions())
       return
     } else {
-      pendingIntents.set(safeNormalizeJid(sender), { ...intent, ts: Date.now() })
+      // Guardar si el usuario pidió audio para que al confirmar se respete
+      const wantsAudio = wantsAudioReply(chatMsg)
+      pendingIntents.set(safeNormalizeJid(sender), { ...intent, wantsAudio, ts: Date.now() })
       await sock.sendMessage(from, {
-        text: `🤔 Suena a que quieres */${intent.command}*\nResponde *sí* para ejecutarlo o *no* para ignorar.`,
+        text: `🤔 Suena a que quieres */${intent.command}*${wantsAudio ? ' (en audio)' : ''}\nResponde *sí* para ejecutarlo o *no* para ignorar.`,
         mentions: [sender]
       }, sendOptions())
       return
