@@ -142,9 +142,18 @@ function detectCommandIntent(text, knownCommands) {
   m = t.match(/(haz|genera|crea|convi[ée]rteme|quiero)\s+(un\s+)?sticker\s+(de\s+)?(la\s+)?(foto|perfil|pp|imagen)\s+de\s+(.+)/i)
   if (m) return { command: 'sticker', args: '' }
 
-  // ── ROAST ──
-  m = t.match(/(roastea|destruy[ée]|tira|burla|destr[uú]ye|insulta)\s+a\s+(.+)/i)
-  if (m) return { command: 'roast', args: '' }
+  // ── ROAST ── (acepta más variantes y extrae el target)
+  m = t.match(/(?:roastea(?:lo|me)?|destruy[ée](?:lo|me)?|destr[uú]ye(?:lo|me)?|insult[aá](?:lo|le|me)?|tira(?:le)?|burla(?:te)?|joda(?:lo|le)?|jode(?:lo|le)?)\s+(?:a\s+)?(.+)$/i)
+  if (m && m[1]) {
+    // Extraer el primer @mention si lo hay
+    const mentionMatch = m[1].match(/@(\d{7,20}|\S+)/)
+    if (mentionMatch) return { command: 'roast', args: mentionMatch[0].slice(0, 50) }
+    // O la primera palabra (excluyendo "este", "ese", "pobre", "diablo", etc.)
+    const cleaned = m[1].replace(/\b(?:este|ese|esta|esa|pobre|diablo|imbecil|imb[eé]cil|man|chico|chica|tipo|tipa|wey|loco|loca|pendejo|hp|hijueputa|pendej[ao])\b/gi, '').trim()
+    const firstWord = cleaned.split(/\s+/)[0]?.replace(/[^\wáéíóúñÑ@]/g, '')
+    if (firstWord && firstWord.length > 1) return { command: 'roast', args: firstWord.slice(0, 30) }
+    return { command: 'roast', args: m[1].trim().slice(0, 50) }
+  }
 
   // ── DEEPROAST nuclear ──
   if (/deeproast|roast\s+nuclear|destruy[ée]\s+a/i.test(t) && /nuclear/.test(t)) {

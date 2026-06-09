@@ -5363,7 +5363,34 @@ if (chatMsg && !ownMessage) {
                             content.extendedTextMessage?.contextInfo?.quotedMessage?.extendedTextMessage?.text ||
                             content.extendedTextMessage?.contextInfo?.quotedMessage?.imageMessage?.caption ||
                             content.extendedTextMessage?.contextInfo?.quotedMessage?.videoMessage?.caption || ''
-    const fullSearchText = `${chatMsg} ${quotedTextForYT}`
+
+    // 🆕 Si NO hay link en chatMsg ni quoted, buscar en los últimos mensajes del MISMO usuario
+    // (ej: usuario manda link en un mensaje, luego en otro dice "descárgame eso")
+    let recentUserLink = ''
+    if (!extractYoutubeId(chatMsg) && !extractYoutubeId(quotedTextForYT) && !extractSocialUrl(chatMsg) && !extractSocialUrl(quotedTextForYT)) {
+      try {
+        const myMsgs = (chatMemory[from]?.messages || [])
+          .slice(-15)
+          .filter(m => {
+            const sameSender = m.sender && (
+              m.sender === senderRawNumber ||
+              m.sender === sender ||
+              displayNumber(m.sender) === senderRawNumber
+            )
+            return sameSender && m.text && /https?:\/\//i.test(m.text)
+          })
+          .reverse()
+        for (const m of myMsgs) {
+          if (extractYoutubeId(m.text) || extractSocialUrl(m.text)) {
+            recentUserLink = m.text
+            console.log(`🔗 Link reciente del usuario detectado: ${m.text.slice(0, 80)}`)
+            break
+          }
+        }
+      } catch {}
+    }
+
+    const fullSearchText = `${chatMsg} ${quotedTextForYT} ${recentUserLink}`.trim()
 
     // 🆕 NOVEDADES — "qué hay de nuevo" / "qué te agregaron"
     if (detectarPreguntaNovedades(chatMsg)) {
@@ -5512,8 +5539,8 @@ Sé técnico pero claro. Si el código es obvio o muy simple, no inventes proble
       }
     }
 
-    // 🆕 RESUMEN DE PDF / YOUTUBE
-    const youtubeUrl = extractYoutubeId(chatMsg) || extractYoutubeId(quotedTextForYT)
+    // 🆕 RESUMEN DE PDF / YOUTUBE — también busca en mensaje reciente del usuario
+    const youtubeUrl = extractYoutubeId(chatMsg) || extractYoutubeId(quotedTextForYT) || extractYoutubeId(recentUserLink)
     const isPdf = quotedDocument && /\.pdf$/i.test(quotedDocument.fileName || '')
 
     // SI hay link de YouTube + verbo CLARO de descarga → ir directo al descargador,
