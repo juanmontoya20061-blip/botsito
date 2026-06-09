@@ -94,6 +94,8 @@ const KNOWN_COMMANDS = new Set([
   'clima','chiste','curiosidad','fact','consejo','horoscopo','frase','insulto','elogio','marry','divorce','family','aceptar','rechazar',
   'modo18on','modo18off',
   'quien','quién','sabes','conoces',
+  'miperfil','misstats','statsuser','perfildeep',
+  'resumendiario','resumendia','dailysum',
 ])
 
 const FALLBACK_GIF_CATEGORIES = [

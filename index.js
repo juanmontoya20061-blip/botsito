@@ -447,6 +447,13 @@ function extractSummarizeQuery(text, hasQuotedDocument, hasQuotedText, youtubeUr
 // ============================================================
 // Las más recientes ARRIBA. Mantener máx 15 para que el mensaje sea legible.
 const RECENT_FEATURES = [
+  { fecha: '2026-06-09', emoji: '🧠', titulo: 'Base de datos: el bot recuerda cada mensaje (texto y audio) de cada usuario en todos los grupos. Pregúntale /quien Emily' },
+  { fecha: '2026-06-09', emoji: '📊', titulo: 'Estadísticas profundas (/miperfil): palabras top, hora pico, vibra, emojis favoritos, top interacciones' },
+  { fecha: '2026-06-09', emoji: '🌙', titulo: 'Resumen automático diario a las 23:00 del grupo (admin: /resumendiario on|off|test)' },
+  { fecha: '2026-06-09', emoji: '🤝', titulo: 'Bienvenida personalizada: si te conozco de otro grupo, te saludo distinto' },
+  { fecha: '2026-06-09', emoji: '📸', titulo: 'Carruseles de fotos de TikTok / IG (slideshow completo)' },
+  { fecha: '2026-06-09', emoji: '🎬', titulo: 'Descarga en formato específico: pide "en mp3" o "en mp4"' },
+  { fecha: '2026-06-09', emoji: '🎙️', titulo: 'Respuestas en audio: pide "en audio" a roast, chiste, frase, etc' },
   { fecha: '2026-06-09', emoji: '📥', titulo: 'Descargar de YouTube por link directo' },
   { fecha: '2026-06-09', emoji: '🛡️', titulo: 'Detector de links peligrosos (auto + /verificar)' },
   { fecha: '2026-06-09', emoji: '⚡', titulo: 'Speedtest del bot (/speedtest)' },
@@ -2010,6 +2017,8 @@ let reconnectTimer = null
 let keepAliveTimer = null
 let boredomScanTimer = null
 let weeklyEventTimer = null
+let dailySummaryTimer = null
+const _summarySentToday = new Map() // groupJid -> dateKey ya enviado
 let activeSock = null
 let acceptMessagesAfterMs = Date.now()
 let upsertDebugCount = 0
@@ -2422,6 +2431,219 @@ async function userKnowledgeBlockDeep(query, opts = {}) {
     }).join('\n')
     lines.push(`- Sus últimos ${msgs.length} mensajes:\n${lines2}`)
   }
+  return lines.join('\n')
+}
+
+/**
+ * Stopwords en español + inglés para filtrar palabras vacías en el conteo.
+ */
+const STATS_STOPWORDS = new Set([
+  'el','la','los','las','un','una','unos','unas','de','del','al','a','en','y','o','u','que','es','son','soy','eres','fue','fui','ser','sera','será','con','por','para','se','si','no','sí','me','te','le','les','lo','la','su','sus','mi','mis','tu','tus','este','esta','estos','estas','ese','esa','esos','esas','aquel','aquella','aquí','ahí','allí','allá','acá','muy','mas','más','menos','solo','sólo','también','tambien','tampoco','siempre','nunca','ya','aun','aún','todavía','todavia','pero','aunque','porque','como','cuando','donde','quien','quién','cual','cuál','cuanto','cuánto','cuanta','quien','cómo','dónde','cuándo','qué','cuál','quiénes','cuántas','cuántos','del','al','os','va','vas','van','voy','vamos','han','has','he','hemos','hay','está','están','estoy','estamos','estaba','estaban','será','serán','sería','serían','tiene','tienes','tienen','tengo','tenemos','tenía','tenían','hizo','hace','haces','hacen','hago','hacemos','hizo','dice','dijo','dicen','digo','decimos','jaja','jajaja','jajajaja','xd','lol','lmao','ok','okay','dale','bueno','wey','bro','manito','parce','mano','vale','sí','no',
+  'the','of','to','and','a','in','is','it','you','that','he','was','for','on','are','with','as','i','his','they','be','at','one','have','this','from','or','had','by','not','word','but','what','some','we','can','out','other','were','all','there','when','up','use','your','how','said','an','each','she','do','their','if','will','about','many','then','them','these','so','some','her','would','make','like','him','into','time','has','look','two','more','write','go','see','number','no','way','could','people','my','than','first','water','been','call','who','its','now','find','long','down','day','did','get','come','made','may','part'
+])
+
+/**
+ * Cuenta y devuelve el top N de palabras en una lista de textos.
+ */
+function topWordsInMessages(messages, limit = 10) {
+  const counts = new Map()
+  for (const m of messages) {
+    const text = String(m.text || '').toLowerCase()
+    // Tokenizar palabras: solo letras (con acentos y ñ)
+    const words = text.match(/[a-záéíóúñü]{3,}/gi) || []
+    for (const w of words) {
+      const lw = w.toLowerCase()
+      if (STATS_STOPWORDS.has(lw)) continue
+      counts.set(lw, (counts.get(lw) || 0) + 1)
+    }
+  }
+  return Array.from(counts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit)
+}
+
+/**
+ * Top N emojis usados en una lista de textos.
+ */
+function topEmojisInMessages(messages, limit = 5) {
+  const counts = new Map()
+  // Regex amplia para emojis (covers most Unicode emoji ranges)
+  const emojiRegex = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{1F000}-\u{1F2FF}\u{1F600}-\u{1F64F}\u{1F680}-\u{1F6FF}]/gu
+  for (const m of messages) {
+    const found = String(m.text || '').match(emojiRegex)
+    if (!found) continue
+    for (const e of found) {
+      counts.set(e, (counts.get(e) || 0) + 1)
+    }
+  }
+  return Array.from(counts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit)
+}
+
+/**
+ * Distribución por hora del día (0-23) y día de la semana.
+ */
+function timeDistribution(messages) {
+  const hours = new Array(24).fill(0)
+  const days = new Array(7).fill(0) // 0=domingo, 6=sábado
+  for (const m of messages) {
+    if (!m.ts) continue
+    const d = new Date(m.ts)
+    hours[d.getHours()]++
+    days[d.getDay()]++
+  }
+  const maxHour = hours.indexOf(Math.max(...hours))
+  const maxDay = days.indexOf(Math.max(...days))
+  return { hours, days, peakHour: maxHour, peakDay: maxDay }
+}
+
+/**
+ * Sentimiento promedio basado en palabras + emojis (heurística simple).
+ * Devuelve { score: -1..1, label: 'positivo'|'neutro'|'negativo' }
+ */
+function sentimentScore(messages) {
+  // Conjuntos básicos
+  const positive = ['feliz','alegre','contento','genial','perfecto','bien','bueno','excelente','increíble','increible','wow','amor','quiero','gracias','sí','si','bro','jajaja','jaja','ja','ok','dale','bacano','chévere','chevere','rico','sabroso','suave','ame','amé','encanta','amo','gracia','bendiciones','éxito','éxitos','exito','exitos','triunfo','wow','genial','brutal','top','perfect','nice','cool','good','great','awesome','love','happy','lol','lmao','xd','😂','😍','❤️','🥰','😘','🙌','🎉','💯','🔥','✨','👏','😊','😎','🥳']
+  const negative = ['triste','mal','malo','pésimo','pesimo','horrible','feo','asco','odio','rabia','molesto','enojado','enojada','furioso','furiosa','llorar','llorando','dolor','duele','duro','difícil','dificil','problema','problemas','no','nunca','jamás','jamas','mierda','puta','culo','imbécil','imbecil','pendejo','idiota','estúpido','estupido','muerto','muerte','depresión','depresion','solo','solos','sad','bad','hate','angry','suck','horrible','💀','😭','😢','😡','😤','🤬','💔','😩','😔','🥺','😞','😪','😢']
+  let score = 0
+  let counted = 0
+  for (const m of messages) {
+    const text = String(m.text || '').toLowerCase()
+    for (const w of positive) if (text.includes(w)) { score += 1; counted++ }
+    for (const w of negative) if (text.includes(w)) { score -= 1; counted++ }
+  }
+  if (counted === 0) return { score: 0, label: 'neutro' }
+  const norm = score / Math.max(counted, 10)
+  const label = norm > 0.15 ? 'positivo' : norm < -0.15 ? 'negativo' : 'neutro'
+  return { score: norm, label }
+}
+
+/**
+ * Calcula stats profundos del usuario usando su histórico de la DB.
+ * @param {string} userJid
+ * @param {string} fromGroup  grupo actual (para top interacciones)
+ */
+async function computeDeepUserStats(userJid, fromGroup) {
+  const profile = getUserProfile(userJid)
+  const allMessages = await storage.loadUserMessages(userJid.split(':')[0], 1000).catch(() => [])
+  const total = await storage.countUserMessages(userJid.split(':')[0]).catch(() => 0)
+
+  // Si la DB está vacía, usar el buffer rápido del perfil
+  const messages = allMessages.length > 0 ? allMessages : (profile.recentMessages || [])
+
+  const topWords = topWordsInMessages(messages, 10)
+  const topEmojis = topEmojisInMessages(messages, 5)
+  const timeDist = timeDistribution(messages)
+  const sentiment = sentimentScore(messages)
+
+  // Top 3 personas con las que interactúa (en el grupo actual)
+  // Heurística: en chat_memory del grupo, contar mensajes consecutivos cercanos al user
+  let topInteractions = []
+  if (fromGroup && chatMemory[fromGroup]?.messages) {
+    const groupMsgs = chatMemory[fromGroup].messages
+    const interactCount = new Map()
+    const userKey = userJid.split(':')[0].split('@')[0]
+    for (let i = 0; i < groupMsgs.length; i++) {
+      const m = groupMsgs[i]
+      const senderKey = String(m.sender || '').split('@')[0]
+      if (senderKey === userKey) {
+        // Las personas dentro de 3 mensajes antes/después cuentan como interacción
+        for (let j = Math.max(0, i - 3); j <= Math.min(groupMsgs.length - 1, i + 3); j++) {
+          if (j === i) continue
+          const otherKey = String(groupMsgs[j].sender || '').split('@')[0]
+          if (otherKey && otherKey !== userKey && otherKey !== 'Botsito' && otherKey.length > 5) {
+            interactCount.set(otherKey, (interactCount.get(otherKey) || 0) + 1)
+          }
+        }
+      }
+    }
+    topInteractions = Array.from(interactCount.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+  }
+
+  // Tipos de mensajes
+  const audioCount = messages.filter(m => m.type === 'audio').length
+  const textCount = messages.filter(m => m.type === 'text' || !m.type).length
+
+  // Promedio palabras por mensaje
+  const totalWords = messages.reduce((sum, m) => sum + (String(m.text || '').split(/\s+/).filter(Boolean).length), 0)
+  const avgWords = messages.length > 0 ? Math.round(totalWords / messages.length) : 0
+
+  // Mensaje más largo
+  const longest = messages.reduce((max, m) => (m.text?.length || 0) > (max.text?.length || 0) ? m : max, { text: '' })
+
+  return {
+    total: total || messages.length,
+    sampleSize: messages.length,
+    topWords,
+    topEmojis,
+    timeDist,
+    sentiment,
+    topInteractions,
+    audioCount,
+    textCount,
+    avgWords,
+    totalWords,
+    longestMsg: longest.text,
+    firstSeen: messages[0]?.ts,
+    lastSeen: messages[messages.length - 1]?.ts || profile.lastSeen,
+    profile,
+  }
+}
+
+const DAYS_ES = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado']
+
+function formatDeepStats(nick, stats) {
+  const lines = []
+  lines.push(`📊 *ESTADÍSTICAS DE @${nick}*`)
+  lines.push('')
+  lines.push(`💬 *Mensajes totales:* ${stats.total}`)
+  if (stats.sampleSize < stats.total) {
+    lines.push(`   _(analicé los últimos ${stats.sampleSize})_`)
+  }
+  lines.push(`📝 Texto: ${stats.textCount} · 🎙️ Audio: ${stats.audioCount}`)
+  lines.push(`📏 Promedio palabras/msg: ${stats.avgWords}`)
+  lines.push('')
+
+  // Hora pico
+  const hour = stats.timeDist.peakHour
+  const period = hour < 6 ? '🌙 madrugador' : hour < 12 ? '☀️ mañanero' : hour < 18 ? '🌤️ vespertino' : '🌃 nocturno'
+  lines.push(`🕐 *Hora que más escribes:* ${String(hour).padStart(2,'0')}:00 — ${period}`)
+  lines.push(`📅 *Día más activo:* ${DAYS_ES[stats.timeDist.peakDay]}`)
+  lines.push('')
+
+  // Sentimiento
+  const sentEmoji = stats.sentiment.label === 'positivo' ? '😊' : stats.sentiment.label === 'negativo' ? '😤' : '😐'
+  lines.push(`${sentEmoji} *Tu vibra:* ${stats.sentiment.label} (score ${stats.sentiment.score.toFixed(2)})`)
+  lines.push('')
+
+  // Top palabras
+  if (stats.topWords.length > 0) {
+    lines.push(`🔤 *Palabras que más usas:*`)
+    lines.push(stats.topWords.slice(0, 8).map(([w, n], i) => `${i+1}. ${w} (${n})`).join('\n'))
+    lines.push('')
+  }
+
+  // Top emojis
+  if (stats.topEmojis.length > 0) {
+    lines.push(`🎭 *Emojis favoritos:* ${stats.topEmojis.map(([e, n]) => `${e}×${n}`).join(' ')}`)
+    lines.push('')
+  }
+
+  // Top interacciones
+  if (stats.topInteractions.length > 0) {
+    lines.push(`🤝 *Con quién interactúas más (en este grupo):*`)
+    lines.push(stats.topInteractions.map(([jid, n], i) => `${i+1}. @${jid} (${n} cruces)`).join('\n'))
+    lines.push('')
+  }
+
+  // Mensaje más largo (preview)
+  if (stats.longestMsg && stats.longestMsg.length > 50) {
+    lines.push(`📜 *Tu mensaje más largo:* "${stats.longestMsg.slice(0, 150)}${stats.longestMsg.length > 150 ? '...' : ''}" (${stats.longestMsg.length} chars)`)
+  }
+
   return lines.join('\n')
 }
 
@@ -3235,6 +3457,130 @@ const BOREDOM_TRIGGERS = [
     await sock.sendMessage(groupJid, { text: pick(retos) }).catch(() => {})
   },
 ]
+// ── RESUMEN DIARIO AUTOMÁTICO ──
+// Cada día a las 23:00 (hora local del server) revisa grupos prioritarios
+// y manda un resumen del día con: total msgs, top usuarios, temas hot, mood.
+const DAILY_SUMMARY_HOUR = 23
+const DAILY_SUMMARY_MIN = 0
+
+function todayDateKey() {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
+}
+
+async function generateAndSendDailySummary(sock, groupJid) {
+  try {
+    const dayKey = todayDateKey()
+    if (_summarySentToday.get(groupJid) === dayKey) return // ya enviado hoy
+    const msgs = chatMemory[groupJid]?.messages || []
+    // Filtrar mensajes de las últimas 24h del usuario (no del bot)
+    const since = Date.now() - 24 * 60 * 60 * 1000
+    const today = msgs.filter(m => (m.ts || 0) >= since && m.sender !== 'Botsito' && m.text)
+    if (today.length < 10) {
+      // No vale la pena hacer resumen de un grupo casi muerto
+      console.log(`📊 Resumen diario skip ${groupJid}: solo ${today.length} msgs`)
+      _summarySentToday.set(groupJid, dayKey)
+      return
+    }
+
+    // Top 3 usuarios más activos
+    const userCounts = new Map()
+    for (const m of today) {
+      const k = String(m.sender || '').split('@')[0]
+      if (!k) continue
+      userCounts.set(k, (userCounts.get(k) || 0) + 1)
+    }
+    const topUsers = Array.from(userCounts.entries()).sort((a,b) => b[1]-a[1]).slice(0, 3)
+
+    // Stats time
+    const timeStats = timeDistribution(today)
+    const peakHour = timeStats.peakHour
+    const sent = sentimentScore(today)
+
+    // Top palabras (excluyendo stopwords)
+    const topWords = topWordsInMessages(today, 5)
+    const topEmojis = topEmojisInMessages(today, 4)
+
+    // Resumen AI del contenido (con sample de mensajes)
+    const sample = today.slice(-100).map(m => `${dn(m.sender)}: ${m.text}`).join('\n').slice(0, 8000)
+    let aiSummary = ''
+    try {
+      const completion = await groqChatWithFallback({
+        model: 'llama-3.3-70b-versatile',
+        max_tokens: 250,
+        temperature: 0.85,
+        messages: [
+          { role: 'system', content: 'Eres Botsito, bot sarcástico colombiano. Resume EN 3 ORACIONES MÁXIMO los temas principales que se discutieron hoy en este grupo. Tono divertido y con personalidad. No menciones nombres individuales en exceso (máx 1-2). NO menciones números, JIDs, ni IDs técnicos. Si hubo drama, drama; si hubo memes, memes; si hubo conversación profunda, eso.' },
+          { role: 'user', content: `Conversación del día (sample):\n${sample}\n\nDame el resumen sarcástico de 3 oraciones máximo.` }
+        ]
+      })
+      aiSummary = sanitizeForAI(completion.choices[0]?.message?.content || '').trim()
+    } catch (e) { console.log('Resumen diario AI falló:', e.message) }
+
+    // Construir mensaje
+    const sentEmoji = sent.label === 'positivo' ? '😊' : sent.label === 'negativo' ? '😤' : '😐'
+    const period = peakHour < 6 ? 'madrugada' : peakHour < 12 ? 'mañana' : peakHour < 18 ? 'tarde' : 'noche'
+    const lines = []
+    lines.push(`📊 *RESUMEN DEL DÍA — ${dayKey}*`)
+    lines.push('')
+    lines.push(`💬 *${today.length} mensajes* hoy`)
+    lines.push(`🕐 *Hora pico:* ${String(peakHour).padStart(2,'0')}:00 (${period})`)
+    lines.push(`${sentEmoji} *Vibra general:* ${sent.label}`)
+    lines.push('')
+    if (topUsers.length > 0) {
+      const mentions = topUsers.map(([k]) => `${k}@s.whatsapp.net`)
+      lines.push(`🏆 *Más activos:*`)
+      lines.push(topUsers.map(([k, n], i) => `${i+1}. @${k} — ${n} msgs`).join('\n'))
+      lines.push('')
+      if (topWords.length > 0) {
+        lines.push(`🔤 *Palabras del día:* ${topWords.slice(0, 5).map(([w]) => w).join(', ')}`)
+      }
+      if (topEmojis.length > 0) {
+        lines.push(`🎭 *Emojis top:* ${topEmojis.map(([e]) => e).join(' ')}`)
+      }
+      if (aiSummary) {
+        lines.push('')
+        lines.push(`📝 *De qué se habló:*`)
+        lines.push(aiSummary)
+      }
+      lines.push('')
+      lines.push(`_Buenas noches 🌙 — mañana más caos._`)
+      await sock.sendMessage(groupJid, { text: lines.join('\n'), mentions }, sendOptions()).catch(e => console.log('Error enviando resumen diario:', e.message))
+    } else {
+      await sock.sendMessage(groupJid, { text: lines.join('\n') }, sendOptions()).catch(() => {})
+    }
+    _summarySentToday.set(groupJid, dayKey)
+    console.log(`✅ Resumen diario enviado a ${groupJid} (${today.length} msgs)`)
+  } catch (e) {
+    console.log('Error generateAndSendDailySummary:', e.message)
+  }
+}
+
+async function dailySummaryTick(sock) {
+  try {
+    const now = new Date()
+    if (now.getHours() !== DAILY_SUMMARY_HOUR) return
+    if (now.getMinutes() < DAILY_SUMMARY_MIN || now.getMinutes() > DAILY_SUMMARY_MIN + 5) return
+    // Solo grupos prioritarios o todos los que tengan el setting activo
+    const eligibleGroups = []
+    for (const groupJid of Object.keys(chatMemory || {})) {
+      // Saltar privados
+      if (!groupJid.endsWith('@g.us')) continue
+      // Si está en prioritarios, sí
+      const isPriority = CONFIG.allowedGroupJids?.includes(groupJid)
+      // O si tiene el setting habilitado explícitamente
+      const settings = getGroupSettings(groupJid)
+      const enabled = settings?.dailySummary !== false // default ON
+      if (!isPriority && !enabled) continue
+      eligibleGroups.push(groupJid)
+    }
+    for (const g of eligibleGroups) {
+      await generateAndSendDailySummary(sock, g)
+      await new Promise(r => setTimeout(r, 3000)) // espaciar entre grupos
+    }
+  } catch (e) { console.log('Error dailySummaryTick:', e.message) }
+}
+
 async function scanBoredGroups(sock) {
   const now = Date.now()
   for (const [groupJid, gstate] of Object.entries(groupStateData || {})) {
@@ -4955,12 +5301,16 @@ await prepareAnimeImages()
       weeklyEventTimer = setInterval(() => runWeeklyEventTick(sock).catch(() => {}), 60 * 60 * 1000)
       // Una primera pasada al arrancar para abrir evento si toca
       runWeeklyEventTick(sock).catch(() => {})
+      // 📊 Resumen diario automático: cada 4 min revisa si toca enviar (idempotente)
+      if (dailySummaryTimer) clearInterval(dailySummaryTimer)
+      dailySummaryTimer = setInterval(() => dailySummaryTick(sock).catch(() => {}), 4 * 60 * 1000)
       warmGifCache()
     }
     if (connection === 'close') {
       if (keepAliveTimer) { clearInterval(keepAliveTimer); keepAliveTimer = null }
       if (boredomScanTimer) { clearInterval(boredomScanTimer); boredomScanTimer = null }
       if (weeklyEventTimer) { clearInterval(weeklyEventTimer); weeklyEventTimer = null }
+      if (dailySummaryTimer) { clearInterval(dailySummaryTimer); dailySummaryTimer = null }
       const code = lastDisconnect?.error?.output?.statusCode
       const reasonName = Object.entries(DisconnectReason).find(([,v]) => v === code)?.[0] || 'desconocido'
       const reconnect = ![DisconnectReason.loggedOut, DisconnectReason.connectionReplaced].includes(code)
@@ -5018,36 +5368,76 @@ await prepareAnimeImages()
           groupName = metaTemp?.subject || groupMetaCache.get(id)?.meta?.subject || 'el grupo'
         } catch {}
 
+        // 🧠 BIENVENIDA PERSONALIZADA: revisar si ya conocemos a este usuario
+        // de OTROS grupos donde el bot ha estado.
+        let personalizedIntro = ''
+        try {
+          const profile = getUserProfile(pid)
+          const knownInteractions = profile.interactions || 0
+          const knownMessages = profile.recentMessages || []
+          // Filtrar grupos previos donde escribió (excluyendo el actual)
+          const otherGroups = (profile.groups || []).filter(g => g !== id)
+          const hasHistory = knownInteractions >= 5 || knownMessages.length >= 5
+
+          if (hasHistory) {
+            // Construir intro personalizada con AI usando lo que sabemos
+            const recentSample = knownMessages.slice(-15).map(m => m.text).filter(Boolean).join('\n').slice(0, 1500)
+            const otherGroupNames = []
+            for (const gid of otherGroups.slice(0, 3)) {
+              const name = groupMetaCache.get(gid)?.meta?.subject || chatMemory[gid]?.name
+              if (name) otherGroupNames.push(name)
+            }
+            try {
+              const completion = await groqChatWithFallback({
+                model: 'llama-3.3-70b-versatile',
+                max_tokens: 200,
+                temperature: 0.9,
+                messages: [
+                  { role: 'system', content: `Eres Botsito, bot de WhatsApp colombiano, sarcástico pero cálido cuando saluda a alguien que ya conoce de OTROS grupos. Genera SOLO el saludo personalizado (sin reglas ni menu — eso va aparte). Menciona que ya se conocían y, si puedes, haz una referencia BREVE a algún tema que el usuario suele mencionar, basándote en sus mensajes. Sin emojis exagerados. Máximo 3 oraciones. No menciones números, JIDs ni IDs técnicos. Usa la mención @${number}.` },
+                  { role: 'user', content: `El usuario @${number} acaba de entrar al grupo "${groupName}".\n${otherGroupNames.length ? `Ya lo conocía de los grupos: ${otherGroupNames.join(', ')}.\n` : ''}Ha tenido ${knownInteractions} interacciones conmigo antes.\n\nMensajes recientes suyos (referencia para personalizar):\n${recentSample}\n\nGenera el saludo personalizado breve.` }
+                ]
+              })
+              const aiGreet = sanitizeForAI(completion.choices[0]?.message?.content || '').trim()
+              if (aiGreet && aiGreet.length > 20 && aiGreet.includes(`@${number}`)) {
+                personalizedIntro = aiGreet + '\n\n'
+                console.log(`🧠 Bienvenida personalizada para @${number} (${knownInteractions} interacciones previas)`)
+              }
+            } catch (e) {
+              console.log('AI greet falló, usando bienvenida estándar:', e.message)
+            }
+          }
+        } catch (e) { console.log('Error armando bienvenida personalizada:', e.message) }
+
         const bienvenidas = [
-          `👋 *¡Bienvenido/a al grupo, @${number}!*\n\n` +
-          `Nos alegra tenerte aquí. Este es un espacio de *respeto, convivencia y buena vibra* 🙌\n\n` +
+          (personalizedIntro || `👋 *¡Bienvenido/a al grupo, @${number}!*\n\n`) +
+          `${personalizedIntro ? '' : 'Nos alegra tenerte aquí. '}Este es un espacio de *respeto, convivencia y buena vibra* 🙌\n\n` +
           `📌 *REGLAS DEL GRUPO:*\n` +
           `1️⃣ Respeta a todos los miembros sin excepción\n` +
           `2️⃣ No se permiten insultos, discriminación ni acoso\n` +
           `3️⃣ Contenido fuera de lugar será eliminado\n` +
           `4️⃣ Los admins tienen la última palabra\n\n` +
           `🤖 *Comandos del bot:* usa */menu* para ver todo lo que puedo hacer\n\n` +
-          `Bienvenido/a a la familia. Preséntate cuando quieras 😊`,
+          `${personalizedIntro ? '' : 'Bienvenido/a a la familia. Preséntate cuando quieras 😊'}`,
 
-          `🎉 *¡Hola @${number}, bienvenido/a!*\n\n` +
-          `Estás entrando a un grupo donde se respeta, se comparte y se la pasa bien 🔥\n\n` +
+          (personalizedIntro || `🎉 *¡Hola @${number}, bienvenido/a!*\n\n`) +
+          `${personalizedIntro ? '' : 'Estás entrando a un grupo donde se respeta, se comparte y se la pasa bien 🔥\n\n'}` +
           `📌 *Antes de empezar, lee esto:*\n` +
           `✅ Trata a todos con respeto\n` +
           `✅ No insultos ni peleas innecesarias\n` +
           `✅ El contenido debe ser apropiado para el grupo\n` +
           `✅ Si tienes un problema, habla con un admin\n\n` +
           `📍 Usa */menu* para conocer los comandos disponibles\n\n` +
-          `¡Esperamos que disfrutes tu estadía! 🙌`,
+          `${personalizedIntro ? '' : '¡Esperamos que disfrutes tu estadía! 🙌'}`,
 
-          `💫 *¡Bienvenido/a @${number}!*\n\n` +
-          `Este grupo tiene una comunidad activa y respetuosa. Queremos que te sientas cómodo/a desde el primer momento 😊\n\n` +
+          (personalizedIntro || `💫 *¡Bienvenido/a @${number}!*\n\n`) +
+          `${personalizedIntro ? '' : 'Este grupo tiene una comunidad activa y respetuosa. Queremos que te sientas cómodo/a desde el primer momento 😊\n\n'}` +
           `📋 *Reglas básicas:*\n` +
           `🔹 Respeto ante todo\n` +
           `🔹 Sin contenido ofensivo\n` +
           `🔹 Los admins moderan el grupo\n` +
           `🔹 Ante cualquier duda, pregunta\n\n` +
           `🤖 El bot está aquí para ayudar. Escribe */menu* para ver los comandos\n\n` +
-          `¡Bienvenido/a a bordo! 🚀`,
+          `${personalizedIntro ? '' : '¡Bienvenido/a a bordo! 🚀'}`,
         ]
         const welcomeText = pick(bienvenidas)
 
@@ -7570,6 +7960,54 @@ if (comando === 'deeproast') {
 }
 
 // ── ANALIZAR ──────────────────────────────────────────────
+// /resumendiario on/off — activar/desactivar resumen automático nocturno
+if (comando === 'resumendiario' || comando === 'resumendia' || comando === 'dailysum') {
+  if (!isGroup) { await sendText(sock, from, 'Solo funciona en grupos.', [], 'general'); return }
+  if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
+  const sub = (args[0] || '').toLowerCase()
+  const settings = getGroupSettings(from)
+  if (sub === 'off' || sub === 'no' || sub === 'desactivar') {
+    settings.dailySummary = false
+    saveGroupState()
+    await sock.sendMessage(from, { text: '🌙 Resumen diario *desactivado* para este grupo.' }, sendOptions())
+  } else if (sub === 'on' || sub === 'sí' || sub === 'si' || sub === 'activar' || !sub) {
+    settings.dailySummary = true
+    saveGroupState()
+    await sock.sendMessage(from, { text: `🌙 Resumen diario *activado* — te llegará a las ${String(DAILY_SUMMARY_HOUR).padStart(2,'0')}:00.` }, sendOptions())
+  } else if (sub === 'test' || sub === 'ahora') {
+    // Forzar uno ahora (debug)
+    _summarySentToday.delete(from)
+    await generateAndSendDailySummary(sock, from)
+  } else if (sub === 'status') {
+    const enabled = settings.dailySummary !== false
+    await sock.sendMessage(from, { text: `📊 Resumen diario: ${enabled ? '✅ activado' : '❌ desactivado'}\nHora: ${String(DAILY_SUMMARY_HOUR).padStart(2,'0')}:00 servidor` }, sendOptions())
+  }
+  return
+}
+
+// /miperfil [@user] — estadísticas profundas usando la DB histórica
+if (comando === 'miperfil' || comando === 'misstats' || comando === 'statsuser' || comando === 'perfildeep') {
+  const tgt = target || sender
+  const nick = dn(tgt)
+  await sock.sendMessage(from, { text: `📊 *Calculando estadísticas profundas de @${nick}...*`, mentions: [tgt] }, sendOptions())
+  try {
+    const stats = await computeDeepUserStats(tgt, isGroup ? from : '')
+    if (!stats.sampleSize || stats.sampleSize < 3) {
+      await sock.sendMessage(from, {
+        text: `😔 No tengo suficientes datos de @${nick} todavía.\n\n_Necesito al menos 3 mensajes registrados._`,
+        mentions: [tgt]
+      }, sendOptions())
+      return
+    }
+    const formatted = formatDeepStats(nick, stats)
+    await sock.sendMessage(from, { text: formatted, mentions: [tgt] }, sendOptions())
+  } catch (e) {
+    console.log('Error /miperfil:', e.message)
+    await sock.sendMessage(from, { text: '😔 Hubo un problema calculando las stats.' }, sendOptions())
+  }
+  return
+}
+
 // /quien <nombre> — qué sabe el bot de ese usuario (incluye DB completa)
 if (comando === 'quien' || comando === 'quién' || comando === 'sabes' || comando === 'conoces') {
   const query = argText?.trim() || (target ? dn(target) : '')
