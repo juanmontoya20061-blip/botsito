@@ -2272,8 +2272,10 @@ function touchUser(jid, name) {
 
 /**
  * Registra un mensaje completo del usuario en su perfil global (cross-group).
- * Sirve para que el bot tenga conocimiento de QUÉ HABLA cada usuario,
- * más allá del grupo en el que está conversando ahora.
+ *
+ * Histórico ETERNO va en la tabla `user_messages` de Postgres (append-only,
+ * sin cap). En el perfil JSONB solo guardamos un buffer rápido de los últimos
+ * 150 mensajes para no tener que ir a la DB en cada conversación.
  *
  * Llama también a touchUser internamente.
  *
@@ -2291,24 +2293,34 @@ function recordUserMessage(jid, name, text, groupJid, type = 'text') {
   // Evitar duplicar el mismo texto si llega 2 veces seguidas (echo)
   const last = p.recentMessages[p.recentMessages.length - 1]
   if (last && last.text === text && Date.now() - last.ts < 5000) return
-  p.recentMessages.push({
-    text: String(text).slice(0, 500),
+  const entry = {
+    text: String(text).slice(0, 1000),
     ts: Date.now(),
     groupJid: groupJid || '',
     type,
-  })
-  // Mantener últimos 40 mensajes por usuario
-  if (p.recentMessages.length > 40) p.recentMessages = p.recentMessages.slice(-40)
+  }
+  p.recentMessages.push(entry)
+  // Buffer rápido en perfil — 150 últimos (para respuestas en chat sin consultar DB)
+  if (p.recentMessages.length > 150) p.recentMessages = p.recentMessages.slice(-150)
   // Track de grupos donde participa
   if (groupJid) {
     if (!Array.isArray(p.groups)) p.groups = []
     if (!p.groups.includes(groupJid)) {
       p.groups.push(groupJid)
-      if (p.groups.length > 20) p.groups = p.groups.slice(-20)
+      if (p.groups.length > 30) p.groups = p.groups.slice(-30)
     }
   }
-  // Persistir cada 5 mensajes
+  // Persistir perfil cada 5 mensajes
   if (p.recentMessages.length % 5 === 0) saveUserMemory()
+  // Histórico ETERNO → tabla user_messages (append-only, sin cap).
+  // Esto va en background, no esperamos.
+  storage.appendUserMessage({
+    userJid: jid.split(':')[0],
+    text: entry.text,
+    ts: entry.ts,
+    groupJid: entry.groupJid,
+    mtype: type,
+  }).catch(err => console.log('appendUserMessage falló:', err.message))
 }
 
 /**
@@ -2349,16 +2361,18 @@ function findUserByName(query) {
 
 /**
  * Genera un bloque de texto con información del usuario para el prompt de la IA.
- * Útil para preguntas tipo "qué opinas de Emily" → el bot sabe quién es.
+ * Lee del buffer rápido del perfil (últimos 150). Para histórico más profundo
+ * usa userKnowledgeBlockDeep() — esa va a la DB.
  *
  * @param {string} query  Nombre a buscar
  * @returns {string|null} Bloque listo para inyectar en el system prompt o null si no se encontró
  */
-function userKnowledgeBlock(query) {
+function userKnowledgeBlock(query, opts = {}) {
   const found = findUserByName(query)
   if (!found) return null
   const p = found.profile
   const nick = p.nickname || p.name || query
+  const recentLimit = opts.recentLimit || 15
   const lines = [`📋 Información que sé sobre ${nick}:`]
   if (found.jid) lines.push(`- Número: ${found.jid.split('@')[0]}`)
   if (p.interactions) lines.push(`- Ha interactuado conmigo ${p.interactions} veces`)
@@ -2371,8 +2385,42 @@ function userKnowledgeBlock(query) {
   if (p.notes?.length) lines.push(`- Notas: ${p.notes.slice(-5).join(' | ')}`)
   if (p.previousNames?.length) lines.push(`- También se ha llamado: ${p.previousNames.slice(-3).join(', ')}`)
   if (p.recentMessages?.length) {
-    const recent = p.recentMessages.slice(-8).map(m => `  • "${m.text.slice(0, 120)}"`).join('\n')
+    const recent = p.recentMessages.slice(-recentLimit).map(m => `  • "${m.text.slice(0, 150)}"`).join('\n')
     lines.push(`- Cosas que ha dicho recientemente:\n${recent}`)
+  }
+  return lines.join('\n')
+}
+
+/**
+ * Versión DEEP — va a la DB y trae N mensajes históricos (cross-group, sin cap).
+ * Usar cuando se necesita más contexto que los 150 del buffer.
+ */
+async function userKnowledgeBlockDeep(query, opts = {}) {
+  const found = findUserByName(query)
+  if (!found) return null
+  const limit = opts.limit || 100
+  const p = found.profile
+  const nick = p.nickname || p.name || query
+  const totalCount = await storage.countUserMessages(found.jid).catch(() => 0)
+  const msgs = await storage.loadUserMessages(found.jid, limit).catch(() => [])
+  const lines = [`📋 Información profunda sobre ${nick}:`]
+  if (found.jid) lines.push(`- Número: ${found.jid.split('@')[0]}`)
+  if (p.interactions) lines.push(`- Interacciones conmigo: ${p.interactions}`)
+  lines.push(`- Mensajes totales registrados: ${totalCount}`)
+  if (p.lastSeen) {
+    const days = Math.floor((Date.now() - p.lastSeen) / (24 * 60 * 60 * 1000))
+    lines.push(`- Última vez visto: ${days === 0 ? 'hoy' : days === 1 ? 'ayer' : `hace ${days} días`}`)
+  }
+  if (p.likes?.length) lines.push(`- Le gusta: ${p.likes.slice(-5).join(', ')}`)
+  if (p.dislikes?.length) lines.push(`- No le gusta: ${p.dislikes.slice(-5).join(', ')}`)
+  if (p.notes?.length) lines.push(`- Notas: ${p.notes.slice(-5).join(' | ')}`)
+  if (p.previousNames?.length) lines.push(`- También se ha llamado: ${p.previousNames.slice(-3).join(', ')}`)
+  if (msgs.length > 0) {
+    const lines2 = msgs.slice(-50).map(m => {
+      const tag = m.type === 'audio' ? '🎙️' : '💬'
+      return `  ${tag} "${m.text.slice(0, 200)}"`
+    }).join('\n')
+    lines.push(`- Sus últimos ${msgs.length} mensajes:\n${lines2}`)
   }
   return lines.join('\n')
 }
@@ -7522,28 +7570,54 @@ if (comando === 'deeproast') {
 }
 
 // ── ANALIZAR ──────────────────────────────────────────────
-// /quien <nombre> — qué sabe el bot de ese usuario
+// /quien <nombre> — qué sabe el bot de ese usuario (incluye DB completa)
 if (comando === 'quien' || comando === 'quién' || comando === 'sabes' || comando === 'conoces') {
   const query = argText?.trim() || (target ? dn(target) : '')
   if (!query || query.length < 2) {
-    await sock.sendMessage(from, { text: 'Ejemplo: /quien Emily\n_o también /quien @usuario_' }, sendOptions())
+    await sock.sendMessage(from, { text: 'Ejemplo: /quien Emily\n_también /quien @usuario_\n\nAgrega "completo" para ver histórico DB: /quien Emily completo' }, sendOptions())
     return
   }
+  const isDeep = /\bcompleto|deep|todo|todos|hist[oó]rico|hist[oó]ria\b/i.test(args.join(' '))
   // Si tienen mencionado, buscar por su JID directo primero
-  let block = null
+  let nameToSearch = query
   if (target) {
     const p = getUserProfile(target)
-    if (p && (p.interactions || p.recentMessages?.length)) {
-      const found = { jid: target.split('@')[0] + '@s.whatsapp.net', profile: p }
-      block = userKnowledgeBlock(p.name || p.nickname || dn(target))
-    }
+    if (p) nameToSearch = p.name || p.nickname || dn(target)
   }
-  if (!block) block = userKnowledgeBlock(query)
+  // Limpiar la palabra "completo" del query
+  nameToSearch = nameToSearch.replace(/\b(completo|deep|todo|todos|hist[oó]rico|hist[oó]ria)\b/gi, '').trim()
+  let block
+  if (isDeep) {
+    await sock.sendMessage(from, { text: '🔎 *Buscando histórico completo en la base de datos...*' }, sendOptions())
+    block = await userKnowledgeBlockDeep(nameToSearch, { limit: 200 })
+  } else {
+    block = userKnowledgeBlock(nameToSearch, { recentLimit: 20 })
+  }
   if (!block) {
-    await sock.sendMessage(from, { text: `😔 No tengo info de "${query}" en mi base de datos.\n\n_Nunca ha interactuado conmigo o no lo reconozco por ese nombre._` }, sendOptions())
+    await sock.sendMessage(from, {
+      text: `😔 No tengo info de "${nameToSearch}" en mi base de datos.\n\n_Nunca ha interactuado conmigo o no lo reconozco por ese nombre._\n\n_Tip: si está aquí, prueba /quien @${nameToSearch}_`
+    }, sendOptions())
     return
   }
-  await sock.sendMessage(from, { text: `🧠 *Lo que sé sobre "${query}":*\n\n${block}` }, sendOptions())
+  // Si el bloque es muy largo, partirlo en chunks de WhatsApp (4096 chars max)
+  const header = `🧠 *Lo que sé sobre "${nameToSearch}":*\n\n`
+  const full = header + block
+  if (full.length <= 4000) {
+    await sock.sendMessage(from, { text: full }, sendOptions())
+  } else {
+    // Partir en mensajes de ~3500 chars respetando líneas
+    const lines = full.split('\n')
+    let chunk = ''
+    for (const line of lines) {
+      if ((chunk + '\n' + line).length > 3500) {
+        await sock.sendMessage(from, { text: chunk }, sendOptions())
+        chunk = line
+      } else {
+        chunk = chunk ? chunk + '\n' + line : line
+      }
+    }
+    if (chunk) await sock.sendMessage(from, { text: chunk }, sendOptions())
+  }
   return
 }
 

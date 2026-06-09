@@ -100,6 +100,19 @@ CREATE TABLE IF NOT EXISTS chat_memory_meta (
   next_msg_idx INTEGER NOT NULL DEFAULT 0,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Histórico GLOBAL de mensajes por usuario (cross-group).
+-- Append-only: cada vez que un usuario escribe (texto o audio transcrito), aquí queda.
+-- Sirve para que el bot tenga memoria larga de QUÉ HABLA cada usuario.
+CREATE TABLE IF NOT EXISTS user_messages (
+  id BIGSERIAL PRIMARY KEY,
+  user_jid TEXT NOT NULL,
+  ts BIGINT NOT NULL,
+  text TEXT NOT NULL,
+  group_jid TEXT,
+  mtype TEXT DEFAULT 'text'
+);
+CREATE INDEX IF NOT EXISTS user_messages_jid_ts_idx ON user_messages(user_jid, ts DESC);
 `
 
 async function ensureSchema() {
@@ -345,6 +358,98 @@ async function _doSaveChatMemory(data) {
   }
 }
 
+// ── USER MESSAGES (histórico cross-group append-only) ──
+
+/**
+ * Inserta un mensaje en el histórico global del usuario.
+ * Append-only: nunca actualiza, solo agrega.
+ */
+async function pgAppendUserMessage({ userJid, text, ts, groupJid, mtype = 'text' }) {
+  if (!isEnabled() || !userJid || !text) return false
+  try {
+    await query(
+      `INSERT INTO user_messages (user_jid, ts, text, group_jid, mtype)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [userJid, ts || Date.now(), String(text).slice(0, 2000), groupJid || null, mtype]
+    )
+    return true
+  } catch (e) {
+    console.log('pgAppendUserMessage error:', e.message)
+    return false
+  }
+}
+
+/**
+ * Carga los últimos N mensajes de un usuario.
+ */
+async function pgLoadUserMessages(userJid, limit = 50) {
+  if (!isEnabled() || !userJid) return []
+  try {
+    const res = await query(
+      `SELECT text, ts, group_jid, mtype
+       FROM user_messages
+       WHERE user_jid = $1
+       ORDER BY ts DESC
+       LIMIT $2`,
+      [userJid, Math.min(limit, 500)]
+    )
+    if (!res?.rows) return []
+    return res.rows.map(r => ({
+      text: r.text,
+      ts: Number(r.ts),
+      groupJid: r.group_jid || '',
+      type: r.mtype || 'text',
+    })).reverse() // del más viejo al más nuevo
+  } catch (e) {
+    console.log('pgLoadUserMessages error:', e.message)
+    return []
+  }
+}
+
+/**
+ * Busca usuarios cuyo histórico contenga el query (case-insensitive).
+ * Devuelve hasta `limit` userJids con conteo de matches y último mensaje.
+ */
+async function pgSearchUserMessages(queryText, limit = 5) {
+  if (!isEnabled() || !queryText || queryText.length < 2) return []
+  try {
+    const res = await query(
+      `SELECT user_jid, COUNT(*)::int AS matches, MAX(ts) AS last_ts
+       FROM user_messages
+       WHERE text ILIKE $1
+       GROUP BY user_jid
+       ORDER BY matches DESC, last_ts DESC
+       LIMIT $2`,
+      [`%${queryText}%`, Math.min(limit, 20)]
+    )
+    if (!res?.rows) return []
+    return res.rows.map(r => ({
+      userJid: r.user_jid,
+      matches: r.matches,
+      lastTs: Number(r.last_ts),
+    }))
+  } catch (e) {
+    console.log('pgSearchUserMessages error:', e.message)
+    return []
+  }
+}
+
+/**
+ * Cuenta mensajes totales de un usuario.
+ */
+async function pgCountUserMessages(userJid) {
+  if (!isEnabled() || !userJid) return 0
+  try {
+    const res = await query(
+      `SELECT COUNT(*)::int AS c FROM user_messages WHERE user_jid = $1`,
+      [userJid]
+    )
+    return Number(res?.rows?.[0]?.c || 0)
+  } catch (e) {
+    return 0
+  }
+}
+
 module.exports = {
   isEnabled,
   getPool,
@@ -356,4 +461,5 @@ module.exports = {
   pgLoadUsers, pgSaveUsers,
   pgLoadGroupState, pgSaveGroupState,
   pgLoadChatMemory, pgSaveChatMemory,
+  pgAppendUserMessage, pgLoadUserMessages, pgSearchUserMessages, pgCountUserMessages,
 }

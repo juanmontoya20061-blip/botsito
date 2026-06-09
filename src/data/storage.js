@@ -15,6 +15,7 @@ const FILES = {
   users:       path.join(DATA_DIR, 'users.json'),
   groupState:  path.join(DATA_DIR, 'group_state.json'),
   chatMemory:  path.join(DATA_DIR, 'chat_memory.json'),
+  userMessages: path.join(DATA_DIR, 'user_messages.json'), // fallback JSON
 }
 
 const usingPg = () => pg.isEnabled()
@@ -125,6 +126,73 @@ async function saveChatMemory(d) {
   return true
 }
 
+// ── USER MESSAGES (histórico append-only cross-group) ──
+// Fallback JSON: { "userJid": [ {text, ts, groupJid, type}, ... ] }
+async function appendUserMessage({ userJid, text, ts, groupJid, mtype = 'text' }) {
+  if (!userJid || !text) return false
+  if (usingPg()) {
+    await pg.pgAppendUserMessage({ userJid, text, ts, groupJid, mtype })
+    return true
+  }
+  // Fallback JSON local — más limitado pero funciona
+  try {
+    const all = await loadJson(FILES.userMessages, {})
+    if (!all[userJid]) all[userJid] = []
+    all[userJid].push({ text: String(text).slice(0, 2000), ts: ts || Date.now(), groupJid: groupJid || '', type: mtype })
+    // Cap fallback JSON a 200 por usuario (no es eterno como PG)
+    if (all[userJid].length > 200) all[userJid] = all[userJid].slice(-200)
+    await saveJson(FILES.userMessages, all)
+    return true
+  } catch (e) {
+    console.log('appendUserMessage JSON falló:', e.message)
+    return false
+  }
+}
+
+async function loadUserMessages(userJid, limit = 50) {
+  if (!userJid) return []
+  if (usingPg()) return pg.pgLoadUserMessages(userJid, limit)
+  try {
+    const all = await loadJson(FILES.userMessages, {})
+    const arr = all[userJid] || []
+    return arr.slice(-limit)
+  } catch {
+    return []
+  }
+}
+
+async function searchUserMessages(queryText, limit = 5) {
+  if (!queryText) return []
+  if (usingPg()) return pg.pgSearchUserMessages(queryText, limit)
+  // Fallback JSON: scan en memoria
+  try {
+    const all = await loadJson(FILES.userMessages, {})
+    const q = queryText.toLowerCase()
+    const matches = []
+    for (const [userJid, msgs] of Object.entries(all)) {
+      const count = msgs.filter(m => m.text && m.text.toLowerCase().includes(q)).length
+      if (count > 0) {
+        matches.push({ userJid, matches: count, lastTs: msgs[msgs.length - 1]?.ts || 0 })
+      }
+    }
+    matches.sort((a, b) => b.matches - a.matches || b.lastTs - a.lastTs)
+    return matches.slice(0, limit)
+  } catch {
+    return []
+  }
+}
+
+async function countUserMessages(userJid) {
+  if (!userJid) return 0
+  if (usingPg()) return pg.pgCountUserMessages(userJid)
+  try {
+    const all = await loadJson(FILES.userMessages, {})
+    return (all[userJid] || []).length
+  } catch {
+    return 0
+  }
+}
+
 module.exports = {
   DATA_DIR,
   FILES,
@@ -136,5 +204,6 @@ module.exports = {
   loadUsers, saveUsers,
   loadGroupState, saveGroupState,
   loadChatMemory, saveChatMemory,
+  appendUserMessage, loadUserMessages, searchUserMessages, countUserMessages,
   usingPg,
 }
