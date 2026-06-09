@@ -3196,7 +3196,8 @@ async function downloadViaYtDlp(query, cookiesFile) {
   const baseFlags = [
     '--no-check-certificates', '--no-playlist', '--no-warnings', '--socket-timeout', '30',
     // Múltiples player_clients en cascada (yt-dlp prueba el siguiente si uno falla)
-    '--extractor-args', 'youtube:player_client=default,web_safari,ios,tv_simply_embedded_player,android_vr',
+    // NO especificar player_client — dejar que yt-dlp nightly use sus defaults
+    // (las versiones nightly ajustan los clients según lo que funciona ese día)
     // User-Agent de Chrome real para parecer un navegador
     '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
     // Headers extra que un navegador real envía
@@ -3230,12 +3231,13 @@ async function downloadViaYtDlp(query, cookiesFile) {
       try {
         await ytDlp.execPromise([
           candidateUrl,
-          '--format', 'bestaudio[filesize<30M]/bestaudio*[filesize<30M]/worstaudio[filesize>1M]/bestaudio/best',
+          // SIN filtro de tamaño — recodearemos después si es grande
+          '--format', 'bestaudio/best/worst',
           '--extract-audio', '--audio-format', 'mp3', '--audio-quality', '5',
           '--ffmpeg-location', ffmpegPath,
           '-o', output,
           ...baseFlags,
-        ], { windowsHide: true, maxBuffer: 1024 * 1024 * 16 })
+        ], { windowsHide: true, maxBuffer: 1024 * 1024 * 32 })
         downloadOk = true
         break
       } catch (e) {
@@ -9238,7 +9240,8 @@ if (comando === 'play') {
     const hasCookiesFile = await pathExists(cookiesPath)
     const searchFlags = [
       '--no-check-certificates', '--no-playlist', '--no-warnings', '--socket-timeout', '30',
-      '--extractor-args', 'youtube:player_client=default,web_safari,ios,tv_simply_embedded_player,android_vr',
+      // NO especificar player_client — dejar que yt-dlp nightly use sus defaults
+    // (las versiones nightly ajustan los clients según lo que funciona ese día)
       '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
       ...(hasCookiesFile ? ['--cookies', cookiesPath] : []),
     ]

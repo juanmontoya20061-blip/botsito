@@ -96,8 +96,10 @@ function detectCommandIntent(text, knownCommands) {
 
   // Caso 1b: "verbo X de Y" SIN necesidad de palabra de música (más relajado)
   // — "reproduce despacito de luis fonsi", "pon shape of you de ed sheeran"
-  // Sin ^ para que matchee aunque haya saludos al inicio ("bot porfa reproduce X de Y")
-  m = t.match(new RegExp(`\\b${PLAY_VERBS}\\s+(?:la\\s+canci[oó]n\\s+|el\\s+tema\\s+|el\\s+audio\\s+|la\\s+m[uú]sica\\s+)?(?:que\\s+se\\s+llama\\s+|llamada\\s+|titulada\\s+)?(.+?)\\s+de\\s+([\\wáéíóúñü\\s.&'"-]+?)[?¿!¡.]?$`, 'i'))
+  // SOLO con verbos FUERTES de descarga/reproducción (NO con verbos genéricos como
+  // "dime", "cuéntame", que son conversación → "dime la fórmula de X" no es /play)
+  const PLAY_VERBS_STRICT = '(?:desc[aá]rgame|desc[aá]rga|desc[aá]rgales|descargues|baj[aá]me|bajes|p[oó]nme|p[oó]n|pongas|toca|toque|reproduce|reproduzca|reproduzcas|busca|busques)'
+  m = t.match(new RegExp(`\\b${PLAY_VERBS_STRICT}\\s+(?:la\\s+canci[oó]n\\s+|el\\s+tema\\s+|el\\s+audio\\s+|la\\s+m[uú]sica\\s+)?(?:que\\s+se\\s+llama\\s+|llamada\\s+|titulada\\s+)?(.+?)\\s+de\\s+([\\wáéíóúñü\\s.&'"-]+?)[?¿!¡.]?$`, 'i'))
   if (m) {
     const song = cleanSongQuery(m[1])
     const artist = cleanSongQuery(m[2])
