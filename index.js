@@ -2539,19 +2539,25 @@ async function computeDeepUserStats(userJid, fromGroup) {
 
   // Top 3 personas con las que interactúa (en el grupo actual)
   // Heurística: en chat_memory del grupo, contar mensajes consecutivos cercanos al user
+  // Resolvemos LIDs a teléfono real antes de contar.
   let topInteractions = []
   if (fromGroup && chatMemory[fromGroup]?.messages) {
     const groupMsgs = chatMemory[fromGroup].messages
     const interactCount = new Map()
-    const userKey = userJid.split(':')[0].split('@')[0]
+    const userResolved = resolvePhoneJid(userJid) || userJid
+    const userKey = userResolved.split(':')[0].split('@')[0]
     for (let i = 0; i < groupMsgs.length; i++) {
       const m = groupMsgs[i]
-      const senderKey = String(m.sender || '').split('@')[0]
+      const senderRaw = String(m.sender || '')
+      const senderResolved = resolvePhoneJid(senderRaw) || senderRaw
+      const senderKey = senderResolved.split(':')[0].split('@')[0]
       if (senderKey === userKey) {
         // Las personas dentro de 3 mensajes antes/después cuentan como interacción
         for (let j = Math.max(0, i - 3); j <= Math.min(groupMsgs.length - 1, i + 3); j++) {
           if (j === i) continue
-          const otherKey = String(groupMsgs[j].sender || '').split('@')[0]
+          const otherRaw = String(groupMsgs[j].sender || '')
+          const otherResolved = resolvePhoneJid(otherRaw) || otherRaw
+          const otherKey = otherResolved.split(':')[0].split('@')[0]
           if (otherKey && otherKey !== userKey && otherKey !== 'Botsito' && otherKey.length > 5) {
             interactCount.set(otherKey, (interactCount.get(otherKey) || 0) + 1)
           }
@@ -2635,7 +2641,11 @@ function formatDeepStats(nick, stats) {
   // Top interacciones
   if (stats.topInteractions.length > 0) {
     lines.push(`🤝 *Con quién interactúas más (en este grupo):*`)
-    lines.push(stats.topInteractions.map(([jid, n], i) => `${i+1}. @${jid} (${n} cruces)`).join('\n'))
+    lines.push(stats.topInteractions.map(([k, n], i) => {
+      const profile = userMemory[k] || {}
+      const display = profile.nickname || profile.name
+      return display ? `${i+1}. ${display} (${n} cruces)` : `${i+1}. @${k} (${n} cruces)`
+    }).join('\n'))
     lines.push('')
   }
 
@@ -2946,6 +2956,12 @@ const KNOWN_COMMANDS = new Set([
   'autorizargrupo','desautorizargrupo','grupos','cookies','speedtest','speed','verificar','safe','safelink','eslink','novedades','nuevo','cambios','whatsnew','changelog',
   'gifson','gifsoff',
   'ayudaweb','web','comandosweb',
+  // base de conocimiento de usuarios
+  'quien','quién','sabes','conoces',
+  // stats profundas
+  'miperfil','misstats','statsuser','perfildeep',
+  // resumen automático
+  'resumendiario','resumendia','dailysum',
   // OCULTO del menú a propósito:
   'removeme','sacame','salirme',
 ])
@@ -3484,10 +3500,16 @@ async function generateAndSendDailySummary(sock, groupJid) {
     }
 
     // Top 3 usuarios más activos
+    // Importante: resolver LIDs a teléfono real ANTES de contar
+    // (sino el mismo usuario aparece como dos: su LID y su teléfono)
     const userCounts = new Map()
     for (const m of today) {
-      const k = String(m.sender || '').split('@')[0]
-      if (!k) continue
+      const rawJid = String(m.sender || '')
+      if (!rawJid) continue
+      // Resolver LID -> teléfono real si aplica
+      const resolved = resolvePhoneJid(rawJid) || rawJid
+      const k = resolved.split('@')[0].split(':')[0]
+      if (!k || k === 'Botsito') continue
       userCounts.set(k, (userCounts.get(k) || 0) + 1)
     }
     const topUsers = Array.from(userCounts.entries()).sort((a,b) => b[1]-a[1]).slice(0, 3)
@@ -3530,7 +3552,14 @@ async function generateAndSendDailySummary(sock, groupJid) {
     if (topUsers.length > 0) {
       const mentions = topUsers.map(([k]) => `${k}@s.whatsapp.net`)
       lines.push(`🏆 *Más activos:*`)
-      lines.push(topUsers.map(([k, n], i) => `${i+1}. @${k} — ${n} msgs`).join('\n'))
+      lines.push(topUsers.map(([k, n], i) => {
+        // Si tengo nick/nombre, mostrarlo en vez del número
+        const jid = `${k}@s.whatsapp.net`
+        const profile = userMemory[k] || {}
+        const display = profile.nickname || profile.name || `@${k}`
+        // Si es un nombre, NO ponerle @ — pero mantener la mención técnica abajo
+        return display.startsWith('@') ? `${i+1}. ${display} — ${n} msgs` : `${i+1}. ${display} (@${k}) — ${n} msgs`
+      }).join('\n'))
       lines.push('')
       if (topWords.length > 0) {
         lines.push(`🔤 *Palabras del día:* ${topWords.slice(0, 5).map(([w]) => w).join(', ')}`)
@@ -6686,11 +6715,29 @@ Sé fiel al contenido. Si es técnico, explícalo simple. Si es ridículo, comen
     }
     const nick = userNickname(sender, senderName)
 
-    // Memoria reciente del grupo
+    // Memoria reciente del grupo — ampliada para mejor contexto
+    // (Groq tiene ventana grande, podemos meter más historial)
 const groupData = chatMemory[from] || { name: '', messages: [] }
 const groupName = groupData.name || from
-const recentMsgs = (groupData.messages || []).slice(-20)
-const contextStr = recentMsgs.map(m => `${dn(m.sender)}: ${m.text}`).join('\n')
+// Usamos hasta 80 mensajes recientes del grupo, pero limitando a ~6000 chars total
+const allRecent = groupData.messages || []
+let contextStr = ''
+let count = 0
+for (let i = allRecent.length - 1; i >= 0 && count < 80; i--) {
+  const m = allRecent[i]
+  if (!m.text) continue
+  const senderResolved = resolvePhoneJid(m.sender) || m.sender
+  const senderDisplay = senderResolved === 'Botsito' ? 'Botsito'
+    : (userMemory[senderResolved.split('@')[0]]?.nickname
+       || userMemory[senderResolved.split('@')[0]]?.name
+       || dn(senderResolved))
+  const line = `${senderDisplay}: ${m.text}`
+  // Cortar si el contexto se hace muy grande (~6000 chars)
+  if (contextStr.length + line.length > 6000) break
+  contextStr = line + '\n' + contextStr
+  count++
+}
+const recentMsgs = allRecent.slice(-Math.min(80, count))
 
 // Info del grupo (nombre, descripción, admins, miembros) y foto del bot
 const groupMetaForPrompt = isGroup ? (meta || groupMetaCache.get(from)?.meta) : null
@@ -7324,18 +7371,29 @@ if (type === 'notify' && isGroup && text && !ownMessage) {
 if (type === 'notify' && isGroup && text && /(https?:\/\/|wa\.me\/|chat\.whatsapp\.com\/|t\.me\/|bit\.ly\/|tinyurl\.com\/|youtu\.be\/|instagram\.com\/|facebook\.com\/|fb\.me\/|twitter\.com\/|x\.com\/|tiktok\.com\/|vm\.tiktok\.com\/|vt\.tiktok\.com\/)/i.test(text)) {
   await ensureGroupMeta()
   if (meta && !isAdmin && !isOwner && isBotAdmin && getGroupSettings(from).antilink) {
-try {
-  await sock.sendMessage(from, { delete: msg.key })
-} catch {
-  // Si no puede borrar, al menos advierte
-}
-const nickAntilink = getUserProfile(sender).nickname || getUserProfile(sender).name || senderNumber
-await sock.sendMessage(from, {
-  text: `⛔ @${nickAntilink} los links no están permitidos en este grupo. Mensaje eliminado.`,
-  mentions: [sender]
-}, sendOptions())
-return
+    // Construir la key EXPLÍCITAMENTE con participant para que el delete sea "para todos"
+    // En grupos, Baileys requiere participant para borrar mensajes ajenos.
+    const deleteKey = {
+      remoteJid: from,
+      fromMe: false,
+      id: msg.key.id,
+      participant: msg.key.participant || sender,
+    }
+    try {
+      await sock.sendMessage(from, { delete: deleteKey })
+      console.log(`🔗 Antilink: mensaje de ${sender} borrado en ${from}`)
+    } catch (delErr) {
+      console.log(`❌ Antilink no pudo borrar: ${delErr.message?.slice(0,150)}`)
+    }
+    const nickAntilink = getUserProfile(sender).nickname || getUserProfile(sender).name || senderNumber
+    await sock.sendMessage(from, {
+      text: `⛔ @${nickAntilink} los links no están permitidos en este grupo. Mensaje eliminado.`,
+      mentions: [sender]
+    }, sendOptions())
     return
+  } else if (meta && getGroupSettings(from).antilink && !isBotAdmin) {
+    // Antilink ON pero bot no es admin — log para debug
+    console.log(`⚠️ Antilink ON pero bot no es admin en ${from} — no puedo borrar`)
   }
 }
 
