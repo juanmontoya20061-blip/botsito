@@ -396,6 +396,306 @@ function extractSummarizeQuery(text, hasQuotedDocument, hasQuotedText, youtubeUr
 }
 
 // ============================================================
+// DESCARGADOR UNIVERSAL (TikTok, IG, Twitter, FB, Reddit, Twitch)
+// ============================================================
+// Detecta URL de plataforma social en el texto
+function extractSocialUrl(text) {
+  if (!text) return null
+  const t = String(text)
+  const patterns = [
+    // TikTok
+    { re: /(https?:\/\/(?:www\.|vm\.|vt\.)?tiktok\.com\/[^\s]+)/i, platform: 'TikTok' },
+    // Instagram (reels, posts, tv)
+    { re: /(https?:\/\/(?:www\.)?instagram\.com\/(?:p|reel|reels|tv|stories)\/[^\s]+)/i, platform: 'Instagram' },
+    // Twitter/X
+    { re: /(https?:\/\/(?:www\.|mobile\.)?(?:twitter|x)\.com\/[^\/\s]+\/status\/\d+[^\s]*)/i, platform: 'Twitter/X' },
+    // Facebook
+    { re: /(https?:\/\/(?:www\.|m\.|web\.)?facebook\.com\/(?:watch|reel|share|[^\/\s]+\/videos|[^\/\s]+\/posts)\/[^\s]+)/i, platform: 'Facebook' },
+    { re: /(https?:\/\/fb\.watch\/[^\s]+)/i, platform: 'Facebook' },
+    // Reddit
+    { re: /(https?:\/\/(?:www\.|old\.|new\.)?reddit\.com\/r\/[^\/\s]+\/(?:comments|s)\/[^\s]+)/i, platform: 'Reddit' },
+    { re: /(https?:\/\/v\.redd\.it\/[^\s]+)/i, platform: 'Reddit' },
+    // Twitch clips
+    { re: /(https?:\/\/(?:www\.|clips\.)?twitch\.tv\/(?:[^\/\s]+\/clip\/|videos\/)[^\s]+)/i, platform: 'Twitch' },
+    { re: /(https?:\/\/clips\.twitch\.tv\/[^\s]+)/i, platform: 'Twitch' },
+  ]
+  for (const { re, platform } of patterns) {
+    const m = t.match(re)
+    if (m) return { url: m[1], platform }
+  }
+  return null
+}
+
+// Detecta si el usuario pidió descargar algo (muy permisivo si hay URL social)
+function wantsDownload(text, hasSocialUrl) {
+  if (!text) return hasSocialUrl // sin texto + URL → asumir descarga
+  const t = String(text).toLowerCase().trim()
+    .replace(/\bq\b/gi, 'qué').replace(/\bk\b/gi, 'que')
+  if (hasSocialUrl) {
+    // Con URL: solo descartar si es saludo o respuesta corta
+    const isJustChatter = /^(?:hola|hey|jajaja+|xd+|si|no|ok|gracias|chao|claro|mira\s+esto)?[!.?¿¡]?$/i.test(t.replace(hasSocialUrl, '').trim())
+    if (isJustChatter && t.includes(hasSocialUrl)) return true
+    // Cualquier mensaje conteniendo la URL → descargar
+    return true
+  }
+  // Sin URL: solo verbos claros
+  return /\b(?:descarga|descargar|desc[aá]rgame|baja|baj[aá]me|guarda|guardar|sav[ae]me|d[oó]wnload)\b/i.test(t)
+}
+
+async function downloadSocialMedia(url, platform) {
+  const ytDlp = await ensureYtDlp()
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bot-social-'))
+  const output = path.join(dir, '%(title).80s.%(ext)s')
+  const baseFlags = [
+    '--no-check-certificates', '--no-playlist', '--no-warnings', '--socket-timeout', '30',
+    '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36',
+    '--retries', '3', '--fragment-retries', '3',
+  ]
+  try {
+    // Obtener título
+    let title = platform
+    try {
+      const raw = await ytDlp.execPromise([url, '--print', '%(title)s', '--skip-download', ...baseFlags], { windowsHide: true, maxBuffer: 1024 * 512 })
+      title = raw.trim().split('\n').filter(Boolean).pop() || title
+    } catch {}
+
+    // Descargar el mejor video posible bajo 50MB
+    await ytDlp.execPromise([
+      url,
+      '--format', 'best[filesize<50M]/best[height<=720]/best',
+      '-o', output,
+      ...baseFlags,
+    ], { windowsHide: true, maxBuffer: 1024 * 1024 * 64 })
+
+    const files = await fs.readdir(dir)
+    const videoFile = files.find(f => /\.(mp4|webm|mov|mkv)$/i.test(f))
+    const imageFile = !videoFile ? files.find(f => /\.(jpg|jpeg|png|webp)$/i.test(f)) : null
+    const audioFile = !videoFile && !imageFile ? files.find(f => /\.(mp3|m4a|opus|ogg)$/i.test(f)) : null
+    const file = videoFile || imageFile || audioFile
+    if (!file) throw new Error('NO_FILE_DOWNLOADED')
+    const filePath = path.join(dir, file)
+    const buffer = await fs.readFile(filePath)
+    const isVideo = !!videoFile
+    const isImage = !!imageFile
+    return { title, buffer, dir, isVideo, isImage, fileName: file, platform }
+  } catch (e) {
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
+    throw e
+  }
+}
+
+// ============================================================
+// RESUMEN DE PÁGINA WEB (scraping + IA)
+// ============================================================
+// Detecta URLs que NO son YouTube/redes sociales (artículos, blogs, etc.)
+function extractWebUrl(text) {
+  if (!text) return null
+  const t = String(text)
+  // Cualquier URL http(s) que NO sea YT ni redes sociales conocidas
+  const m = t.match(/(https?:\/\/[^\s]+)/i)
+  if (!m) return null
+  const url = m[1]
+  // Excluir las que ya manejan otras funciones
+  if (/youtube\.com|youtu\.be/i.test(url)) return null
+  if (/tiktok\.com|instagram\.com|twitter\.com|x\.com|facebook\.com|fb\.watch|reddit\.com|v\.redd\.it|twitch\.tv|clips\.twitch\.tv/i.test(url)) return null
+  return url
+}
+
+async function scrapeWebPage(url) {
+  try {
+    const r = await axios.get(url, {
+      timeout: 15000,
+      maxRedirects: 5,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'es-CO,es;q=0.9,en;q=0.8',
+      }
+    })
+    let html = r.data
+    if (typeof html !== 'string') return null
+
+    // Extraer título
+    const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i)
+    const title = titleMatch ? titleMatch[1].trim() : ''
+
+    // Quitar scripts, styles, comments, head, nav, footer, aside, ads
+    html = html.replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    html = html.replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    html = html.replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
+    html = html.replace(/<!--[\s\S]*?-->/g, ' ')
+    html = html.replace(/<head[\s\S]*?<\/head>/i, ' ')
+    html = html.replace(/<nav[\s\S]*?<\/nav>/gi, ' ')
+    html = html.replace(/<footer[\s\S]*?<\/footer>/gi, ' ')
+    html = html.replace(/<aside[\s\S]*?<\/aside>/gi, ' ')
+    html = html.replace(/<form[\s\S]*?<\/form>/gi, ' ')
+
+    // Convertir tags importantes a saltos de línea para mantener estructura
+    html = html.replace(/<\/(p|h[1-6]|li|div|br|article|section)>/gi, '\n')
+    html = html.replace(/<br\s*\/?>/gi, '\n')
+
+    // Quitar todos los tags HTML restantes
+    html = html.replace(/<[^>]+>/g, ' ')
+
+    // Decodificar entities HTML básicos
+    html = html.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&nbsp;/g, ' ')
+      .replace(/&#x?[0-9a-f]+;/gi, ' ')
+
+    // Normalizar espacios
+    html = html.replace(/\s+/g, ' ').trim()
+
+    return { title, text: html.slice(0, 15000), url }
+  } catch (e) {
+    console.log('Error scrape web:', e.message?.slice(0, 100))
+    return null
+  }
+}
+
+// ============================================================
+// DETECTOR DE LINKS SOSPECHOSOS / SCAMS
+// ============================================================
+// Lista de dominios shorteners (potenciales scams)
+const SHORTENER_DOMAINS = ['bit.ly','tinyurl.com','goo.gl','t.co','ow.ly','is.gd','buff.ly','adf.ly','sh.st','ouo.io','linkvertise.com']
+// Dominios típicamente usados en scams
+const SCAM_KEYWORDS = ['login','signin','verify','confirm','update','suspended','account','security','password','wallet','crypto','airdrop','prize','winner','free-','-free']
+// TLDs sospechosos
+const SUSPICIOUS_TLDS = ['.tk','.ml','.ga','.cf','.gq','.xyz','.top','.click','.download','.review']
+
+function analyzeLinkSafety(url) {
+  try {
+    const u = new URL(url)
+    const host = u.hostname.toLowerCase()
+    const path = u.pathname.toLowerCase()
+    const reasons = []
+    let risk = 0
+
+    // 1. Shortener (no por sí mismo malicioso pero oculta el destino real)
+    if (SHORTENER_DOMAINS.some(s => host.endsWith(s))) {
+      reasons.push('Es un acortador de URL — oculta el destino real')
+      risk += 2
+    }
+    // 2. IP directa en vez de dominio
+    if (/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) {
+      reasons.push('Es una IP directa, no un dominio normal')
+      risk += 4
+    }
+    // 3. TLD sospechoso
+    for (const tld of SUSPICIOUS_TLDS) {
+      if (host.endsWith(tld)) {
+        reasons.push(`Usa TLD sospechoso ${tld}`)
+        risk += 2
+        break
+      }
+    }
+    // 4. Typosquat de marca conocida (whatsapp con guión, etc.)
+    const brandPatterns = [
+      { brand: 'whatsapp', re: /w[h4]?[a4]ts[a4]+pp|w-a-/i },
+      { brand: 'google', re: /g[o0]+g[l1]+e/i },
+      { brand: 'facebook', re: /f[a4]+c[e3]+b[o0]+[o0]+k/i },
+      { brand: 'paypal', re: /p[a4]+yp[a4]+l/i },
+      { brand: 'amazon', re: /[a4]m[a4]z[o0]+n/i },
+      { brand: 'apple', re: /[a4]+pp[l1]+[e3]/i },
+      { brand: 'netflix', re: /n[e3]+tf[l1]+[i1]+x/i },
+    ]
+    for (const { brand, re } of brandPatterns) {
+      if (re.test(host) && !host.includes(`${brand}.com`)) {
+        reasons.push(`Posible typosquat de ${brand}`)
+        risk += 5
+        break
+      }
+    }
+    // 5. Muchos guiones o caracteres raros en dominio
+    const dashCount = (host.match(/-/g) || []).length
+    if (dashCount >= 3) {
+      reasons.push(`Dominio con ${dashCount} guiones (común en phishing)`)
+      risk += 2
+    }
+    // 6. Palabras de scam en la URL
+    const scamMatched = SCAM_KEYWORDS.filter(k => path.includes(k) || host.includes(k))
+    if (scamMatched.length >= 2) {
+      reasons.push(`URL contiene palabras de scam: ${scamMatched.slice(0,3).join(', ')}`)
+      risk += 3
+    }
+    // 7. Caracteres unicode raros (homógrafos)
+    if (/[^\x00-\x7F]/.test(host)) {
+      reasons.push('Dominio contiene caracteres no-ASCII (puede ser homógrafo)')
+      risk += 3
+    }
+    // 8. Muy largo (común en phishing)
+    if (host.length > 50) {
+      reasons.push('Dominio muy largo (poco común)')
+      risk += 1
+    }
+
+    let level
+    if (risk >= 7) level = 'PELIGROSO'
+    else if (risk >= 4) level = 'SOSPECHOSO'
+    else if (risk >= 2) level = 'PRECAUCIÓN'
+    else level = 'SEGURO'
+
+    return { url, host, risk, level, reasons }
+  } catch (e) {
+    return null
+  }
+}
+
+// ============================================================
+// CODE REVIEW / EXPLICAR CÓDIGO
+// ============================================================
+// Detecta si un texto parece código (heurística simple pero efectiva)
+function looksLikeCode(text) {
+  if (!text || text.length < 20) return false
+  const t = String(text)
+  const codePatterns = [
+    /\b(function|def|class|import|from|const|let|var|return|public|private|static)\s/,
+    /[a-zA-Z_$][\w$]*\s*\([^)]*\)\s*\{/, // foo() {
+    /[a-zA-Z_$][\w$]*\s*=\s*\([^)]*\)\s*=>/, // arrow function
+    /\b(if|else|for|while|switch|case)\s*\(/,
+    /^\s*<\?(?:php|=)/m, // PHP
+    /^\s*#include\s*</m, // C/C++
+    /^\s*package\s+\w+/m, // Java/Go
+    /^\s*using\s+System/m, // C#
+    /\b(printf|console\.log|System\.out|print\()/,
+  ]
+  const matches = codePatterns.filter(re => re.test(t)).length
+  // Si matchea 2+ patrones O tiene muchas llaves, es código
+  const braces = (t.match(/[{}]/g) || []).length
+  const semicolons = (t.match(/;/g) || []).length
+  return matches >= 2 || (matches >= 1 && (braces >= 4 || semicolons >= 3))
+}
+
+// ============================================================
+// SPEEDTEST (descarga archivo conocido y mide velocidad)
+// ============================================================
+async function runSpeedTest() {
+  try {
+    // Cloudflare provee archivos de prueba gratis sin auth
+    const sizes = [
+      { name: '1MB', url: 'https://speed.cloudflare.com/__down?bytes=1000000', bytes: 1_000_000 },
+      { name: '10MB', url: 'https://speed.cloudflare.com/__down?bytes=10000000', bytes: 10_000_000 },
+    ]
+    const results = []
+    for (const s of sizes) {
+      const start = Date.now()
+      const r = await axios.get(s.url, { responseType: 'arraybuffer', timeout: 30000 })
+      const elapsed = (Date.now() - start) / 1000
+      const downloaded = r.data?.byteLength || 0
+      const mbps = (downloaded * 8) / (elapsed * 1_000_000) // megabits por segundo
+      results.push({ size: s.name, elapsed: elapsed.toFixed(2), mbps: mbps.toFixed(2), downloaded })
+    }
+    // Latencia (ping a Cloudflare)
+    const pingStart = Date.now()
+    await axios.get('https://1.1.1.1/cdn-cgi/trace', { timeout: 5000 })
+    const ping = Date.now() - pingStart
+    return { results, ping }
+  } catch (e) {
+    console.log('Error speedtest:', e.message?.slice(0, 100))
+    return null
+  }
+}
+
+// ============================================================
 // OPINIÓN DE IMAGEN/VIDEO/STICKER QUOTED
 // ============================================================
 // REGLA SIMPLE: si hay reply a contenido visual Y el mensaje NO es
@@ -2083,7 +2383,7 @@ const KNOWN_COMMANDS = new Set([
   'picante',
   'clonarvoz','hablarcomo',
   'antidelete','borrados',
-  'autorizargrupo','desautorizargrupo','grupos','cookies',
+  'autorizargrupo','desautorizargrupo','grupos','cookies','speedtest','speed','verificar','safe','safelink','eslink',
   'gifson','gifsoff',
   'ayudaweb','web','comandosweb',
   // OCULTO del menú a propósito:
@@ -4990,12 +5290,129 @@ if (chatMsg && !ownMessage) {
       console.log(`🎵 Reply a canción del bot: "${playedSong.title}"`)
     }
 
-    // 🆕 RESUMEN DE PDF / YOUTUBE
-    // Buscar link de YouTube en: el chatMsg propio, el quoted text, el quoted caption
+    // Buscar link en: el chatMsg propio, el quoted text, el quoted caption
     const quotedTextForYT = content.extendedTextMessage?.contextInfo?.quotedMessage?.conversation ||
                             content.extendedTextMessage?.contextInfo?.quotedMessage?.extendedTextMessage?.text ||
                             content.extendedTextMessage?.contextInfo?.quotedMessage?.imageMessage?.caption ||
                             content.extendedTextMessage?.contextInfo?.quotedMessage?.videoMessage?.caption || ''
+    const fullSearchText = `${chatMsg} ${quotedTextForYT}`
+
+    // 🆕 DESCARGADOR UNIVERSAL: TikTok, Instagram, Twitter, Facebook, Reddit, Twitch
+    const socialUrl = extractSocialUrl(fullSearchText)
+    if (socialUrl && wantsDownload(chatMsg, socialUrl.url)) {
+      try {
+        await sock.sendMessage(from, { text: `📥 *Descargando de ${socialUrl.platform}...*` }, sendOptions())
+        const result = await downloadSocialMedia(socialUrl.url, socialUrl.platform)
+        const sendMessage = result.isVideo
+          ? { video: result.buffer, caption: `📥 *${result.platform}*\n${result.title.slice(0, 200)}`, mentions: [sender] }
+          : result.isImage
+          ? { image: result.buffer, caption: `📥 *${result.platform}*\n${result.title.slice(0, 200)}`, mentions: [sender] }
+          : { audio: result.buffer, mimetype: 'audio/mpeg', mentions: [sender] }
+        await sock.sendMessage(from, sendMessage, sendOptions())
+        await fs.rm(result.dir, { recursive: true, force: true }).catch(() => {})
+        console.log(`📥 Descargado de ${socialUrl.platform}`)
+        return
+      } catch (e) {
+        console.log('Error descarga social:', e.message?.slice(0, 200))
+        await sock.sendMessage(from, { text: `❌ No pude descargar de ${socialUrl.platform}.\n\nPuede que el contenido sea privado o esté restringido por la plataforma.` }, sendOptions())
+        return
+      }
+    }
+
+    // 🆕 DETECTOR DE LINKS SOSPECHOSOS — automático si parece risk alto
+    // (se evalúa pero solo se avisa si pidió o si el riesgo es alto)
+    const urlInMsg = chatMsg.match(/https?:\/\/[^\s]+/)?.[0]
+    const askingLinkSafety = /\b(?:es\s+seguro|es\s+confiable|spam|estafa|scam|phishing|peligroso|peligro|verifica\s+(?:este\s+)?(?:link|url))\b/i.test(chatMsg)
+    if (urlInMsg && askingLinkSafety) {
+      const safety = analyzeLinkSafety(urlInMsg)
+      if (safety) {
+        const emoji = { 'SEGURO': '✅', 'PRECAUCIÓN': '⚠️', 'SOSPECHOSO': '🚨', 'PELIGROSO': '💀' }[safety.level] || '❓'
+        const text = `${emoji} *Análisis del link*\n\n🔗 Dominio: \`${safety.host}\`\n📊 Riesgo: *${safety.level}* (puntaje ${safety.risk})\n\n${safety.reasons.length ? '*Banderas detectadas:*\n' + safety.reasons.map(r => `• ${r}`).join('\n') : '_No se detectaron banderas. Aun así, ten precaución._'}`
+        await sock.sendMessage(from, { text, mentions: [sender] }, sendOptions())
+        return
+      }
+    }
+
+    // 🆕 RESUMEN DE PÁGINA WEB (cualquier URL que no sea YT ni social)
+    const webUrl = extractWebUrl(fullSearchText)
+    const askingWebSummary = webUrl && /\b(?:resume|res[uú]me|qu[eé]\s+dice|qu[eé]\s+hay|de\s+qu[eé]\s+(?:trata|va|habla)|opina|mira|info|sint[eé]tiza|expl[ií]came|analiza|lee|l[eé]elo)\b/i.test(chatMsg)
+    if (askingWebSummary && webUrl) {
+      try {
+        await sock.sendMessage(from, { text: '🌐 *Leyendo la página web...*' }, sendOptions())
+        const scraped = await scrapeWebPage(webUrl)
+        if (!scraped?.text || scraped.text.length < 100) {
+          await sock.sendMessage(from, { text: '😔 No pude leer esa página.\n\nPuede que necesite JavaScript, requiera login o esté protegida.' }, sendOptions())
+          return
+        }
+        const sysPrompt = `Eres Botsito, bot sarcástico colombiano. Resumiste una página web titulada "${scraped.title || 'sin título'}". Estructura:
+
+📌 *Resumen:*
+[3-5 puntos clave]
+
+🎯 *Lo más importante:*
+[1-2 oraciones]
+
+💬 *Mi opinión:*
+[Comentario con tu personalidad]
+
+Sé fiel al contenido. No inventes. Máximo 500 palabras.`
+        const completion = await groqChatWithFallback({
+          messages: [
+            { role: 'system', content: sysPrompt },
+            { role: 'user', content: `Contenido de la página:\n\n${scraped.text}\n\nDame el resumen.` }
+          ],
+          max_tokens: 1000,
+          temperature: 0.7,
+        })
+        const summary = sanitizeForAI(completion.choices[0]?.message?.content) || 'No pude resumir 😭'
+        await sock.sendMessage(from, { text: `🌐 *RESUMEN WEB*\n${summary}`, mentions: [sender] }, sendOptions())
+        return
+      } catch (e) {
+        console.log('Error resumen web:', e.message?.slice(0, 100))
+      }
+    }
+
+    // 🆕 CODE REVIEW (si el quoted text parece código)
+    const quotedTextForCode = content.extendedTextMessage?.contextInfo?.quotedMessage?.conversation ||
+                              content.extendedTextMessage?.contextInfo?.quotedMessage?.extendedTextMessage?.text || ''
+    const codeInChatMsg = chatMsg.length > 200 && looksLikeCode(chatMsg)
+    const codeInQuoted = quotedTextForCode.length > 20 && looksLikeCode(quotedTextForCode)
+    const askingCodeReview = /\b(?:qu[eé]\s+hace|expl[ií]came|explica|debuguea?|debugea?|revisa|analiza|c[oó]digo|code|bug|error|funciona|cu[aá]l\s+(?:es\s+)?el\s+error|qu[eé]\s+est[aá]\s+mal|review|c[oó]mo\s+funciona)\b/i.test(chatMsg)
+    if (askingCodeReview && (codeInQuoted || codeInChatMsg)) {
+      try {
+        const codeToReview = codeInQuoted ? quotedTextForCode : chatMsg
+        const sysPrompt = `Eres Botsito, bot sarcástico colombiano pero también experto programador. Analiza el código que te dieron. Estructura:
+
+📋 *Qué hace:*
+[Explicación en español simple, 2-3 oraciones]
+
+🐛 *Posibles bugs/problemas:*
+[Si hay errores, listarlos. Si no, decir "Se ve limpio"]
+
+💡 *Mejoras sugeridas:*
+[1-3 ideas concretas]
+
+💬 *Mi opinión:*
+[Comentario con tu personalidad sobre la calidad del código]
+
+Sé técnico pero claro. Si el código es obvio o muy simple, no inventes problemas.`
+        const completion = await groqChatWithFallback({
+          messages: [
+            { role: 'system', content: sysPrompt },
+            { role: 'user', content: `Código a analizar:\n\`\`\`\n${codeToReview.slice(0, 5000)}\n\`\`\`` }
+          ],
+          max_tokens: 1000,
+          temperature: 0.5,
+        })
+        const review = sanitizeForAI(completion.choices[0]?.message?.content) || 'No pude analizar el código 😭'
+        await sock.sendMessage(from, { text: `🧠 *CODE REVIEW*\n${review}`, mentions: [sender] }, sendOptions())
+        return
+      } catch (e) {
+        console.log('Error code review:', e.message?.slice(0, 100))
+      }
+    }
+
+    // 🆕 RESUMEN DE PDF / YOUTUBE
     const youtubeUrl = extractYoutubeId(chatMsg) || extractYoutubeId(quotedTextForYT)
     const isPdf = quotedDocument && /\.pdf$/i.test(quotedDocument.fileName || '')
     const summarizeQuery = extractSummarizeQuery(chatMsg, !!isPdf, !!quotedTextForYT, youtubeUrl)
@@ -5794,6 +6211,19 @@ if (isAudio && !ownMessage) {
     console.log('Error procesando audio:', e.message)
   }
   return
+}
+
+          // ── AUTO-DETECTOR DE LINKS SOSPECHOSOS ─────────────────
+// Si alguien manda un link claramente peligroso, el bot avisa al grupo automáticamente.
+if (type === 'notify' && isGroup && text && !ownMessage) {
+  const urlInText = text.match(/https?:\/\/[^\s]+/)?.[0]
+  if (urlInText) {
+    const safety = analyzeLinkSafety(urlInText)
+    if (safety && safety.risk >= 7) {
+      const alertText = `💀 *ALERTA — Link potencialmente peligroso*\n\n@${senderNumber} envió un link riesgoso:\n🔗 \`${safety.host}\`\n\n*Banderas:*\n${safety.reasons.slice(0,3).map(r => `• ${r}`).join('\n')}\n\n_NO le hagas click. Si lo conoces, ignora este aviso._`
+      await sock.sendMessage(from, { text: alertText, mentions: [sender] }, sendOptions()).catch(() => {})
+    }
+  }
 }
 
           // ── ANTI-LINK (controlado) ─────────────────────────────
@@ -8044,6 +8474,42 @@ if (comando === 'desautorizargrupo') {
   gstate.authorized = false
   await saveGroupState()
   await sendText(sock, from, `🚫 *Grupo desautorizado:* ${nombreGrupo}\n\nEl bot dejará de responder aquí. Solo tú (Ache) podrás reactivarlo con /autorizargrupo.`, [], 'menu')
+  return
+}
+
+if (comando === 'speedtest' || comando === 'speed') {
+  await sock.sendMessage(from, { text: '⚡ *Midiendo velocidad...*\n_Esto toma 5-10 segundos._' }, sendOptions())
+  const result = await runSpeedTest()
+  if (!result) {
+    await sock.sendMessage(from, { text: '❌ No pude medir la velocidad. Inténtalo otra vez.' }, sendOptions())
+    return
+  }
+  const lines = result.results.map(r => `📦 ${r.size}: ${r.mbps} Mbps (${r.elapsed}s)`).join('\n')
+  const text = `⚡ *SPEED TEST*\n\n${lines}\n\n📡 Latencia: *${result.ping} ms*\n\n_Servidor del bot: Railway_`
+  await sock.sendMessage(from, { text }, sendOptions())
+  return
+}
+
+if (comando === 'verificar' || comando === 'safe' || comando === 'safelink' || comando === 'eslink') {
+  if (!argText && !content.extendedTextMessage?.contextInfo?.quotedMessage) {
+    await sock.sendMessage(from, { text: '❓ *Uso:* /verificar https://link.com\nO responde a un mensaje con link y usa */verificar*' }, sendOptions())
+    return
+  }
+  const quoted = content.extendedTextMessage?.contextInfo?.quotedMessage
+  const quotedText = quoted?.conversation || quoted?.extendedTextMessage?.text || ''
+  const url = argText.match(/https?:\/\/[^\s]+/)?.[0] || quotedText.match(/https?:\/\/[^\s]+/)?.[0]
+  if (!url) {
+    await sock.sendMessage(from, { text: '❓ No encontré ningún link.\nUso: /verificar https://link.com' }, sendOptions())
+    return
+  }
+  const safety = analyzeLinkSafety(url)
+  if (!safety) {
+    await sock.sendMessage(from, { text: '❌ URL inválida.' }, sendOptions())
+    return
+  }
+  const emoji = { 'SEGURO': '✅', 'PRECAUCIÓN': '⚠️', 'SOSPECHOSO': '🚨', 'PELIGROSO': '💀' }[safety.level] || '❓'
+  const text = `${emoji} *Análisis del link*\n\n🔗 Dominio: \`${safety.host}\`\n📊 Riesgo: *${safety.level}* (puntaje ${safety.risk})\n\n${safety.reasons.length ? '*Banderas detectadas:*\n' + safety.reasons.map(r => `• ${r}`).join('\n') : '_No se detectaron banderas obvias. Aun así, ten precaución._'}`
+  await sock.sendMessage(from, { text }, sendOptions())
   return
 }
 
