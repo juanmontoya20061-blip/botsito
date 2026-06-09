@@ -69,7 +69,9 @@ const COMMAND_ALIASES = {
   beso:'besar', besarle:'besar', abrazo:'abrazar', abrazarle:'abrazar',
   golpe:'golpear', patada:'patear', baile:'bailar',
   musica:'play', cancion:'play',
-  ranking:'topactivos', activos:'topactivos', actividad:'stats',
+  ranking:'topactivos', activos:'topactivos',
+  // NO incluir 'actividad' aquí — es un comando propio (no alias de stats)
+  actividadhoy:'actividad', actividaddia:'actividad',
   antitroyano:'antitroyanos', antibinario:'antibinarios',
   antifloods:'antiflood', slowmode:'modolento', slow:'modolento',
   backup:'backupgrupo', backups:'backupgrupo', poll:'encuesta',
