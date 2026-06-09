@@ -5050,15 +5050,36 @@ Sé fiel al contenido. No inventes. Si el contenido es técnico, explícalo simp
     }
 
     // 🆕 ANÁLISIS DE IMAGEN/VIDEO/STICKER en REPLY
-    // Si el usuario hizo reply a una foto/video/sticker (incluyendo view-once) y dice
+    // Si el usuario hizo reply a una foto/video/sticker/estado/view-once y dice
     // CUALQUIER palabra sugerente, el bot opina/analiza con visión IA.
-    const quotedImgInReply = content.extendedTextMessage?.contextInfo?.quotedMessage?.imageMessage ||
-                             content.extendedTextMessage?.contextInfo?.quotedMessage?.viewOnceMessage?.message?.imageMessage ||
-                             content.extendedTextMessage?.contextInfo?.quotedMessage?.viewOnceMessageV2?.message?.imageMessage
-    const quotedVidInReply = content.extendedTextMessage?.contextInfo?.quotedMessage?.videoMessage ||
-                             content.extendedTextMessage?.contextInfo?.quotedMessage?.viewOnceMessage?.message?.videoMessage ||
-                             content.extendedTextMessage?.contextInfo?.quotedMessage?.viewOnceMessageV2?.message?.videoMessage
-    const quotedStkInReply = content.extendedTextMessage?.contextInfo?.quotedMessage?.stickerMessage
+    const rawQuoted = content.extendedTextMessage?.contextInfo?.quotedMessage || {}
+    // Helper para extraer media de cualquier wrapper (view-once v1/v2/extension, status mention, etc)
+    function extractQuotedMedia(q) {
+      if (!q) return { image: null, video: null, sticker: null, isViewOnce: false, isStatus: false }
+      // Variantes de view-once
+      const v1 = q.viewOnceMessage?.message
+      const v2 = q.viewOnceMessageV2?.message
+      const v2ext = q.viewOnceMessageV2Extension?.message
+      // Status mention (cuando mencionan el grupo en un estado)
+      const status = q.groupStatusMentionMessage?.message || q.statusMentionMessage?.message
+      // Documento con imagen embedded
+      const docCap = q.documentWithCaptionMessage?.message
+
+      const sources = [q, v1, v2, v2ext, status, docCap].filter(Boolean)
+      let image = null, video = null, sticker = null
+      let isViewOnce = !!(v1 || v2 || v2ext)
+      let isStatus = !!status
+      for (const s of sources) {
+        if (!image && s.imageMessage) image = s.imageMessage
+        if (!video && s.videoMessage) video = s.videoMessage
+        if (!sticker && s.stickerMessage) sticker = s.stickerMessage
+      }
+      return { image, video, sticker, isViewOnce, isStatus }
+    }
+    const qMedia = extractQuotedMedia(rawQuoted)
+    const quotedImgInReply = qMedia.image
+    const quotedVidInReply = qMedia.video
+    const quotedStkInReply = qMedia.sticker
     const visualQuery = shouldAnalyzeQuotedImage(chatMsg, !!quotedImgInReply, !!quotedVidInReply, !!quotedStkInReply)
     if (visualQuery) {
       try {
@@ -5067,12 +5088,16 @@ Sé fiel al contenido. No inventes. Si el contenido es técnico, explícalo simp
         else if (visualQuery.mode === 'video') { mediaMsg = quotedVidInReply; mediaType = 'video'; label = 'video' }
         else { mediaMsg = quotedStkInReply; mediaType = 'sticker'; label = 'sticker' }
 
-        // Verificar si fue view-once para mensajear distinto
-        const isViewOnce = !!(content.extendedTextMessage?.contextInfo?.quotedMessage?.viewOnceMessage ||
-                              content.extendedTextMessage?.contextInfo?.quotedMessage?.viewOnceMessageV2)
+        // Variantes detectadas: view-once, estado, normal
+        const isViewOnce = qMedia.isViewOnce
+        const isStatus = qMedia.isStatus
         if (isViewOnce) console.log('👁️ Analizando view-once en reply')
+        if (isStatus) console.log('📱 Analizando estado mencionado en reply')
 
-        await sock.sendMessage(from, { text: `🖼️ *Analizando ${label}...*` }, sendOptions())
+        const analyzingMsg = isStatus ? `📱 *Analizando el estado...*`
+                            : isViewOnce ? `👁️ *Analizando ${label} de una sola vez...*`
+                            : `🖼️ *Analizando ${label}...*`
+        await sock.sendMessage(from, { text: analyzingMsg }, sendOptions())
         const stream = await downloadContentFromMessage(mediaMsg, mediaType)
         const chunks = []
         for await (const c of stream) chunks.push(c)
@@ -5102,7 +5127,10 @@ Sé fiel al contenido. No inventes. Si el contenido es técnico, explícalo simp
         try { buf = await sharp(buf).resize(800, 800, { fit: 'inside' }).png().toBuffer() } catch {}
         const b64 = buf.toString('base64')
 
-        const visionInstr = `El usuario hace reply a ${isViewOnce ? 'una foto/video de UNA SOLA VEZ' : `un ${label}`} y dice: "${chatMsg}". Analiza la imagen/video con tu personalidad sarcástica colombiana. Describe lo que ves, opina sobre el contenido (ropa, ambiente, expresión, estilo, texto si hay), comenta con humor. Si pregunta algo específico, responde eso. Máximo 4 oraciones COMPLETAS. NO menciones IDs ni números técnicos.`
+        const contextLabel = isStatus ? 'un ESTADO de WhatsApp que mencionó al grupo'
+                            : isViewOnce ? `un ${label} de UNA SOLA VEZ`
+                            : `un ${label}`
+        const visionInstr = `El usuario hace reply a ${contextLabel} y dice: "${chatMsg}". Analiza la imagen/video con tu personalidad sarcástica colombiana. Describe lo que ves, opina sobre el contenido (ropa, ambiente, expresión, estilo, texto si hay), comenta con humor. Si pregunta algo específico, responde eso. Máximo 4 oraciones COMPLETAS. NO menciones IDs ni números técnicos.`
 
         const completion = await groqChatWithFallback({
           model: 'meta-llama/llama-4-scout-17b-16e-instruct',
