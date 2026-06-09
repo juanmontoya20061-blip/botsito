@@ -295,18 +295,127 @@ async function searchDuckDuckGo(query) {
 }
 
 // ============================================================
-// FÚTBOL (TheSportsDB, gratis sin API key)
+// FÚTBOL (ESPN + TheSportsDB, gratis sin API key)
 // ============================================================
+// Mapa de ligas comunes a códigos ESPN
+const ESPN_LEAGUES = {
+  // Latinoamérica
+  'colombia': 'col.1', 'liga betplay': 'col.1', 'liga colombiana': 'col.1', 'dimayor': 'col.1',
+  'argentina': 'arg.1', 'liga argentina': 'arg.1', 'liga profesional': 'arg.1',
+  'brasil': 'bra.1', 'brasileirão': 'bra.1', 'brasileirao': 'bra.1',
+  'mexico': 'mex.1', 'liga mx': 'mex.1', 'méxico': 'mex.1',
+  'chile': 'chi.1', 'liga chilena': 'chi.1',
+  'peru': 'per.1', 'perú': 'per.1', 'liga 1': 'per.1',
+  'ecuador': 'ecu.1', 'ligapro': 'ecu.1',
+  'uruguay': 'uru.1',
+  'paraguay': 'par.1',
+  'venezuela': 'ven.1',
+  'bolivia': 'bol.1',
+  'usa': 'usa.1', 'mls': 'usa.1', 'estados unidos': 'usa.1',
+  // Europa
+  'españa': 'esp.1', 'spain': 'esp.1', 'la liga': 'esp.1', 'laliga': 'esp.1',
+  'inglaterra': 'eng.1', 'premier': 'eng.1', 'premier league': 'eng.1',
+  'italia': 'ita.1', 'serie a': 'ita.1',
+  'alemania': 'ger.1', 'bundesliga': 'ger.1',
+  'francia': 'fra.1', 'ligue 1': 'fra.1',
+  'portugal': 'por.1',
+  'paises bajos': 'ned.1', 'holanda': 'ned.1', 'eredivisie': 'ned.1',
+  // Internacional / copas
+  'champions': 'uefa.champions', 'champions league': 'uefa.champions',
+  'europa league': 'uefa.europa',
+  'libertadores': 'conmebol.libertadores',
+  'sudamericana': 'conmebol.sudamericana',
+  'mundial': 'fifa.world', 'world cup': 'fifa.world',
+  'copa america': 'conmebol.america', 'copa américa': 'conmebol.america',
+  'eurocopa': 'uefa.euro',
+}
+
+// Trae partidos (en vivo, próximos y resultados) desde ESPN
+async function getESPNScoreboard(leagueCode) {
+  try {
+    const url = `https://site.api.espn.com/apis/site/v2/sports/soccer/${leagueCode}/scoreboard`
+    const r = await axios.get(url, { timeout: 10000, headers: WEB_HEADERS })
+    const events = r.data?.events || []
+    return events.map(ev => {
+      const competition = ev.competitions?.[0]
+      const home = competition?.competitors?.find(c => c.homeAway === 'home')
+      const away = competition?.competitors?.find(c => c.homeAway === 'away')
+      const status = ev.status?.type
+      return {
+        homeTeam: home?.team?.displayName || '?',
+        awayTeam: away?.team?.displayName || '?',
+        homeScore: home?.score ?? null,
+        awayScore: away?.score ?? null,
+        state: status?.state || 'unknown', // 'pre', 'in', 'post'
+        statusDesc: status?.description || '',
+        statusShort: status?.shortDetail || '',
+        date: ev.date || '',
+        completed: !!status?.completed,
+      }
+    })
+  } catch (e) {
+    console.log('Error ESPN:', e.message?.slice(0, 100))
+    return []
+  }
+}
+
+// Resuelve nombre del país/liga al código ESPN
+function resolveLeagueCode(text) {
+  if (!text) return null
+  const t = String(text).toLowerCase().trim()
+  // Match exacto
+  if (ESPN_LEAGUES[t]) return { code: ESPN_LEAGUES[t], name: t }
+  // Match parcial
+  for (const [name, code] of Object.entries(ESPN_LEAGUES)) {
+    if (t.includes(name)) return { code, name }
+  }
+  return null
+}
+
+// Detecta consultas de fútbol y devuelve { type, team?, league? }
+function extractFootballQuery(text) {
+  if (!text) return null
+  const t = String(text).trim()
+  if (t.length < 5 || t.length > 200) return null
+
+  // "fútbol en vivo en X" / "qué partidos hay en vivo en X" / "cómo va el partido de X"
+  let m = t.match(/(?:f[uú]tbol\s+en\s+vivo|partidos?\s+en\s+vivo|en\s+vivo|live)\s+(?:de|en|del?)\s+(.+?)[?¿!¡.]?$/i)
+  if (m) return { type: 'live', league: m[1].trim() }
+
+  m = t.match(/(?:c[oó]mo\s+va|c[oó]mo\s+est[aá]|resultado(?:s)?\s+del?)\s+(?:el\s+)?(?:partido\s+(?:de\s+)?|f[uú]tbol\s+(?:de\s+)?|liga\s+(?:de\s+)?|en)?\s*(.+?)[?¿!¡.]?$/i)
+  if (m) {
+    const arg = m[1].trim()
+    // Si es una liga conocida, modo live; si es nombre de equipo, modo team
+    if (resolveLeagueCode(arg)) return { type: 'live', league: arg }
+    return { type: 'team-live', team: arg }
+  }
+
+  // "próximo partido de X"
+  m = t.match(/(?:pr[oó]ximo|siguiente|cu[aá]ndo\s+juega|cu[aá]l\s+es\s+el\s+pr[oó]ximo)\s+(?:partido|juego|encuentro|cotejo)?\s*(?:de|del)?\s*(.+?)[?¿!¡.]?$/i)
+  if (m) return { type: 'next', team: m[1].trim() }
+
+  // "último partido de X"
+  m = t.match(/(?:[uú]ltimo|anterior)\s+(?:partido|juego|resultado)?\s*(?:de|del)\s+(.+?)[?¿!¡.]?$/i)
+  if (m) return { type: 'last', team: m[1].trim() }
+
+  // "resultados de X"
+  m = t.match(/(?:resultados?|score)\s+(?:de|del)\s+(.+?)[?¿!¡.]?$/i)
+  if (m) {
+    const arg = m[1].trim()
+    if (resolveLeagueCode(arg)) return { type: 'live', league: arg }
+    return { type: 'last', team: arg }
+  }
+
+  return null
+}
+
 async function searchFootballTeam(teamName) {
   try {
     const url = `https://www.thesportsdb.com/api/v1/json/3/searchteams.php?t=${encodeURIComponent(teamName)}`
     const r = await axios.get(url, { timeout: 10000, headers: WEB_HEADERS })
     const teams = (r.data?.teams || []).filter(t => t.strSport === 'Soccer')
     return teams[0] || null
-  } catch (e) {
-    console.log('Error search team:', e.message?.slice(0, 100))
-    return null
-  }
+  } catch (e) { return null }
 }
 
 async function getTeamNextEvents(teamId) {
@@ -323,28 +432,34 @@ async function getTeamLastEvents(teamId) {
   } catch (e) { return [] }
 }
 
-// Detecta consultas de fútbol y devuelve { type, team } o null
-function extractFootballQuery(text) {
-  if (!text) return null
-  const t = String(text).trim()
-  if (t.length < 6 || t.length > 200) return null
-
-  // "próximo partido de X" / "siguiente juego de X"
-  let m = t.match(/(?:pr[oó]ximo|siguiente|cu[aá]ndo\s+juega|cu[aá]l\s+es\s+el\s+pr[oó]ximo)\s+(?:partido|juego|encuentro|cotejo)?\s*(?:de|del)\s+(.+?)[?¿!¡.]?$/i)
-  if (m) return { type: 'next', team: m[1].trim() }
-
-  // "último partido de X" / "cómo le fue a X"
-  m = t.match(/(?:[uú]ltimo|anterior|c[oó]mo\s+(?:le\s+)?fue\s+a)\s+(?:partido|juego|resultado)?\s*(?:de|del|a)\s+(.+?)[?¿!¡.]?$/i)
-  if (m) return { type: 'last', team: m[1].trim() }
-
-  // "resultados de X" / "resultado del X"
-  m = t.match(/(?:resultados?|score)\s+(?:de|del)\s+(.+?)[?¿!¡.]?$/i)
-  if (m) return { type: 'last', team: m[1].trim() }
-
-  return null
-}
-
 async function getFootballInfo(query) {
+  // 1) Si es modo live con liga → ESPN scoreboard
+  if (query.type === 'live' && query.league) {
+    const resolved = resolveLeagueCode(query.league)
+    if (!resolved) return null
+    const events = await getESPNScoreboard(resolved.code)
+    return { type: 'live', league: resolved.name, events }
+  }
+
+  // 2) Si es team-live → buscar el equipo en ligas conocidas y devolver su partido
+  if (query.type === 'team-live' && query.team) {
+    // Probar las ligas más populares
+    const popularLeagues = ['col.1', 'esp.1', 'arg.1', 'eng.1', 'ita.1', 'mex.1', 'bra.1', 'uefa.champions', 'conmebol.libertadores']
+    const teamLow = query.team.toLowerCase()
+    for (const code of popularLeagues) {
+      const events = await getESPNScoreboard(code)
+      const match = events.find(e =>
+        e.homeTeam.toLowerCase().includes(teamLow) ||
+        e.awayTeam.toLowerCase().includes(teamLow) ||
+        teamLow.includes(e.homeTeam.toLowerCase()) ||
+        teamLow.includes(e.awayTeam.toLowerCase())
+      )
+      if (match) return { type: 'team-live', team: query.team, events: [match] }
+    }
+    return null
+  }
+
+  // 3) Modo next/last → TheSportsDB
   const team = await searchFootballTeam(query.team)
   if (!team) return null
   const teamId = team.idTeam
@@ -357,6 +472,7 @@ async function getFootballInfo(query) {
     return { team: teamName, events: events.slice(0, 3), type: 'last' }
   }
 }
+
 
 // ============================================================
 // TRADUCCIONES (LLM con TTS multi-idioma)
@@ -4961,20 +5077,34 @@ return
       }
     }
 
-    // 0aa) FÚTBOL: próximo/último partido de [equipo]
+    // 0aa) FÚTBOL: en vivo, próximo, último (ESPN + TheSportsDB)
     if (!webInfo) {
       const footballQuery = extractFootballQuery(chatMsgClean)
       if (footballQuery) {
         try {
           const result = await getFootballInfo(footballQuery)
           if (result && result.events.length > 0) {
-            const formatted = result.events.map(e => {
-              const date = e.dateEvent ? `${e.dateEvent} ${e.strTime || ''}`.trim() : '?'
-              const score = (e.intHomeScore !== null && e.intAwayScore !== null) ? ` (${e.intHomeScore}-${e.intAwayScore})` : ''
-              return `${e.strEvent || '?'} — ${date}${score}${e.strLeague ? ` [${e.strLeague}]` : ''}`
-            }).join('\n')
-            webInfo = `\n\n⚽ FÚTBOL (TheSportsDB) — ${result.type === 'next' ? 'PRÓXIMOS' : 'ÚLTIMOS'} partidos de ${result.team}:\n${formatted}\n\nPresenta esta info al usuario con tu personalidad. Comenta lo que veas (rivalidad, liga, etc).`
-            console.log(`⚽ Fútbol: ${result.team} (${result.type}) → ${result.events.length} eventos`)
+            let formatted = ''
+            let header = ''
+            if (result.type === 'live' || result.type === 'team-live') {
+              header = result.type === 'team-live'
+                ? `⚽ FÚTBOL EN VIVO/HOY — Partido de ${result.team} (ESPN):`
+                : `⚽ FÚTBOL EN VIVO/HOY en ${result.league} (ESPN):`
+              formatted = result.events.map(e => {
+                const status = e.state === 'in' ? '🔴 EN VIVO' : e.state === 'post' ? '✅ FINALIZADO' : e.state === 'pre' ? '⏰ POR JUGAR' : '?'
+                const score = (e.homeScore !== null && e.awayScore !== null) ? ` ${e.homeScore}-${e.awayScore} ` : ' vs '
+                return `${status} | ${e.homeTeam}${score}${e.awayTeam} (${e.statusShort})`
+              }).join('\n')
+            } else {
+              header = `⚽ FÚTBOL (TheSportsDB) — ${result.type === 'next' ? 'PRÓXIMOS' : 'ÚLTIMOS'} partidos de ${result.team}:`
+              formatted = result.events.map(e => {
+                const date = e.dateEvent ? `${e.dateEvent} ${e.strTime || ''}`.trim() : '?'
+                const score = (e.intHomeScore !== null && e.intAwayScore !== null) ? ` (${e.intHomeScore}-${e.intAwayScore})` : ''
+                return `${e.strEvent || '?'} — ${date}${score}${e.strLeague ? ` [${e.strLeague}]` : ''}`
+              }).join('\n')
+            }
+            webInfo = `\n\n${header}\n${formatted}\n\nPresenta esta info REAL al usuario con tu personalidad. Si está EN VIVO menciona el marcador y minuto. Comenta lo que veas (rivalidad, liga, drama).`
+            console.log(`⚽ Fútbol (${result.type}): ${result.events.length} eventos`)
           }
         } catch (e) { console.log('Error fútbol:', e.message) }
       }
