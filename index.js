@@ -555,9 +555,10 @@ function wantsDownload(text, hasSocialUrl) {
 async function downloadSocialMedia(url, platform) {
   const ytDlp = await ensureYtDlp()
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bot-social-'))
-  const output = path.join(dir, '%(title).80s.%(ext)s')
+  // Numerar archivos por si vienen múltiples (carruseles TikTok/IG)
+  const output = path.join(dir, '%(autonumber)s_%(title).60s.%(ext)s')
   const baseFlags = [
-    '--no-check-certificates', '--no-playlist', '--no-warnings', '--socket-timeout', '30',
+    '--no-check-certificates', '--no-warnings', '--socket-timeout', '30',
     '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36',
     '--retries', '3', '--fragment-retries', '3',
   ]
@@ -565,28 +566,53 @@ async function downloadSocialMedia(url, platform) {
     // Obtener título
     let title = platform
     try {
-      const raw = await ytDlp.execPromise([url, '--print', '%(title)s', '--skip-download', ...baseFlags], { windowsHide: true, maxBuffer: 1024 * 512 })
+      const raw = await ytDlp.execPromise([url, '--print', '%(title)s', '--skip-download', ...baseFlags, '--no-playlist'], { windowsHide: true, maxBuffer: 1024 * 512 })
       title = raw.trim().split('\n').filter(Boolean).pop() || title
     } catch {}
 
-    // Descargar el mejor video posible bajo 50MB
+    // TikTok / IG soportan carruseles de fotos — NO usar --no-playlist para esos.
+    // Para video normal sí, --no-playlist evita descargar listas relacionadas.
+    const isTikTok = /tiktok/i.test(platform)
+    const isInstagram = /instagram/i.test(platform)
+    const allowPlaylist = isTikTok || isInstagram
+
     await ytDlp.execPromise([
       url,
       '--format', 'best[filesize<50M]/best[height<=720]/best',
       '-o', output,
       ...baseFlags,
+      ...(allowPlaylist ? [] : ['--no-playlist']),
+      // Para carruseles TikTok — descargar fotos como imágenes
+      ...(allowPlaylist ? ['--write-thumbnail', '--convert-thumbnails', 'jpg'] : []),
     ], { windowsHide: true, maxBuffer: 1024 * 1024 * 64 })
 
-    const files = await fs.readdir(dir)
-    const videoFile = files.find(f => /\.(mp4|webm|mov|mkv)$/i.test(f))
-    const imageFile = !videoFile ? files.find(f => /\.(jpg|jpeg|png|webp)$/i.test(f)) : null
-    const audioFile = !videoFile && !imageFile ? files.find(f => /\.(mp3|m4a|opus|ogg)$/i.test(f)) : null
-    const file = videoFile || imageFile || audioFile
+    const files = (await fs.readdir(dir)).sort()
+    // Si hay múltiples imágenes y NINGÚN video — es carrusel de fotos
+    const videoFiles = files.filter(f => /\.(mp4|webm|mov|mkv)$/i.test(f))
+    const imageFiles = files.filter(f => /\.(jpg|jpeg|png|webp)$/i.test(f))
+    const audioFiles = files.filter(f => /\.(mp3|m4a|opus|ogg)$/i.test(f))
+
+    // CASO A: carrusel de fotos (TikTok slideshow, IG carousel)
+    if (videoFiles.length === 0 && imageFiles.length > 1) {
+      const media = []
+      for (const f of imageFiles) {
+        try {
+          const buf = await fs.readFile(path.join(dir, f))
+          if (buf.length > 500) media.push({ type: 'image', buffer: buf, fileName: f })
+        } catch {}
+      }
+      if (media.length > 0) {
+        return { title, media, dir, isCarousel: true, platform, count: media.length }
+      }
+    }
+
+    // CASO B: un solo archivo (video, foto, o audio)
+    const file = videoFiles[0] || imageFiles[0] || audioFiles[0]
     if (!file) throw new Error('NO_FILE_DOWNLOADED')
     const filePath = path.join(dir, file)
     const buffer = await fs.readFile(filePath)
-    const isVideo = !!videoFile
-    const isImage = !!imageFile
+    const isVideo = !!videoFiles[0]
+    const isImage = !videoFiles[0] && !!imageFiles[0]
     return { title, buffer, dir, isVideo, isImage, fileName: file, platform }
   } catch (e) {
     await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
@@ -5519,11 +5545,22 @@ if (chatMsg && !ownMessage) {
 
     // 🆕 Si NO hay link en chatMsg ni quoted, buscar en los últimos mensajes del MISMO usuario
     // (ej: usuario manda link en un mensaje, luego en otro dice "descárgame eso")
+    //
+    // ⚠️ MUY ESTRICTO: solo activar si:
+    //  1) NO hay quoted message de ningún tipo (texto, media, documento)
+    //  2) El chatMsg tiene referencia explícita ("eso/este/ese link/esa página/el video/etc")
+    //  3) El chatMsg tiene un verbo claro (descargame/resume/que dice)
     let recentUserLink = ''
-    if (!extractYoutubeId(chatMsg) && !extractYoutubeId(quotedTextForYT) && !extractSocialUrl(chatMsg) && !extractSocialUrl(quotedTextForYT)) {
+    const _hasAnyQuoted = !!content.extendedTextMessage?.contextInfo?.quotedMessage
+    const _hasReferenceWord = /\b(?:eso|esto|ese|este|esa|esta|aquel|aquella|ese\s+link|esa\s+pagina|esa\s+p[aá]gina|el\s+video|el\s+v[ií]deo|el\s+link|la\s+url|el\s+enlace)\b/i.test(chatMsg)
+    const _hasActionVerb = /\b(?:desc[aá]rg|baj[aá]me|res[uú]me|qu[eé]\s+dice|qu[eé]\s+hay|de\s+qu[eé]\s+(?:trata|va|habla)|expl[ií]ca|opina|mira|guarda)\b/i.test(chatMsg)
+    if (!_hasAnyQuoted
+        && _hasReferenceWord
+        && _hasActionVerb
+        && !extractYoutubeId(chatMsg) && !extractSocialUrl(chatMsg)) {
       try {
         const myMsgs = (chatMemory[from]?.messages || [])
-          .slice(-15)
+          .slice(-10)
           .filter(m => {
             const sameSender = m.sender && (
               m.sender === senderRawNumber ||
@@ -5536,7 +5573,7 @@ if (chatMsg && !ownMessage) {
         for (const m of myMsgs) {
           if (extractYoutubeId(m.text) || extractSocialUrl(m.text)) {
             recentUserLink = m.text
-            console.log(`🔗 Link reciente del usuario detectado: ${m.text.slice(0, 80)}`)
+            console.log(`🔗 Link reciente del usuario detectado (con referencia explícita): ${m.text.slice(0, 80)}`)
             break
           }
         }
@@ -5592,6 +5629,21 @@ if (chatMsg && !ownMessage) {
         // Otras plataformas (TikTok, IG, etc) — usar pipeline social
         const result = await downloadSocialMedia(socialUrl.url, socialUrl.platform)
 
+        // 🆕 Carrusel de fotos (TikTok slideshow, IG carousel)
+        if (result.isCarousel && result.media?.length > 0) {
+          await sock.sendMessage(from, { text: `📸 *${result.platform}* — ${result.count} foto${result.count > 1 ? 's' : ''}\n${result.title.slice(0, 200)}`, mentions: [sender] }, sendOptions())
+          for (let i = 0; i < result.media.length; i++) {
+            const m = result.media[i]
+            await sock.sendMessage(from, {
+              image: m.buffer,
+              caption: result.media.length > 1 ? `_${i + 1}/${result.media.length}_` : undefined,
+            }, sendOptions())
+          }
+          await fs.rm(result.dir, { recursive: true, force: true }).catch(() => {})
+          console.log(`📥 Carrusel ${result.platform}: ${result.media.length} fotos`)
+          return
+        }
+
         // Si pidió MP3 y la plataforma devolvió video, extraer audio
         if (requestedFormat === 'mp3' && result.isVideo && result.buffer) {
           try {
@@ -5640,18 +5692,37 @@ if (chatMsg && !ownMessage) {
       }
     }
 
-    // 🆕 RESUMEN DE PÁGINA WEB (cualquier URL que no sea YT ni social)
+    // 🆕 RESUMEN / RECOMENDACIONES DE PÁGINA WEB
     const webUrl = extractWebUrl(fullSearchText)
-    const askingWebSummary = webUrl && /\b(?:resume|res[uú]me|qu[eé]\s+dice|qu[eé]\s+hay|de\s+qu[eé]\s+(?:trata|va|habla)|opina|mira|info|sint[eé]tiza|expl[ií]came|analiza|lee|l[eé]elo)\b/i.test(chatMsg)
-    if (askingWebSummary && webUrl) {
+    const askingWebSummary = webUrl && /\b(?:resume|res[uú]me|qu[eé]\s+dice|qu[eé]\s+hay|de\s+qu[eé]\s+(?:trata|va|habla)|opina|mira|info|sint[eé]tiza|expl[ií]came|analiza|lee|l[eé]elo|revisa|chequea|checa|m[ií]rala|m[ií]ralo)\b/i.test(chatMsg)
+    // Detectar si en realidad pide recomendaciones / críticas / mejoras
+    const askingFeedback = webUrl && /\b(?:correcc?iones?|mejoras?|mejorar|recomendaci(?:on|ón)es?|sugerencias?|qu[eé]\s+(?:cambiar|arreglar|corregir|mejorar)|qu[eé]\s+est[aá]\s+mal|fallos?|errores?|cr[ií]ti(?:ca|cas?)|feedback|opini(?:on|ón)\s+(?:t[eé]cnica|de\s+ux|de\s+dise[ñn]o)|c[oó]mo\s+mejorar(?:la|lo)?|qu[eé]\s+(?:le\s+)?falta(?:ria|ría)?)\b/i.test(chatMsg)
+    if ((askingWebSummary || askingFeedback) && webUrl) {
       try {
-        await sock.sendMessage(from, { text: '🌐 *Leyendo la página web...*' }, sendOptions())
+        await sock.sendMessage(from, { text: askingFeedback ? '🔎 *Analizando tu página para darte recomendaciones...*' : '🌐 *Leyendo la página web...*' }, sendOptions())
         const scraped = await scrapeWebPage(webUrl)
         if (!scraped?.text || scraped.text.length < 100) {
           await sock.sendMessage(from, { text: '😔 No pude leer esa página.\n\nPuede que necesite JavaScript, requiera login o esté protegida.' }, sendOptions())
           return
         }
-        const sysPrompt = `Eres Botsito, bot sarcástico colombiano. Resumiste una página web titulada "${scraped.title || 'sin título'}". Estructura:
+        // Prompt distinto según lo que pidió
+        const sysPrompt = askingFeedback
+          ? `Eres Botsito, bot sarcástico colombiano pero también experto en UX, copy y diseño web. Analizaste una página titulada "${scraped.title || 'sin título'}" en la URL ${webUrl}. El usuario pidió RECOMENDACIONES Y MEJORAS, no un resumen. Estructura:
+
+🔎 *Qué identifiqué:*
+[2-3 puntos sobre el contenido y el propósito]
+
+⚠️ *Problemas / cosas a corregir:*
+[3-6 puntos concretos: copy confuso, falta CTA, jerarquía, accesibilidad, tono, faltantes, errores de redacción, etc.]
+
+💡 *Recomendaciones concretas:*
+[3-6 acciones específicas y aplicables YA. No genericidades.]
+
+💬 *Mi opinión:*
+[Comentario directo con tu personalidad]
+
+Sé crítico pero útil. Da consejos accionables. Máximo 600 palabras.`
+          : `Eres Botsito, bot sarcástico colombiano. Resumiste una página web titulada "${scraped.title || 'sin título'}". Estructura:
 
 📌 *Resumen:*
 [3-5 puntos clave]
@@ -5666,13 +5737,14 @@ Sé fiel al contenido. No inventes. Máximo 500 palabras.`
         const completion = await groqChatWithFallback({
           messages: [
             { role: 'system', content: sysPrompt },
-            { role: 'user', content: `Contenido de la página:\n\n${scraped.text}\n\nDame el resumen.` }
+            { role: 'user', content: `Contenido de la página:\n\n${scraped.text}\n\nEl usuario dijo: "${chatMsg}"\n\n${askingFeedback ? 'Dame recomendaciones y mejoras concretas.' : 'Dame el resumen.'}` }
           ],
-          max_tokens: 1000,
-          temperature: 0.7,
+          max_tokens: 1200,
+          temperature: 0.75,
         })
-        const summary = sanitizeForAI(completion.choices[0]?.message?.content) || 'No pude resumir 😭'
-        await sock.sendMessage(from, { text: `🌐 *RESUMEN WEB*\n${summary}`, mentions: [sender] }, sendOptions())
+        const summary = sanitizeForAI(completion.choices[0]?.message?.content) || 'No pude analizar 😭'
+        const header = askingFeedback ? `🔎 *ANÁLISIS Y RECOMENDACIONES*` : `🌐 *RESUMEN WEB*`
+        await sock.sendMessage(from, { text: `${header}\n${summary}`, mentions: [sender] }, sendOptions())
         return
       } catch (e) {
         console.log('Error resumen web:', e.message?.slice(0, 100))
@@ -5793,13 +5865,24 @@ Sé técnico pero claro. Si el código es obvio o muy simple, no inventes proble
           for await (const chunk of stream) chunks.push(chunk)
           const buf = Buffer.concat(chunks)
           const pdf = await extractPdfText(buf)
-          if (!pdf?.text || pdf.text.length < 50) {
-            await sock.sendMessage(from, { text: '😔 No pude extraer texto de ese PDF.\n\nPuede que sea un PDF escaneado (imágenes en vez de texto) o esté protegido.' }, sendOptions())
+          if (!pdf?.text || pdf.text.length < 200) {
+            await sock.sendMessage(from, {
+              text: '😔 No pude extraer texto suficiente de ese PDF.\n\nPuede que:\n• Sea un PDF escaneado (imágenes en vez de texto)\n• Esté protegido contra copia\n• Tenga muy poco contenido textual'
+            }, sendOptions())
+            return
+          }
+          // Detectar si el texto extraído es solo metadata/basura (sin oraciones reales)
+          const sentenceCount = (pdf.text.match(/[.!?][\s\n]/g) || []).length
+          const wordCount = (pdf.text.match(/\b[a-záéíóúñ]{3,}\b/gi) || []).length
+          if (sentenceCount < 3 || wordCount < 30) {
+            await sock.sendMessage(from, {
+              text: `😔 El PDF parece tener solo imágenes o metadatos — sin texto real para resumir.\n\n_Solo encontré ${wordCount} palabras válidas. Probablemente es un PDF escaneado._`
+            }, sendOptions())
             return
           }
           sourceText = pdf.text.slice(0, 15000)
           sourceLabel = `PDF de ${pdf.pages} página${pdf.pages !== 1 ? 's' : ''} (${pdf.text.length} caracteres totales)`
-          console.log(`📄 PDF extraído: ${pdf.pages} págs, ${pdf.text.length} chars`)
+          console.log(`📄 PDF extraído: ${pdf.pages} págs, ${pdf.text.length} chars, ${sentenceCount} oraciones, ${wordCount} palabras`)
         }
 
         if (sourceText) {
@@ -5815,7 +5898,12 @@ Sé técnico pero claro. Si el código es obvio o muy simple, no inventes proble
 💬 *Mi opinión:*
 [1-2 oraciones con tu personalidad — opinión, sarcasmo, observación]
 
-Sé fiel al contenido. No inventes. Si el contenido es técnico, explícalo simple. Si es ridículo, comenta con humor. Máximo 600 palabras en total.`
+⚠️ REGLAS CRÍTICAS:
+- NUNCA inventes datos. Si el contenido no tiene la información que el usuario busca, di explícitamente "El documento no contiene esa información" o "No alcanzo a leer datos claros".
+- Si el texto extraído es basura, metadatos o números sueltos, di EXACTAMENTE: "Este PDF no tiene texto útil — probablemente sea un escaneo o esté corrupto." y NO inventes nada.
+- Solo extrae datos que estén LITERALMENTE en el contenido. No alucines fechas, nombres, cifras ni totales.
+
+Sé fiel al contenido. Si es técnico, explícalo simple. Si es ridículo, comenta con humor. Máximo 600 palabras en total.`
 
           const completion = await groqChatWithFallback({
             messages: [
@@ -7263,11 +7351,15 @@ if (comando === 'analizar') {
     await sock.sendMessage(from, { text: 'Ejemplo: /analizar @usuario 😏' }, sendOptions())
     return
   }
-  const targetNum = dn(target)
-  const targetRaw = displayNumber(target)
+  // Resolver LID a teléfono real para que la mención muestre el número correcto
+  // (evita "@+20 2327453638709" cuando es LID interpretado como Egipto)
+  const targetResolved = resolvePhoneJid(target) || target
+  const targetMention = targetResolved
+  const targetNum = dn(targetResolved)
+  const targetRaw = displayNumber(targetResolved)
   const msgs = (chatMemory[from]?.messages || []).filter(m => m.sender === targetRaw).slice(-30)
   const contexto = sanitizeForAI(msgs.length ? msgs.map(m => m.text).join('\n') : 'No hay mensajes de este usuario')
-  await sock.sendMessage(from, { text: `🧠 Analizando a @${targetNum}...`, mentions: [target] }, sendOptions())
+  await sock.sendMessage(from, { text: `🧠 Analizando a @${targetNum}...`, mentions: [targetMention] }, sendOptions())
   try {
     const res = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
@@ -7278,7 +7370,7 @@ if (comando === 'analizar') {
       ]
     })
     const reply = sanitizeForAI(res.choices[0]?.message?.content) || 'No pude analizarlo 😭'
-    await sock.sendMessage(from, { text: `🧠 *ANÁLISIS DE @${targetNum}*\n\n${reply}`, mentions: [target] }, sendOptions())
+    await sock.sendMessage(from, { text: `🧠 *ANÁLISIS DE @${targetNum}*\n\n${reply}`, mentions: [targetMention] }, sendOptions())
   } catch (e) {
     await sock.sendMessage(from, { text: 'Error en el análisis 😭' }, sendOptions())
   }

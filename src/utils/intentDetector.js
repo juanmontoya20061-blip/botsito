@@ -142,6 +142,36 @@ function detectCommandIntent(text, knownCommands) {
   m = t.match(/(haz|genera|crea|convi[ée]rteme|quiero)\s+(un\s+)?sticker\s+(de\s+)?(la\s+)?(foto|perfil|pp|imagen)\s+de\s+(.+)/i)
   if (m) return { command: 'sticker', args: '' }
 
+  // ── TEMPBAN ── "saca a X y métalo en N minutos", "X minutos fuera a X", etc.
+  // Captura: mención (@123 o nombre), duración (N min/h/d)
+  m = t.match(/\b(?:saca|exp[uú]lsa|expulsa|kicke[ao]?|patea|patea(?:r|me)?|fuera|bota|botame|tempban[ea]?)\s+(?:a\s+)?@?(\S+)(?:.*?(?:y\s+(?:luego|despu[eé]s)\s+(?:lo|la)?\s*(?:metas?|met[eé]me?|incluye|incluyas|agrega(?:s|me)?|metelo)|(?:por|durante|de)?\s*(\d{1,3})\s*(s|seg|segundos?|m|min|minutos?|h|hr|horas?|d|d[ií]as?)))?/i)
+  if (m && m[1]) {
+    // Si menciona duración → /tempban
+    if (m[2]) {
+      const target = m[1].replace(/[^\d@a-záéíóúñ]/gi, '')
+      const unit = (m[3] || 'm').toLowerCase()
+      const unitShort = unit[0] === 'h' ? 'h' : unit[0] === 'd' ? 'd' : unit[0] === 's' ? 's' : 'm'
+      if (target.length >= 2) {
+        return { command: 'tempban', args: `${target.startsWith('@') ? target : '@' + target} ${m[2]}${unitShort}`.slice(0, 80) }
+      }
+    }
+    // Sin duración pero menciona "y mete de nuevo" / "metelo" / "incluyelo" → /tempban con default 10m
+    if (/y\s+(?:luego|despu[eé]s|despues)\s+(?:lo|la)?\s*(?:metas?|met[eé]|incluye|incluy[aá]s|agrega|reincorpor|vuelv[aoe]s?)/i.test(t)
+        || /(?:luego|despu[eé]s|despues)\s+lo\s+(?:metas?|met[eé]|incluye)/i.test(t)) {
+      const target = m[1].replace(/[^\d@a-záéíóúñ]/gi, '')
+      if (target.length >= 2) {
+        return { command: 'tempban', args: `${target.startsWith('@') ? target : '@' + target} 10m`.slice(0, 80) }
+      }
+    }
+    // Solo "saca a X" / "expulsa a X" sin más → /kick
+    if (/^(?:saca|exp[uú]lsa|expulsa|kicke[ao]?|patea|fuera|bota)\b/i.test(t)) {
+      const target = m[1].replace(/[^\d@a-záéíóúñ]/gi, '')
+      if (target.length >= 2) {
+        return { command: 'kick', args: target.startsWith('@') ? target : '@' + target }
+      }
+    }
+  }
+
   // ── ROAST ── (acepta más variantes y extrae el target)
   m = t.match(/(?:roastea(?:lo|me)?|destruy[ée](?:lo|me)?|destr[uú]ye(?:lo|me)?|insult[aá](?:lo|le|me)?|tira(?:le)?|burla(?:te)?|joda(?:lo|le)?|jode(?:lo|le)?)\s+(?:a\s+)?(.+)$/i)
   if (m && m[1]) {
