@@ -3130,6 +3130,8 @@ const KNOWN_COMMANDS = new Set([
   'resumendiario','resumendia','dailysum',
   // actividad completa
   'actividad','actividadhoy','actividaddia',
+  // admin-delete announce
+  'admindelete','adminborrado',
   // OCULTO del menú a propósito:
   'removeme','sacame','salirme',
 ])
@@ -3540,15 +3542,33 @@ function scheduleTempbanReadd(sock, groupJid, userJid) {
   }, Math.min(waitMs, 23 * 60 * 60 * 1000)) // cap a 23h por seguridad
   tempbanTimers.set(key, t)
 }
+/**
+ * Devuelve nick/nombre del usuario si lo conoce, sino el número TELÉFONO
+ * REAL (resolviendo LID). Evita los '@+20 92999...' que son LIDs interpretados
+ * como teléfonos extranjeros falsos.
+ */
+function displayUserName(jid) {
+  if (!jid) return 'desconocido'
+  const resolved = resolvePhoneJid(jid) || jid
+  const key = resolved.split('@')[0].split(':')[0]
+  const profile = userMemory[key] || {}
+  if (profile.nickname) return profile.nickname
+  if (profile.name) return profile.name
+  // Sin nombre: usar el número RESUELTO (no el LID crudo)
+  return `@${key}`
+}
+
 async function readdTempbannedUser(sock, groupJid, userJid) {
+  const display = displayUserName(userJid)
+  const resolved = resolvePhoneJid(userJid) || userJid
   // 1) intentar add directo
   try {
     const res = await sock.groupParticipantsUpdate(groupJid, [userJid], 'add')
     const failed = res?.find?.(r => r.status && !['200','207'].includes(String(r.status)))
     if (!failed) {
       await sock.sendMessage(groupJid, {
-        text: `🔓 @${dn(userJid)}, tu tempban expiró. Bienvenido de vuelta.`,
-        mentions: [userJid]
+        text: `🔓 ${display}, tu tempban expiró. Bienvenido de vuelta.`,
+        mentions: [resolved]
       }).catch(() => {})
       return
     }
@@ -3559,13 +3579,12 @@ async function readdTempbannedUser(sock, groupJid, userJid) {
   try {
     const code = await sock.groupInviteCode(groupJid)
     const link = `https://chat.whatsapp.com/${code}`
-    await sock.sendMessage(userJid, {
+    await sock.sendMessage(resolved, {
       text: `🔓 Tu tempban en ese grupo expiró. Aquí tienes el link para volver:\n${link}`
     }).catch(() => {})
-    // anuncio en grupo
     await sock.sendMessage(groupJid, {
-      text: `🔓 @${dn(userJid)}, tu tempban expiró. Te mandé el link al privado.`,
-      mentions: [userJid]
+      text: `🔓 ${display}, tu tempban expiró. Le mandé el link al privado.`,
+      mentions: [resolved]
     }).catch(() => {})
   } catch (e) {
     console.log('Invite link fallback falló:', e.message)
@@ -5987,12 +6006,14 @@ if (msg.key && msg.message && msgType !== 'protocolMessage') {
   rememberMessage(msg)
 }
 
-// ── LOG TEMPRANO de protocolMessage ──
-// Para poder ver si los eventos de borrado nos están llegando del todo
+// ── LOG TEMPRANO de protocolMessage SOLO para revoke (type=0) ──
+// type=0 → REVOKE (mensaje borrado). Los demás (17=ephemeral, etc) ignorados.
 if (msgType === 'protocolMessage') {
   const protoType = msg.message.protocolMessage?.type
-  const protoId = msg.message.protocolMessage?.key?.id
-  console.log(`🔔 protocolMessage recibido: type=${protoType} protoId=${protoId?.slice(-8)} from=${chatJidFromMessage(msg)?.slice(-15)} bufSize=${messageBuffer.size}`)
+  if (protoType === 0) {
+    const protoId = msg.message.protocolMessage?.key?.id
+    console.log(`🔔 REVOKE recibido: protoId=${protoId?.slice(-8)} from=${chatJidFromMessage(msg)?.slice(-15)} bufSize=${messageBuffer.size}`)
+  }
 }
 
 // ── DETECTAR BORRADO (protocolMessage type=0 = REVOKE) ──
@@ -6021,10 +6042,17 @@ if (msgType === 'protocolMessage') {
       console.log(`   🔍 authorKey=${authorKey} deleterKey=${deleterKey} wasBotAuthor=${wasBotAuthor} isAdminDelete=${isAdminDelete}`)
 
       if (isAdminDelete) {
-        // ADMIN borró el mensaje de OTRA persona (o del bot) → SIEMPRE anunciar
-        console.log(`   ✅ Disparando announceAdminDelete`)
-        await announceAdminDelete(sock, groupJid, original, deleterJid).catch(e =>
-          console.log('Error announceAdminDelete:', e.message, e.stack?.split('\n').slice(0,3).join(' | ')))
+        // ADMIN borró el mensaje de OTRA persona (o del bot)
+        // Por defecto ON. Se puede apagar con /admindelete off
+        const adminDeleteEnabled = settings.adminDelete !== false
+        if (adminDeleteEnabled) {
+          console.log(`   ✅ Disparando announceAdminDelete`)
+          await announceAdminDelete(sock, groupJid, original, deleterJid).catch(e =>
+            console.log('Error announceAdminDelete:', e.message, e.stack?.split('\n').slice(0,3).join(' | ')))
+        } else {
+          console.log(`   🔇 adminDelete OFF — solo guardo en buffer`)
+          bufferDeleted(groupJid, original, deleterJid)
+        }
       } else if (settings.antiDelete) {
         // Usuario borrando su propio mensaje + anti-delete ON
         await announceDeletedMessage(sock, groupJid, original, deleterJid).catch(() => {})
@@ -7616,25 +7644,38 @@ if (isAudio && !ownMessage) {
                           content.extendedTextMessage?.contextInfo?.quotedMessage?.pttMessage
 
       if (botMentioned || isOwnerSender) {
-        const recentMsgs = (chatMemory[from]?.messages || []).slice(-500)
-        const contextStr = recentMsgs.map(m => `${dn(m.sender)}: ${m.text}`).join('\n')
-
-        const systemPrompt = (isOwnerSender
-          ? `Eres Botsito, bot sarcástico colombiano. QUIEN TE HABLA AHORA ES ACHE, TU CREADOR. Cuando le hables a él, dirígete en SEGUNDA PERSONA: "tú", "vos". Si te pregunta por qué eres así, di "TÚ me hiciste así", NUNCA "Ache me hizo así". Defiéndelo, ámalo. Responde corto. No digas "escuché" ni menciones el audio.`
-          : `Eres Botsito, bot sarcástico colombiano. El usuario se llama ${nick} (NO es Ache). Si te mencionan a Ache defiéndelo. Si te preguntan por qué eres así, di "Ache, mi creador, me programó así". Responde corto y directo sin mencionar que fue un audio. Contexto:\n${contextStr}`
-        ) + '\n\n' + getCurrentDateTimeBlock(sender)
-
-        const completion = await groq.chat.completions.create({
-          model: 'llama-3.3-70b-versatile',
-          max_tokens: 150,
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: transcription }
-          ]
+        // 🆕 ESTRATEGIA: en lugar de hacer un mini-chat dedicado, emitimos un
+        // mensaje sintético "!{transcripción}" preservando el contextInfo del
+        // audio (quoted, mentions). Eso hace que la voz pase por TODO el
+        // pipeline del ! normal: detección de reply, análisis de imagen,
+        // resumen YT/PDF, descargas, intent detector, audio si lo pide, etc.
+        // Y la memoria entre audios queda intacta porque addToMemory ya
+        // guardó la transcripción como "[AUDIO]: ...".
+        const transcriptionClean = transcription.trim()
+        // Si la transcripción ya parece tener "bot/botsito" al inicio, dejarla;
+        // si no, prefijar para que el flujo lo reconozca como dirigido al bot.
+        const startsWithBot = /^(?:bot(?:s|c|z|si|ci|zi)?(?:to|ito)?\b)/i.test(transcriptionClean)
+        const synthText = '! ' + (startsWithBot ? transcriptionClean : `bot ${transcriptionClean}`)
+        const originalCtx = msg.message?.audioMessage?.contextInfo
+                         || msg.message?.pttMessage?.contextInfo
+                         || content.audioMessage?.contextInfo
+                         || content.pttMessage?.contextInfo
+                         || {}
+        console.log(`🎙️ Audio→! sintético: "${synthText.slice(0,80)}" preservando ${Object.keys(originalCtx).length} keys de contextInfo`)
+        sock.ev.emit('messages.upsert', {
+          messages: [{
+            ...msg,
+            key: { ...msg.key, id: `synth_audio_${Date.now()}_${Math.random().toString(36).slice(2,8)}` },
+            message: {
+              extendedTextMessage: {
+                text: synthText,
+                contextInfo: originalCtx,
+              },
+            },
+            messageTimestamp: Math.floor(Date.now()/1000),
+          }],
+          type: 'notify'
         })
-        const reply = sanitizeForAI(completion.choices[0]?.message?.content) || 'No entendí 😏'
-        await sock.sendMessage(from, { text: reply, mentions: [sender] }, sendOptions())
-        addToMemory(from, 'Botsito', reply, 'bot', meta?.subject || '')
       }
     }
   } catch (e) {
@@ -10534,12 +10575,29 @@ if (comando === 'antidelete') {
   const settings = getGroupSettings(from)
   const val = (args[0] || '').toLowerCase()
   if (!['on','off'].includes(val)) {
-    await sendText(sock, from, `🚨 *ANTI-DELETE:* ${settings.antiDelete ? 'ON 🟢' : 'OFF 🔴'}\n\nCuando ON, anuncio automáticamente cualquier mensaje borrado.\nCuando OFF, los guardo silenciosamente y los puedes ver con /borrados.\nUso: /antidelete on | off`, [], 'menu')
+    await sendText(sock, from, `🚨 *ANTI-DELETE (self-delete):* ${settings.antiDelete ? 'ON 🟢' : 'OFF 🔴'}\n\nCuando ON, anuncio cuando alguien borra SU PROPIO mensaje.\nCuando OFF, los guardo silenciosamente y los puedes ver con /borrados.\nUso: /antidelete on | off\n\n_Para el caso de admin borrando mensajes de otros, usa /admindelete._`, [], 'menu')
     return
   }
   settings.antiDelete = val === 'on'
   saveGroupState()
-  await sendText(sock, from, val === 'on' ? '🚨 Anti-delete ACTIVADO. Voy a chivatear todos los borrados.' : '🚨 Anti-delete DESACTIVADO. Los guardo pero no los anuncio.', [], 'menu')
+  await sendText(sock, from, val === 'on' ? '🚨 Anti-delete ACTIVADO. Voy a chivatear cuando alguien borre su propio mensaje.' : '🚨 Anti-delete DESACTIVADO.', [], 'menu')
+  return
+}
+
+// /admindelete on/off — controla el anuncio cuando ADMIN borra msg de OTRO
+if (comando === 'admindelete' || comando === 'adminborrado') {
+  if (!isGroup || !(await ensureGroupMeta())) return
+  if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
+  const settings = getGroupSettings(from)
+  const val = (args[0] || '').toLowerCase()
+  const enabled = settings.adminDelete !== false // default ON
+  if (!['on','off'].includes(val)) {
+    await sendText(sock, from, `👮 *ADMIN-DELETE:* ${enabled ? 'ON 🟢' : 'OFF 🔴'}\n\nCuando ON, anuncio cuando un ADMIN borra el mensaje de OTRA persona (transparencia).\nCuando OFF, lo guardo silenciosamente para /borrados pero no aviso al grupo.\nUso: /admindelete on | off\n\n_Default: ON_`, [], 'menu')
+    return
+  }
+  settings.adminDelete = val === 'on'
+  saveGroupState()
+  await sendText(sock, from, val === 'on' ? '👮 Admin-delete ACTIVADO. Anuncio cuando un admin borre el mensaje de otro.' : '👮 Admin-delete DESACTIVADO. No anuncio cuando un admin borre mensajes.', [], 'menu')
   return
 }
 
