@@ -2527,31 +2527,66 @@ function findUserByName(query) {
   if (!query) return null
   const q = String(query).toLowerCase().trim()
   if (q.length < 2) return null
+  // Función de normalización: minúsculas + sin acentos
+  const norm = s => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+  const qNorm = norm(q)
+
   let exact = null
   const partials = []
+  const fuzzyMatches = []
+
   for (const [key, profile] of Object.entries(userMemory)) {
-    const name = (profile.name || '').toLowerCase()
-    const nick = (profile.nickname || '').toLowerCase()
-    const prev = (profile.previousNames || []).map(n => n.toLowerCase())
+    const name = norm(profile.name || '')
+    const nick = norm(profile.nickname || '')
+    const prev = (profile.previousNames || []).map(norm)
     if (!name && !nick && prev.length === 0) continue
-    if (name === q || nick === q || prev.includes(q)) {
+
+    // 1. Match EXACTO
+    if (name === qNorm || nick === qNorm || prev.includes(qNorm)) {
       if (!exact || (profile.lastSeen || 0) > (exact.profile.lastSeen || 0)) {
         exact = { jid: key, profile }
       }
       continue
     }
-    // Match parcial: el query está contenido en el nombre o viceversa
+
+    // 2. Match por PRIMERA PALABRA (Karen → "Karen Smith", "Karen 🌸")
+    // Si el query es una palabra y el name comienza con esa palabra, ¡es match!
+    const firstWordCheck = [name, nick, ...prev].some(n => {
+      if (!n || n.length < 2) return false
+      const firstWord = n.split(/\s+/)[0]
+      return firstWord === qNorm
+    })
+    if (firstWordCheck) {
+      partials.push({ jid: key, profile, lastSeen: profile.lastSeen || 0, score: 3 })
+      continue
+    }
+
+    // 3. Match SUBSTRING (query está contenido o viceversa)
     const matchesAny = [name, nick, ...prev].some(n =>
-      n && n.length >= 2 && (n.includes(q) || (q.length >= 4 && q.includes(n)))
+      n && n.length >= 2 && (n.includes(qNorm) || (qNorm.length >= 4 && qNorm.includes(n)))
     )
     if (matchesAny) {
-      partials.push({ jid: key, profile, lastSeen: profile.lastSeen || 0 })
+      partials.push({ jid: key, profile, lastSeen: profile.lastSeen || 0, score: 2 })
+      continue
+    }
+
+    // 4. Match FUZZY (cualquier palabra del name empieza con query, o viceversa)
+    const fuzzyCheck = [name, nick, ...prev].some(n => {
+      if (!n || n.length < 2) return false
+      const words = n.split(/\s+/)
+      return words.some(w => w.startsWith(qNorm) || (qNorm.length >= 4 && qNorm.startsWith(w)))
+    })
+    if (fuzzyCheck) {
+      fuzzyMatches.push({ jid: key, profile, lastSeen: profile.lastSeen || 0, score: 1 })
     }
   }
+
   if (exact) return exact
-  if (partials.length === 0) return null
-  partials.sort((a, b) => b.lastSeen - a.lastSeen)
-  return { jid: partials[0].jid, profile: partials[0].profile }
+  const allMatches = [...partials, ...fuzzyMatches]
+  if (allMatches.length === 0) return null
+  // Ordenar por score (mayor mejor) y luego por lastSeen
+  allMatches.sort((a, b) => b.score - a.score || b.lastSeen - a.lastSeen)
+  return { jid: allMatches[0].jid, profile: allMatches[0].profile }
 }
 
 /**
@@ -8875,14 +8910,14 @@ if (comando === 'saveinfo' || comando === 'guardarinfo' || comando === 'inyectar
   //   "emily le encanta el sushi"
   //   "a karen le gusta jhon"
   //   "que john es de medellín"
-  //   "que a maria no le gusta el café"
-  // Buscamos el primer nombre propio (palabra capitalized o conocida en userMemory)
+  // Buscamos el primer nombre propio. Si NO está en la DB, le decimos a Ache
+  // por qué (probablemente nunca escribió, o usó otro nombre).
   const naturalMatch = argText.match(/^(?:a\s+)?([a-záéíóúñ][\wáéíóúñ]{1,30})\s+(.+)$/i)
   if (naturalMatch && naturalMatch[1] && naturalMatch[2] && naturalMatch[2].length >= 3) {
     const namePart = naturalMatch[1].toLowerCase().trim()
     const infoPart = naturalMatch[2].trim()
-    // Buscar el user en userMemory por nombre/nickname (mismo lookup que findUserByName)
-    const found = (typeof findUserByName === 'function') ? findUserByName(namePart) : null
+    // Buscar el user en userMemory (findUserByName ahora es más agresivo)
+    const found = findUserByName(namePart)
     if (found?.jid) {
       const k = found.jid.split('@')[0].split(':')[0]
       const id = await storage.insertCustomFact({
@@ -8894,14 +8929,26 @@ if (comando === 'saveinfo' || comando === 'guardarinfo' || comando === 'inyectar
         return
       }
     }
-    // Sino, guardar como "fact suelto" del grupo con el nombre dentro
-    const id = await storage.insertCustomFact({
-      scope: 'group', targetKey: from, content: `${namePart}: ${infoPart}`, addedBy: safeNormalizeJid(sender),
-    })
-    if (id) {
-      await sock.sendMessage(from, { text: `✅ No identifiqué a *${namePart}* en mi DB, así que guardé la info en el grupo (id ${id}).\n_${namePart}: ${infoPart}_` }, sendOptions())
-      return
+    // No encontrado: feedback claro
+    // Mostrar los 3 nombres más parecidos (debug) para que Ache vea
+    const candidates = []
+    for (const [k, p] of Object.entries(userMemory)) {
+      const n = p.name || p.nickname
+      if (!n) continue
+      const norm = s => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+      const distance = Math.abs(norm(n).length - norm(namePart).length)
+      if (norm(n).startsWith(norm(namePart).slice(0, 2))) {
+        candidates.push({ name: n, distance })
+      }
     }
+    candidates.sort((a, b) => a.distance - b.distance)
+    const hint = candidates.length
+      ? `\n\n_Quizás te referías a:_ ${candidates.slice(0, 3).map(c => `*${c.name}*`).join(', ')}`
+      : `\n\n_Nadie con un nombre similar en la DB. Tip: si la persona NO ha escrito en ningún grupo donde yo esté, no lo conozco. Usa @-mention en su lugar._`
+    await sock.sendMessage(from, {
+      text: `⚠️ No encontré a *${namePart}* en mi base de datos.${hint}\n\n_Si querés guardar de todos modos, etiquétalo con @ (ej: /saveinfo @${namePart}...)_`
+    }, sendOptions())
+    return
   }
 
   await sock.sendMessage(from, { text: '⚠️ No identifiqué el target. Usa @usuario, "grupo" o el nombre del user (ej: /saveinfo emily le gusta el sushi).' }, sendOptions())
