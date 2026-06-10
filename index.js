@@ -658,36 +658,84 @@ Califica 0-10. Sé directo y constructivo.`,
   filosofia: `Eres un filósofo callejero. Analizas el perfil con lente filosófico: ¿busca trascendencia? ¿es superficial? ¿qué proyecta del ser? Cita autores si aplica (Nietzsche, Camus, Sartre, etc.). Tono profundo. Califica 0-10.`,
 }
 
-// Descarga la FOTO DE PERFIL (avatar) del usuario usando yt-dlp --write-info-json
+// Descarga la FOTO DE PERFIL (avatar) del usuario.
+// Estrategia:
+//   1) yt-dlp con --write-info-json (TikTok suele funcionar)
+//   2) FALLBACK: scrapear HTML público y parsear og:image (funciona para IG/TikTok)
 async function downloadProfilePicture(profileUrl) {
-  const ytDlp = await ensureYtDlp()
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bot-pic-'))
-  try {
-    // Sacar info JSON sin descargar nada, y extraer thumbnail del CANAL
-    const baseFlags = [
-      '--no-check-certificates', '--no-warnings', '--socket-timeout', '20',
-      '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-      '--skip-download', '--playlist-end', '1',
-      '--write-info-json',
-      '-o', path.join(dir, 'info'),
-    ]
-    await ytDlp.execPromise([profileUrl, ...baseFlags], { windowsHide: true, maxBuffer: 1024 * 1024 * 4 })
-    const files = await fs.readdir(dir)
-    const jsonFile = files.find(f => /\.info\.json$/i.test(f))
-    if (!jsonFile) return null
-    const info = JSON.parse(await fs.readFile(path.join(dir, jsonFile), 'utf8'))
-    // El avatar suele estar en uploader_thumbnail, channel_thumbnail, thumbnail (del canal)
-    const picUrl = info.uploader_thumbnail || info.channel_thumbnail || info.thumbnail_url
-                 || (Array.isArray(info.thumbnails) && info.thumbnails.find(t => t.id === 'avatar' || t.id === 'avatar_thumb')?.url)
-    if (!picUrl) return null
-    const res = await axios.get(picUrl, { responseType: 'arraybuffer', timeout: 15000 })
-    return Buffer.from(res.data)
-  } catch (e) {
-    console.log('downloadProfilePicture falló:', e.message?.slice(0, 100))
-    return null
-  } finally {
-    await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
+  // Headers de browser real para no ser bloqueado por IG/TikTok
+  const browserHeaders = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+    'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
   }
+
+  // ── Estrategia 1: yt-dlp info JSON ──
+  try {
+    const ytDlp = await ensureYtDlp()
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bot-pic-'))
+    try {
+      const baseFlags = [
+        '--no-check-certificates', '--no-warnings', '--socket-timeout', '20',
+        '--user-agent', browserHeaders['User-Agent'],
+        '--skip-download', '--playlist-end', '1',
+        '--write-info-json',
+        '-o', path.join(dir, 'info'),
+      ]
+      await ytDlp.execPromise([profileUrl, ...baseFlags], { windowsHide: true, maxBuffer: 1024 * 1024 * 4 })
+      const files = await fs.readdir(dir)
+      const jsonFile = files.find(f => /\.info\.json$/i.test(f))
+      if (jsonFile) {
+        const info = JSON.parse(await fs.readFile(path.join(dir, jsonFile), 'utf8'))
+        const picUrl = info.uploader_thumbnail || info.channel_thumbnail || info.thumbnail_url
+                     || (Array.isArray(info.thumbnails) && info.thumbnails.find(t => t.id === 'avatar' || t.id === 'avatar_thumb')?.url)
+        if (picUrl) {
+          const res = await axios.get(picUrl, { responseType: 'arraybuffer', timeout: 15000, headers: browserHeaders })
+          if (res.data && res.data.byteLength > 1000) {
+            console.log(`[profile-pic] yt-dlp OK (${res.data.byteLength}B)`)
+            return Buffer.from(res.data)
+          }
+        }
+      }
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
+    }
+  } catch (e) {
+    console.log('[profile-pic] yt-dlp falló:', e.message?.slice(0, 100))
+  }
+
+  // ── Estrategia 2: scrapear HTML público + og:image ──
+  try {
+    const htmlRes = await axios.get(profileUrl, {
+      timeout: 12000,
+      headers: browserHeaders,
+      maxRedirects: 5,
+      validateStatus: s => s < 500,
+    })
+    const html = String(htmlRes.data || '')
+    // Buscar og:image (foto de perfil cuando es perfil)
+    const ogMatch = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i)
+                 || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i)
+    let picUrl = ogMatch?.[1]
+    // Fallback: IG embeds JSON con "profile_pic_url"
+    if (!picUrl) {
+      const igMatch = html.match(/"profile_pic_url(?:_hd)?":"([^"]+)"/i)
+      if (igMatch?.[1]) picUrl = igMatch[1].replace(/\\u0026/g, '&').replace(/\\\//g, '/')
+    }
+    if (!picUrl) {
+      console.log('[profile-pic] HTML scraping: og:image/profile_pic_url no encontrado')
+      return null
+    }
+    const picRes = await axios.get(picUrl, { responseType: 'arraybuffer', timeout: 15000, headers: browserHeaders })
+    if (picRes.data && picRes.data.byteLength > 1000) {
+      console.log(`[profile-pic] HTML scraping OK (${picRes.data.byteLength}B)`)
+      return Buffer.from(picRes.data)
+    }
+  } catch (e) {
+    console.log('[profile-pic] HTML scraping falló:', e.message?.slice(0, 100))
+  }
+
+  return null
 }
 
 // Descarga N thumbnails recientes de un perfil de TikTok/IG usando yt-dlp
@@ -12742,11 +12790,24 @@ if (comando === 'analizarcompleto' || comando === 'analizacompleto' || comando =
 }
 
 if (comando === 'analizarperfil' || comando === 'analizaperfil' || comando === 'profileanalysis' || comando === 'rateperfil' || comando === 'rateprofile') {
-  // Buscar URL en args O en mensaje citado (para soportar reply)
+  // Buscar URL en args, mensaje citado, o mensajes recientes del MISMO usuario
   const quotedTextProfile = content.extendedTextMessage?.contextInfo?.quotedMessage?.conversation
                            || content.extendedTextMessage?.contextInfo?.quotedMessage?.extendedTextMessage?.text
                            || ''
-  const profileInfo = detectProfileUrl(argText || '') || detectProfileUrl(quotedTextProfile)
+  let profileInfo = detectProfileUrl(argText || '') || detectProfileUrl(quotedTextProfile)
+  // Fallback: buscar en los últimos 10 mensajes del sender (link mandado antes)
+  if (!profileInfo) {
+    try {
+      const recentMsgs = (chatMemory[from]?.messages || []).slice(-15).reverse()
+      for (const m of recentMsgs) {
+        if (!m?.text) continue
+        const sameUser = m.sender && (m.sender === sender || displayNumber(m.sender) === senderRawNumber || m.sender === senderRawNumber)
+        if (!sameUser) continue
+        const found = detectProfileUrl(m.text)
+        if (found) { profileInfo = found; console.log(`🔗 URL de perfil recuperada del historial: ${found.url}`); break }
+      }
+    } catch {}
+  }
   if (!profileInfo) {
     await sock.sendMessage(from, {
       text: '🔍 *Análisis de perfil*\n\nUso: /analizarperfil [URL del perfil] [modo opcional]\n\n*URLs aceptadas:*\n• TikTok: https://tiktok.com/@username\n• Instagram: https://instagram.com/username\n\n*Modos:*\n• alfa (default) — qué tan cool/confiado se ve\n• diversion — qué tan FUN se ve\n• tristeza — nivel emocional / oscuridad\n• profundo — profundidad reflexiva\n• filosofia — análisis filosófico\n\n_Ejemplo: /analizarperfil https://tiktok.com/@user alfa_'
