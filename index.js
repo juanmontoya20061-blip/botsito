@@ -2421,7 +2421,7 @@ const gameState = new Map()  // groupJid -> { type, word, hint, attempts, catego
 const CHAT_MEMORY_FILE = path.join(DATA_DIR, 'chat_memory.json')
 
 // ── MÓDULOS EXTRAÍDOS A src/ ─────────────────────────────────
-const { applyStealth, alreadyProcessed, STEALTH } = require('./src/stealth')
+const { applyStealth, alreadyProcessed, STEALTH, getOutgoingHistory } = require('./src/stealth')
 const { indexParticipants: indexLidParticipants, addMapping: addLidMapping, resolvePhoneJid } = require('./src/utils/lidResolver')
 const elevenlabs = require('./src/voice/elevenlabs')
 const storage = require('./src/data/storage')
@@ -3657,6 +3657,10 @@ const KNOWN_COMMANDS = new Set([
   'motivacion','motivación','motiva','frase','phrase',
   // análisis de perfil
   'analizarperfil','analizaperfil','profileanalysis','rateperfil','rateprofile',
+  // análisis compartidos
+  'analizarcompartidos','analizacompartidos','compartidos','misshared','sharedanalysis',
+  // debug Ache
+  'lastsends','lastsent','historial',
   // OCULTO del menú a propósito:
   'removeme','sacame','salirme',
 ])
@@ -10491,6 +10495,10 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
     `_Modos: alfa (default), diversion, tristeza, profundo, filosofia_\n` +
     `_Aliases: /analizaperfil /rateprofile /rateperfil_\n` +
     `_Ejemplo: /analizarperfil https://tiktok.com/@user alfa_\n` +
+    `\n*Análisis de TUS compartidos:*\n` +
+    `/analizarcompartidos [modo] — Pegá varios links, IA analiza qué proyectan\n` +
+    `_Aliases: /compartidos /misshared_\n` +
+    `_Reply a mensaje con links + comando, o todo en uno_\n` +
     `\n*Opinar sobre video con !:*\n` +
     `_"! qué opinas de este video [link tiktok/ig]"_\n` +
     `_También con audio mencionando al bot_\n\n` +
@@ -10531,26 +10539,41 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `👑 *SOLO ACHE (creador del bot)*\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
+    `_Ache puede ejecutar TODOS los comandos de admin sin importar si es admin del grupo. Estos son los EXCLUSIVOS:_\n\n` +
     `📌 *Autorización de grupos:*\n` +
     `/autorizargrupo — Activa el bot en este grupo\n` +
     `/desautorizargrupo — Quita la autorización\n` +
-    `/grupos — Lista de grupos autorizados\n\n` +
-     `/desactivar @user — Quitar comandos a un usuario\n` +
-    `/activar @user — Reactivar comandos a un usuario\n` +
-     `/botoffhere · /botonhere — Apagar bot solo en este grupo\n\n` +
+    `/grupos — Lista de grupos autorizados\n` +
+    `/botoffhere · /botonhere — Apagar/encender bot en este grupo\n` +
+    `/desactivar @user — Quitar comandos a un usuario\n` +
+    `/activar @user — Reactivar comandos a un usuario\n\n` +
+
+    `🧠 *Memoria inyectada:*\n` +
+    `/saveinfo @user [info] — Guardar info en la DB\n` +
+    `/saveinfo grupo [info] — Guardar info del grupo\n` +
+    `/saveinfo nick @user [nuevo apodo]\n` +
+    `/saveinfo verinfo @user — Ver lo guardado\n` +
+    `/olvidarinfo @user|grupo — Borrar info\n` +
+    `_Aliases: /guardarinfo /inyectar /recordarsobre /borrarinfo_\n` +
+    `_También vía ! y audio: "guarda que juan es de cali"_\n\n` +
+
     `💎 *Premium:*\n` +
     `/autorizarpremium @user [30d] — Da premium\n` +
     `/quitarpremium @user — Quita premium\n` +
     `/espremium [@user] — Ver estado premium\n\n` +
+
     `🌐 *Sistema global:*\n` +
     `/boton · /botoff — Encender/apagar bot globalmente\n` +
     `/broadcast [msg] — Mensaje a todos los grupos\n` +
     `/antispamon · /antispamoff — Anti-spam global\n` +
     `/eliminargrupo — Expulsa a todos los integrantes (¡peligroso!)\n\n` +
+
     `🔧 *Debug:*\n` +
     `/debugadmin — Debug y remove de admins del grupo\n` +
     `/diaggrupo — Diagnóstico del grupo\n` +
-    `/chatid — ID del chat actual\n\n` +
+    `/chatid — ID del chat actual\n` +
+    `/lastsends [N] [vacios] — Últimos N envíos del bot (para cazar bugs)\n` +
+    `_Aliases: /lastsent /historial_\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `❓ *AYUDA*\n` +
@@ -10686,7 +10709,11 @@ if (comando === 'bloquear' || comando === 'desbloquear') {
 if (comando === 'desactivar' || comando === 'activar') {
   if (!isGroup) return
   if (!(await ensureGroupMeta())) return
-  if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
+  // SOLO Ache (no admins del grupo)
+  if (!isAcheJid(sender) && !isOwner) {
+    await sock.sendMessage(from, { text: '🔒 Solo Ache puede usar este comando.' }, sendOptions())
+    return
+  }
   if (!target) {
     await sendText(sock, from, `Uso: */${comando} @usuario*`, [sender], comando)
     return
@@ -11861,6 +11888,157 @@ if (comando === 'despedidas' || comando === 'despedida' || comando === 'farewell
   return
 }
 
+// /lastsends — Ver últimos N mensajes que el bot envió (debug, solo Ache)
+if (comando === 'lastsends' || comando === 'lastsent' || comando === 'historial') {
+  if (!isAcheJid(sender) && !isOwner) {
+    await sock.sendMessage(from, { text: '🔒 Solo Ache puede ver este historial.' }, sendOptions())
+    return
+  }
+  const limit = Math.min(50, Math.max(5, Number(args[0]) || 20))
+  const onlyEmpty = /\bvacios?|empty\b/i.test(argText || '')
+  let history = getOutgoingHistory(null, limit)
+  if (onlyEmpty) {
+    history = history.filter(e => e.textLen < 3 && e.captionLen < 3)
+  }
+  if (!history.length) {
+    await sock.sendMessage(from, { text: '📭 No hay historial de envíos.' }, sendOptions())
+    return
+  }
+  const lines = history.map(e => {
+    const ts = new Date(e.ts).toLocaleTimeString('es-CO', { timeZone: 'America/Bogota' })
+    return `[${ts}] [${e.jid}] ${e.preview}`
+  })
+  let txt = `📜 *Últimos ${history.length} mensajes enviados${onlyEmpty ? ' (filtro vacíos)' : ''}:*\n\n` + lines.join('\n')
+  if (txt.length > 4000) txt = txt.slice(0, 4000) + '\n...'
+  await sock.sendMessage(from, { text: txt }, sendOptions())
+  return
+}
+
+// /analizarcompartidos — Analiza varios links TikTok/IG que el user pega como compartidos
+if (comando === 'analizarcompartidos' || comando === 'analizacompartidos' || comando === 'compartidos' || comando === 'misshared' || comando === 'sharedanalysis') {
+  // Extraer TODAS las URLs sociales del argText + quoted text
+  const fullText = (argText || '') + ' ' + (content.extendedTextMessage?.contextInfo?.quotedMessage?.conversation || '') + ' ' + (content.extendedTextMessage?.contextInfo?.quotedMessage?.extendedTextMessage?.text || '')
+  const urlMatches = fullText.match(/https?:\/\/[^\s]+/g) || []
+  const socialUrls = urlMatches.filter(u =>
+    /tiktok\.com|instagram\.com|twitter\.com|x\.com|youtu\.be|youtube\.com|reddit\.com|fb\.watch|facebook\.com/i.test(u)
+  )
+  if (socialUrls.length === 0) {
+    await sock.sendMessage(from, {
+      text: '🔍 *Análisis de tus compartidos*\n\nUso: pegá varios links de TikTok/IG/etc. en un mensaje y usa /analizarcompartidos + modo opcional.\n\n*Modos:*\n• alfa (default) — qué tan cool/confiado se ve tu contenido\n• diversion · tristeza · profundo · filosofia\n\n*Ejemplos:*\n• /analizarcompartidos\n  https://tiktok.com/...\n  https://tiktok.com/...\n  https://instagram.com/p/...\n  https://tiktok.com/...\n\n• Reply a un mensaje con links + /analizarcompartidos alfa\n• /analizarcompartidos diversion (con links en mismo mensaje)'
+    }, sendOptions())
+    return
+  }
+  const mode = detectAnalysisMode(argText)
+  const maxLinks = 8
+  const toProcess = socialUrls.slice(0, maxLinks)
+  await sock.sendMessage(from, {
+    text: `🔍 *Analizando ${toProcess.length} compartido${toProcess.length > 1 ? 's' : ''}...*\nModo: ${mode}\n_Esto puede tomar 1-2 minutos._`
+  }, sendOptions())
+
+  try {
+    // Descargar cada link, extraer 1 frame por video (o usar la imagen si es post)
+    const tiles = []
+    for (const url of toProcess) {
+      try {
+        const dlResult = await downloadSocialMedia(url, 'Social').catch(() => null)
+        if (!dlResult) continue
+        // Si es video, extraer frame
+        if (dlResult.isVideo && dlResult.buffer) {
+          const tmpIn = path.join(os.tmpdir(), `compart_${Date.now()}_${Math.random().toString(36).slice(2,6)}.mp4`)
+          const tmpOut = tmpIn.replace('.mp4', '.jpg')
+          try {
+            await fs.writeFile(tmpIn, dlResult.buffer)
+            await new Promise((resolve, reject) => {
+              const ff = spawn(ffmpegPath, [
+                '-y', '-ss', '1', '-i', tmpIn, '-vframes', '1',
+                '-vf', 'scale=300:300:force_original_aspect_ratio=increase,crop=300:300',
+                '-q:v', '4', tmpOut
+              ], { windowsHide: true })
+              const t = setTimeout(() => { ff.kill('SIGKILL'); reject(new Error('frame timeout')) }, 10000)
+              ff.on('close', code => { clearTimeout(t); code === 0 ? resolve() : reject(new Error('ff exit ' + code)) })
+            })
+            const buf = await fs.readFile(tmpOut)
+            if (buf.length > 1000) tiles.push(buf)
+            await fs.unlink(tmpIn).catch(() => {})
+            await fs.unlink(tmpOut).catch(() => {})
+          } catch {}
+        } else if (dlResult.isImage && dlResult.buffer) {
+          // Si es foto, redimensionar
+          try {
+            const buf = await sharp(dlResult.buffer).resize(300, 300, { fit: 'cover' }).jpeg().toBuffer()
+            if (buf.length > 1000) tiles.push(buf)
+          } catch {}
+        } else if (dlResult.isCarousel && dlResult.media?.[0]?.buffer) {
+          // Carrusel: tomar primera imagen
+          try {
+            const buf = await sharp(dlResult.media[0].buffer).resize(300, 300, { fit: 'cover' }).jpeg().toBuffer()
+            if (buf.length > 1000) tiles.push(buf)
+          } catch {}
+        }
+        if (dlResult.dir) await fs.rm(dlResult.dir, { recursive: true, force: true }).catch(() => {})
+      } catch (e) {
+        console.log(`Error procesando link ${url.slice(0,40)}:`, e.message?.slice(0,80))
+      }
+    }
+    if (tiles.length === 0) {
+      await sock.sendMessage(from, { text: '😔 No pude descargar ninguno de los links que mandaste.' }, sendOptions())
+      return
+    }
+    // Componer grid
+    const cols = tiles.length <= 4 ? 2 : tiles.length <= 6 ? 3 : tiles.length <= 9 ? 3 : 4
+    const rows = Math.ceil(tiles.length / cols)
+    const composite = []
+    for (let i = 0; i < tiles.length; i++) {
+      composite.push({
+        input: tiles[i],
+        top: Math.floor(i / cols) * 300,
+        left: (i % cols) * 300,
+      })
+    }
+    const gridBuf = await sharp({
+      create: { width: cols * 300, height: rows * 300, channels: 3, background: { r: 0, g: 0, b: 0 } }
+    }).composite(composite).jpeg({ quality: 80 }).toBuffer()
+
+    const sysPrompt = (ANALYSIS_MODE_PROMPTS[mode] || ANALYSIS_MODE_PROMPTS.alfa) + `
+
+EL USUARIO ME MANDÓ SUS COMPARTIDOS (no su perfil propio sino contenido que él compartió o le gustó). Analiza qué dice este contenido sobre la persona que lo compartió: sus intereses, gustos, valores, vibe.
+
+FORMATO DE RESPUESTA (estricto):
+NOTA: X/10
+PERFIL DEL QUE COMPARTE: [qué tipo de persona se infiere, max 2 oraciones]
+PATRONES DETECTADOS: [3 bullets max — temas, estética, intereses]
+QUÉ FUNCIONA: [2 bullets max]
+QUÉ MEJORAR: [2 bullets max]
+VEREDICTO: [1 oración cerrando]
+
+Máximo 280 palabras.`
+
+    const completion = await groqChatWithFallback({
+      model: 'meta-llama/llama-4-scout-17b-16e-instruct',
+      max_tokens: 600,
+      temperature: 0.75,
+      messages: [
+        { role: 'system', content: sysPrompt },
+        { role: 'user', content: [
+          { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${gridBuf.toString('base64')}` } },
+          { type: 'text', text: `Acá tienes ${tiles.length} compartidos del usuario (frames de videos / fotos / posts). Analiza qué proyectan estos compartidos sobre quien los comparte.` }
+        ]}
+      ]
+    })
+    const reply = sanitizeForAI(completion.choices[0]?.message?.content || '') || 'No pude generar análisis 😭'
+    const display = getBestDisplayName(sender, { meta })
+    await sock.sendMessage(from, {
+      image: gridBuf,
+      caption: `🔍 *ANÁLISIS DE TUS COMPARTIDOS — ${display}* (modo: ${mode})\n_${tiles.length}/${toProcess.length} links procesados_\n\n${reply}`,
+      mentions: [sender],
+    }, sendOptions())
+  } catch (e) {
+    console.log('Error análisis compartidos:', e.message)
+    await sock.sendMessage(from, { text: `❌ Error: ${e.message.slice(0, 120)}` }, sendOptions())
+  }
+  return
+}
+
 // /analizarperfil [url] [modo] — Analiza perfil TikTok/IG con vision AI
 if (comando === 'analizarperfil' || comando === 'analizaperfil' || comando === 'profileanalysis' || comando === 'rateperfil' || comando === 'rateprofile') {
   const profileInfo = detectProfileUrl(argText || '')
@@ -12872,8 +13050,11 @@ if (comando === 'roastbattle') {
 // ── APAGAR / PRENDER BOT EN ESTE GRUPO ────────────────────
 if (comando === 'botoffhere' || comando === 'botonhere') {
   if (!isGroup || !(await ensureGroupMeta())) return
-  // Solo owner o admin pueden apagar/prender por grupo
-  if (!isOwner && !(await requireAdmin(sock, from, sender, isOwner, meta))) return
+  // SOLO Ache (apagar el bot es decisión de creador, no de admins de grupos ajenos)
+  if (!isAcheJid(sender) && !isOwner) {
+    await sock.sendMessage(from, { text: '🔒 Solo Ache puede apagar/encender el bot en un grupo.' }, sendOptions())
+    return
+  }
   const settings = getGroupSettings(from)
   settings.botDisabledHere = comando === 'botoffhere'
   saveGroupState()
