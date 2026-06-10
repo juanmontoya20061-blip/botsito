@@ -211,17 +211,29 @@ CREATE INDEX IF NOT EXISTS shit_test_history_user_idx ON shit_test_history(user_
 async function ensureSchema() {
   if (!isEnabled()) return false
   console.log('[pg] ensureSchema: enviando CREATE TABLE IF NOT EXISTS...')
+  const p = getPool()
+  if (!p) return false
+  // Usar un client dedicado SIN statement_timeout para que el DDL nunca se corte.
+  // (El statement_timeout del pool aplica a queries normales, pero DDL puede ser lento
+  //  en Railway si hay locks o latencia y NO debe matarse a la mitad.)
+  let client = null
   try {
-    // Hard wrap con Promise.race por si la query se cuelga sin error
+    client = await Promise.race([
+      p.connect(),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('connect timeout 15s')), 15000))
+    ])
+    await client.query('SET statement_timeout = 0')
     await Promise.race([
-      query(SCHEMA_SQL),
-      new Promise((_, rej) => setTimeout(() => rej(new Error('ensureSchema timeout 30s')), 30000))
+      client.query(SCHEMA_SQL),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('schema timeout 60s')), 60000))
     ])
     console.log('Postgres schema OK')
     return true
   } catch (e) {
     console.log('Postgres ensureSchema error:', e.message)
     return false
+  } finally {
+    try { if (client) client.release() } catch {}
   }
 }
 

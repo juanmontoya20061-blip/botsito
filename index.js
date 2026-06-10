@@ -724,12 +724,22 @@ async function downloadProfileThumbnails(profileUrl, maxItems = 6) {
 }
 
 // Analiza un perfil con vision AI (incluye foto de perfil + posts recientes)
+// Si NO hay posts, hace análisis solo con foto de perfil (útil para cuentas vacías).
 async function analyzeProfile(profileInfo, mode = 'alfa') {
-  const { thumbnails, dir } = await downloadProfileThumbnails(profileInfo.url, 6)
+  let thumbnails = []
+  let dir = null
   let profilePic = null
+  // Foto de perfil PRIMERO — no falla aunque el perfil no tenga posts
   try { profilePic = await downloadProfilePicture(profileInfo.url) } catch {}
   try {
-    if (!thumbnails.length && !profilePic) throw new Error('No pude descargar contenido del perfil')
+    const r = await downloadProfileThumbnails(profileInfo.url, 6)
+    thumbnails = r.thumbnails
+    dir = r.dir
+  } catch (e) {
+    console.log('downloadProfileThumbnails falló (perfil sin posts?):', e.message?.slice(0, 100))
+  }
+  try {
+    if (!thumbnails.length && !profilePic) throw new Error('Perfil sin posts ni foto pública (¿privado o inválido?)')
     // Componer una imagen grid con sharp
     const tiles = []
     // Foto de perfil va PRIMERA (con marca visual sutil)
@@ -772,6 +782,9 @@ VEREDICTO: [1 oración cerrando]
 
 Máximo 250 palabras.`
 
+    const noPostsNote = (!thumbnails.length && profilePic)
+      ? `\n\n⚠️ ESTE PERFIL NO TIENE POSTS PÚBLICOS — solo tiene foto de perfil. Analiza basándote SOLO en esa foto: qué proyecta, pose, contexto, vibe. NO digas que falta contenido — evalúa lo que hay. Da una nota igualmente con el criterio del modo.`
+      : ''
     const picNote = profilePic
       ? `\n\n⚠️ La PRIMERA imagen (arriba-izquierda) es la FOTO DE PERFIL del usuario. Evalúala con extra peso (modo ${mode}): pose, mirada, contexto, estatus, si está fuera de casa, si proyecta poder/seguridad. En modo alfa: foto de perfil con actividad, mirada masculina/segura y exterior suma; selfie genérico baja nota.`
       : ''
@@ -780,17 +793,17 @@ Máximo 250 palabras.`
       max_tokens: 600,
       temperature: 0.7,
       messages: [
-        { role: 'system', content: sysPrompt + picNote },
+        { role: 'system', content: sysPrompt + picNote + noPostsNote },
         { role: 'user', content: [
           { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${gridBuf.toString('base64')}` } },
-          { type: 'text', text: `Analiza el perfil de @${profileInfo.username} en ${profileInfo.platform}.${profilePic ? ' Primera imagen = foto de perfil. Resto = posts recientes.' : ' Aquí tienes una grilla con sus posts más recientes.'}` }
+          { type: 'text', text: `Analiza el perfil de @${profileInfo.username} en ${profileInfo.platform}.${thumbnails.length ? (profilePic ? ' Primera imagen = foto de perfil. Resto = posts recientes.' : ' Posts recientes del usuario.') : ' SOLO foto de perfil disponible (perfil sin posts).'}` }
         ]}
       ]
     })
     const reply = sanitizeForAI(completion.choices[0]?.message?.content || '') || 'No pude generar análisis 😭'
     return { reply, count: thumbnails.length, hasPic: !!profilePic, gridBuf }
   } finally {
-    await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
+    if (dir) await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
   }
 }
 
@@ -7094,6 +7107,15 @@ const ensureGroupMeta = async () => {
               // Bypass ESTRICTO: solo Ache + SOLO el comando /autorizargrupo.
               // Cualquier otra cosa (incluso de Ache) queda bloqueada hasta autorizar el grupo.
               const acheBypass = _isAcheEarly && _isAutorizarCmd
+              // Si Ache mandó un comando en grupo no autorizado, recordarle que autorice
+              if (_isAcheEarly && _preParsed && !_isAutorizarCmd) {
+                try {
+                  await sock.sendMessage(from, {
+                    text: `🔒 Este grupo no está autorizado. Usa */autorizargrupo* aquí primero, después podrás usar comandos.`
+                  }).catch(() => {})
+                  console.log(`🔒 Ache mandó /${_preParsed.command} en grupo no autorizado ${from?.slice(-15)} — recordatorio enviado`)
+                } catch {}
+              }
               if (!acheBypass) {
                 const isAuthDynamically = !!groupStateData?.[from]?.authorized
                 const isInAllowed = CONFIG.allowedGroupJids.includes(from)
@@ -7527,8 +7549,13 @@ if (chatMsg && !ownMessage) {
     const allSocialLinks = (fullSearchText.match(/https?:\/\/[^\s]+/g) || []).filter(u =>
       /tiktok\.com|instagram\.com|twitter\.com|x\.com|youtu\.be|youtube\.com|reddit\.com|fb\.watch|facebook\.com/i.test(u)
     )
-    const wantsCompartidosAnalysis = allSocialLinks.length >= 2 &&
-      /\b(?:analiz[ao]|opin[ae]s?|qu[eé]\s+(?:te\s+)?parece|c[oó]mo\s+(?:se\s+)?ven|val[óo]ra|examina|compartid[ao]s|mi\s+gusto|qu[eé]\s+dice\s+de\s+m[ií])\b/i.test(chatMsg)
+    // "compartidos" explícito en el msg → siempre cuenta como análisis de compartidos
+    const _saysCompartidos = /\b(?:compartid[ao]s|shared|reposts?|reposteos?|lo\s+que\s+comparto)\b/i.test(chatMsg)
+    const wantsCompartidosAnalysis = (
+      (allSocialLinks.length >= 2 &&
+        /\b(?:analiz[ao]|opin[ae]s?|qu[eé]\s+(?:te\s+)?parece|c[oó]mo\s+(?:se\s+)?ven|val[óo]ra|examina|compartid[ao]s|mi\s+gusto|qu[eé]\s+dice\s+de\s+m[ií])\b/i.test(chatMsg))
+      || _saysCompartidos // si dice "compartidos" explícito, con 1+ link sirve
+    ) && allSocialLinks.length >= 1
     if (wantsCompartidosAnalysis) {
       console.log(`🔍 Detectados ${allSocialLinks.length} links — análisis de compartidos`)
       // Emitir sintético /analizarcompartidos con los links
@@ -7552,8 +7579,10 @@ if (chatMsg && !ownMessage) {
     }
 
     // ── ANÁLISIS DE PERFIL TikTok/IG ──
+    // GUARD: si el user dijo "compartidos" explícito, NO disparar perfil aunque haya URL
     const profileInfo = detectProfileUrl(fullSearchText)
-    const wantsProfileAnalysis = profileInfo && /\b(?:analiza|analyze|opin[ae]s?|rate|rev[ií]sa(?:me)?|qu[eé]\s+tal|qu[eé]\s+(?:te\s+)?parece|c[oó]mo\s+(?:se\s+)?ve|val[óo]ra(?:me)?|examina)\b/i.test(chatMsg)
+    const wantsProfileAnalysis = profileInfo && !_saysCompartidos &&
+      /\b(?:analiza|analyze|opin[ae]s?|rate|rev[ií]sa(?:me)?|qu[eé]\s+tal|qu[eé]\s+(?:te\s+)?parece|c[oó]mo\s+(?:se\s+)?ve|val[óo]ra(?:me)?|examina)\b/i.test(chatMsg)
     if (wantsProfileAnalysis) {
       const mode = detectAnalysisMode(chatMsg)
       await sock.sendMessage(from, { text: `🔍 *Analizando perfil de @${profileInfo.username} (${profileInfo.platform})...*\nModo: ${mode}\n_20-40 segundos._` }, sendOptions())
