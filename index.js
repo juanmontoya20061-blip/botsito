@@ -11384,20 +11384,26 @@ if (comando === 'shitest' || comando === 'shittest' || comando === 'sht' || coma
     if (shitTestTimers.has(userKey)) {
       clearTimeout(shitTestTimers.get(userKey))
       shitTestTimers.delete(userKey)
+      console.log(`⏰ Timer shit test anterior cancelado para ${userKey}`)
     }
     // Setear timer de 2 min — si no responde, mensaje + cerrar sesión
+    // Lógica: si el timer dispara, por definición el usuario NO respondió,
+    // porque cuando responde o hace /skip, cancelamos el timer.
     const timerSender = sender
     const timerDisplay = getBestDisplayName(sender, { meta })
+    const timerGroup = from
+    const startedAt = Date.now()
+    console.log(`⏰ Shit test timer creado para ${userKey} en grupo ${timerGroup?.slice(-15)} — disparará en ${SHIT_TEST_TIMEOUT_MS/1000}s`)
     const timer = setTimeout(async () => {
+      const elapsed = Math.round((Date.now() - startedAt) / 1000)
+      console.log(`⏰ Timer shit test DISPARÓ para ${userKey} (transcurridos ${elapsed}s)`)
       try {
-        const stillActive = await storage.getActiveShitTestSession(userKey).catch(() => null)
-        if (stillActive) {
-          await storage.endShitTestSession(userKey)
-          await sock.sendMessage(from, {
-            text: `⏰ *${timerDisplay} no respondió.*`,
-            mentions: [timerSender],
-          }, sendOptions()).catch(() => {})
-        }
+        await storage.endShitTestSession(userKey).catch(e => console.log('Error endSession:', e.message))
+        const sent = await sock.sendMessage(timerGroup, {
+          text: `⏰ *${timerDisplay} no respondió.*`,
+          mentions: [timerSender],
+        }, sendOptions()).catch(e => console.log('Error timer sendMessage:', e.message))
+        console.log(`⏰ Mensaje 'no respondió' enviado para ${timerDisplay}: ${sent ? 'OK' : 'FALLO'}`)
       } catch (e) { console.log('Error timer shit test:', e.message) }
       shitTestTimers.delete(userKey)
     }, SHIT_TEST_TIMEOUT_MS)
