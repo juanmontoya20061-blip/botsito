@@ -26,11 +26,14 @@ function getPool() {
     max: 20,
     min: 2,                         // mantener 2 conexiones siempre vivas
     idleTimeoutMillis: 10_000,      // bajar idle: cierra y reabre rápido
-    connectionTimeoutMillis: 20_000, // 20s para conectar (era 10s)
+    connectionTimeoutMillis: 15_000, // 15s para CONECTAR
+    statement_timeout: 20_000,      // 20s máx por query individual (no cuelga indefinido)
+    query_timeout: 20_000,          // doble seguridad
     keepAlive: true,
     keepAliveInitialDelayMillis: 5_000,
     allowExitOnIdle: false,
   })
+  console.log(`[pg] pool creado (host: ${(DATABASE_URL.match(/@([^:/]+)/) || [])[1] || '?'})`)
   pool.on('error', (err) => {
     console.log('Postgres pool error:', err.message)
     // Si el pool se daña, lo invalidamos para que el siguiente getPool() lo recree
@@ -207,8 +210,13 @@ CREATE INDEX IF NOT EXISTS shit_test_history_user_idx ON shit_test_history(user_
 
 async function ensureSchema() {
   if (!isEnabled()) return false
+  console.log('[pg] ensureSchema: enviando CREATE TABLE IF NOT EXISTS...')
   try {
-    await query(SCHEMA_SQL)
+    // Hard wrap con Promise.race por si la query se cuelga sin error
+    await Promise.race([
+      query(SCHEMA_SQL),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('ensureSchema timeout 30s')), 30000))
+    ])
     console.log('Postgres schema OK')
     return true
   } catch (e) {

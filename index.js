@@ -6271,7 +6271,15 @@ async function startBot() {
   if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null }
 
 console.log('[startBot] initStorage...')
-await storage.initStorage()
+try {
+  await Promise.race([
+    storage.initStorage(),
+    new Promise((_, rej) => setTimeout(() => rej(new Error('initStorage timeout 45s')), 45000))
+  ])
+  console.log('[startBot] initStorage OK')
+} catch (e) {
+  console.log('[startBot] ⚠️ initStorage falló:', e.message, '— continuamos sin schema PG; el bot intentará usar las tablas existentes')
+}
 console.log('[startBot] loadKarma...')
 await loadKarma()
 console.log('[startBot] loadUserMemory...')
