@@ -3132,6 +3132,9 @@ const KNOWN_COMMANDS = new Set([
   'actividad','actividadhoy','actividaddia',
   // admin-delete announce
   'admindelete','adminborrado',
+  // moderación visual con IA
+  'modnsfw','modporno','modporn','modgore','modviolencia','moddrogas','moddroga','modarmas','modarma',
+  'modlist','modstatus','modestado','modreset','modclear',
   // OCULTO del menú a propósito:
   'removeme','sacame','salirme',
 ])
@@ -3403,6 +3406,175 @@ function getGroupSettings(groupJid) {
   // Devolver referencia DIRECTA al settings del state. Cualquier modificación
   // se refleja en groupStateData y se persiste al hacer saveGroupState.
   return getGroupState(groupJid).settings
+}
+
+// ════════════════════════════════════════════════════════════
+// MODERACIÓN VISUAL CON IA
+// ════════════════════════════════════════════════════════════
+// Cada grupo puede configurar 4 categorías independientes:
+//   nsfw    (porno / desnudez / sexual explícito)
+//   gore    (violencia gráfica / sangre / cuerpos)
+//   drogas  (drogas ilegales visibles)
+//   armas   (armas de fuego, blancas en uso)
+//
+// Cada una tiene 4 niveles (default: 'off'):
+//   off      → no hace nada
+//   warn     → solo avisa con mensaje al grupo etiquetando al sender
+//   delete   → avisa Y borra el mensaje (necesita admin)
+//   kick     → avisa, borra Y saca del grupo
+//
+// Comandos: /modnsfw warn|delete|kick|off, /modgore ..., /moddrogas ..., /modarmas ...
+//           /modlist (ver estado actual), /modreset (todo off)
+// ════════════════════════════════════════════════════════════
+
+const MODERATION_CATEGORIES = ['nsfw', 'gore', 'drogas', 'armas']
+const MODERATION_LEVELS = ['off', 'warn', 'delete', 'kick']
+const MODERATION_LABELS = {
+  nsfw: { name: '🔞 NSFW (porno/desnudez)', detect: 'desnudos completos, genitales, actos sexuales explícitos, contenido pornográfico claro' },
+  gore: { name: '🩸 Gore (violencia)', detect: 'sangre abundante, cuerpos mutilados, violencia gráfica extrema, heridas abiertas' },
+  drogas: { name: '💊 Drogas ilegales', detect: 'cocaína, heroína, marihuana en cantidad, pastillas ilegales, jeringas con droga, parafernalia clara' },
+  armas: { name: '🔫 Armas', detect: 'pistolas, rifles, escopetas, armas de fuego apuntando, machetes en uso violento (NO incluye armas en museos o catálogos)' },
+}
+
+function getModerationSettings(groupJid) {
+  const s = getGroupSettings(groupJid)
+  if (!s.moderation) s.moderation = {}
+  for (const cat of MODERATION_CATEGORIES) {
+    if (!s.moderation[cat]) s.moderation[cat] = 'off'
+  }
+  return s.moderation
+}
+
+/**
+ * Analiza una imagen (o frame de video) con vision AI para detectar las
+ * categorías configuradas en ON para el grupo. Devuelve:
+ *   { detected: ['nsfw', 'armas'], confidence: 0.85, summary: 'descripción' }
+ * o null si no detectó nada relevante.
+ */
+async function analyzeMediaForModeration(buffer, mediaType, activeCategories) {
+  if (!activeCategories || activeCategories.length === 0) return null
+  try {
+    // Si es video, sacar primer frame con ffmpeg
+    let imgBuf = buffer
+    if (mediaType === 'video') {
+      const tmpIn = path.join(os.tmpdir(), `mod-vid-${Date.now()}.mp4`)
+      const tmpOut = path.join(os.tmpdir(), `mod-frame-${Date.now()}.jpg`)
+      try {
+        await fs.writeFile(tmpIn, buffer)
+        await new Promise((resolve, reject) => {
+          const ff = spawn(ffmpegPath, ['-y', '-i', tmpIn, '-vf', 'select=eq(n\\,0)', '-vframes', '1', tmpOut], { windowsHide: true })
+          const t = setTimeout(() => { ff.kill('SIGKILL'); reject(new Error('frame extract timeout')) }, 20000)
+          ff.on('close', code => { clearTimeout(t); code === 0 ? resolve() : reject(new Error('ffmpeg exit ' + code)) })
+        })
+        imgBuf = await fs.readFile(tmpOut)
+      } finally {
+        await fs.unlink(tmpIn).catch(() => {})
+        await fs.unlink(tmpOut).catch(() => {})
+      }
+    }
+
+    // Redimensionar para no gastar tokens (max 600px)
+    try { imgBuf = await sharp(imgBuf).resize(600, 600, { fit: 'inside' }).jpeg({ quality: 75 }).toBuffer() } catch {}
+    const b64 = imgBuf.toString('base64')
+
+    const catDescriptions = activeCategories.map(c => `- ${c}: ${MODERATION_LABELS[c].detect}`).join('\n')
+
+    const sysPrompt = `Eres un MODERADOR de contenido para WhatsApp. Te muestran una imagen. Tu trabajo es CLASIFICAR si infringe alguna de estas categorías (sé estricto pero justo, NO falsos positivos):
+
+${catDescriptions}
+
+Responde EN FORMATO JSON ESTRICTO (sin markdown, sin texto adicional), así:
+{
+  "detected": ["nsfw"],
+  "confidence": 0.85,
+  "summary": "imagen muestra X"
+}
+
+Donde:
+- "detected" es un array con SOLO las categorías que claramente infringen (de: ${activeCategories.join(', ')})
+- "confidence" entre 0.0 y 1.0
+- "summary" en español, máximo 100 chars
+
+Si la imagen NO infringe ninguna, devuelve: {"detected": [], "confidence": 0, "summary": "contenido normal"}
+
+NO clasifiques imágenes ambiguas como infractoras. Solo casos claros y obvios.`
+
+    const completion = await groqChatWithFallback({
+      model: 'meta-llama/llama-4-scout-17b-16e-instruct',
+      max_tokens: 200,
+      temperature: 0.2,
+      messages: [
+        { role: 'system', content: sysPrompt },
+        { role: 'user', content: [
+          { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${b64}` } },
+          { type: 'text', text: 'Clasifica esta imagen.' }
+        ]}
+      ]
+    })
+    const raw = completion.choices[0]?.message?.content || ''
+    // Extraer JSON aunque venga con texto alrededor
+    const jsonMatch = raw.match(/\{[\s\S]*\}/)
+    if (!jsonMatch) return null
+    const parsed = JSON.parse(jsonMatch[0])
+    const detected = Array.isArray(parsed.detected) ? parsed.detected.filter(c => activeCategories.includes(c)) : []
+    if (detected.length === 0) return null
+    return { detected, confidence: Number(parsed.confidence) || 0.5, summary: String(parsed.summary || '').slice(0, 150) }
+  } catch (e) {
+    console.log('Error analyzeMediaForModeration:', e.message?.slice(0, 200))
+    return null
+  }
+}
+
+/**
+ * Ejecuta la acción de moderación según el nivel configurado para cada
+ * categoría detectada. Solo actúa en grupos donde el bot es admin.
+ */
+async function applyModerationAction(sock, msg, from, sender, modResult, modSettings, meta) {
+  const categoriesWithAction = modResult.detected.map(cat => ({
+    cat, level: modSettings[cat] || 'off',
+  })).filter(x => x.level !== 'off')
+  if (categoriesWithAction.length === 0) return
+
+  // El nivel más agresivo gana
+  const levelRank = { off: 0, warn: 1, delete: 2, kick: 3 }
+  const maxAction = categoriesWithAction.reduce((max, x) => levelRank[x.level] > levelRank[max.level] ? x : max, categoriesWithAction[0])
+  const allCats = categoriesWithAction.map(x => MODERATION_LABELS[x.cat].name).join(', ')
+  const display = displayUserName(sender)
+  const senderResolved = resolvePhoneJid(sender) || sender
+
+  const emoji = { warn: '⚠️', delete: '🗑️', kick: '🚫' }[maxAction.level] || '⚠️'
+  const actionWord = { warn: 'ADVERTENCIA', delete: 'CONTENIDO ELIMINADO', kick: 'EXPULSADO' }[maxAction.level]
+  const noticeText = `${emoji} *${actionWord}*\n\n${display}, tu contenido infringe: *${allCats}*\n\n💭 _${modResult.summary}_\n\n_Confianza: ${(modResult.confidence * 100).toFixed(0)}%_`
+
+  await sock.sendMessage(from, { text: noticeText, mentions: [senderResolved] }, sendOptions()).catch(() => {})
+
+  // delete y kick necesitan que el bot sea admin
+  const myJids = sock.user ? [sock.user.id, sock.user.lid].filter(Boolean) : []
+  const botIsAdmin = meta?.participants?.some(p =>
+    myJids.some(j => safeNormalizeJid(j).split('@')[0] === safeNormalizeJid(p.id).split('@')[0]) &&
+    isParticipantAdmin(p)
+  )
+
+  if (maxAction.level === 'delete' || maxAction.level === 'kick') {
+    if (!botIsAdmin) {
+      await sock.sendMessage(from, { text: '⚠️ No soy admin del grupo, no puedo borrar el contenido. Pídele a un admin que lo borre.' }, sendOptions()).catch(() => {})
+      return
+    }
+    try {
+      await sock.sendMessage(from, {
+        delete: { remoteJid: from, fromMe: false, id: msg.key.id, participant: msg.key.participant || sender }
+      })
+      console.log(`🗑️ Moderación borró msg de ${display} por ${maxAction.cat}/${maxAction.level}`)
+    } catch (e) { console.log('Moderación delete falló:', e.message) }
+  }
+
+  if (maxAction.level === 'kick') {
+    try {
+      const targetP = findParticipant(meta, sender)
+      await updateParticipant(sock, from, participantActionJid(targetP, sender), 'remove')
+      console.log(`🚫 Moderación kickeó a ${display} por ${maxAction.cat}/${maxAction.level}`)
+    } catch (e) { console.log('Moderación kick falló:', e.message) }
+  }
 }
 function commandParts(text = '') {
   const clean = String(text).trim().replace(/^[\u200B-\u200D\uFEFF]+/, '')
@@ -7697,6 +7869,39 @@ if (type === 'notify' && isGroup && text && !ownMessage) {
   }
 }
 
+          // ── MODERACIÓN VISUAL AUTOMÁTICA ─────────────────────────
+// Para cada imagen/video que llega, si el grupo tiene alguna categoría activa,
+// analizamos con vision AI y aplicamos la acción (warn/delete/kick).
+if (type === 'notify' && isGroup && !ownMessage && !isAdmin && !isOwner) {
+  const incomingImg = content.imageMessage
+  const incomingVid = content.videoMessage
+  if (incomingImg || incomingVid) {
+    const modSettings = getModerationSettings(from)
+    const activeCategories = MODERATION_CATEGORIES.filter(cat => modSettings[cat] !== 'off')
+    if (activeCategories.length > 0) {
+      // Procesar en background para no bloquear el flujo del mensaje
+      ;(async () => {
+        try {
+          await ensureGroupMeta()
+          const mediaMsg = incomingImg || incomingVid
+          const mediaType = incomingImg ? 'image' : 'video'
+          const stream = await downloadContentFromMessage(mediaMsg, mediaType)
+          const chunks = []
+          for await (const c of stream) chunks.push(c)
+          const buf = Buffer.concat(chunks)
+          if (buf.length < 500) return
+          console.log(`🛡️ Analizando ${mediaType} para moderación (${activeCategories.join(',')})`)
+          const result = await analyzeMediaForModeration(buf, mediaType, activeCategories)
+          if (result && result.detected.length > 0 && result.confidence >= 0.6) {
+            console.log(`🛡️ Detectado: ${result.detected.join(',')} confianza=${result.confidence}`)
+            await applyModerationAction(sock, msg, from, sender, result, modSettings, meta)
+          }
+        } catch (e) { console.log('Error moderación visual:', e.message?.slice(0, 200)) }
+      })()
+    }
+  }
+}
+
           // ── ANTI-LINK (controlado) ─────────────────────────────
 if (type === 'notify' && isGroup && text && /(https?:\/\/|wa\.me\/|chat\.whatsapp\.com\/|t\.me\/|bit\.ly\/|tinyurl\.com\/|youtu\.be\/|instagram\.com\/|facebook\.com\/|fb\.me\/|twitter\.com\/|x\.com\/|tiktok\.com\/|vm\.tiktok\.com\/|vt\.tiktok\.com\/)/i.test(text)) {
   await ensureGroupMeta()
@@ -10581,6 +10786,56 @@ if (comando === 'antidelete') {
   settings.antiDelete = val === 'on'
   saveGroupState()
   await sendText(sock, from, val === 'on' ? '🚨 Anti-delete ACTIVADO. Voy a chivatear cuando alguien borre su propio mensaje.' : '🚨 Anti-delete DESACTIVADO.', [], 'menu')
+  return
+}
+
+// ── MODERACIÓN VISUAL CON IA ──
+// /modnsfw /modgore /moddrogas /modarmas /modlist /modreset
+const MOD_COMMAND_TO_CAT = {
+  modnsfw: 'nsfw', modporno: 'nsfw', modporn: 'nsfw',
+  modgore: 'gore', modviolencia: 'gore',
+  moddrogas: 'drogas', moddroga: 'drogas',
+  modarmas: 'armas', modarma: 'armas',
+}
+if (MOD_COMMAND_TO_CAT[comando]) {
+  if (!isGroup || !(await ensureGroupMeta())) return
+  if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
+  const cat = MOD_COMMAND_TO_CAT[comando]
+  const modSettings = getModerationSettings(from)
+  const val = (args[0] || '').toLowerCase()
+  if (!MODERATION_LEVELS.includes(val)) {
+    await sock.sendMessage(from, { text: `🛡️ *Moderación ${MODERATION_LABELS[cat].name}*\n\nEstado actual: *${modSettings[cat].toUpperCase()}*\n\nUso: /${comando} off | warn | delete | kick\n\n*Niveles:*\n• *off* — sin moderación\n• *warn* — solo avisa al grupo\n• *delete* — avisa + borra el contenido (necesita bot admin)\n• *kick* — avisa + borra + saca del grupo (necesita bot admin)\n\n_Detecto: ${MODERATION_LABELS[cat].detect}_` }, sendOptions())
+    return
+  }
+  modSettings[cat] = val
+  saveGroupState()
+  const emojiNivel = { off: '⚪', warn: '🟡', delete: '🟠', kick: '🔴' }[val]
+  await sock.sendMessage(from, { text: `${emojiNivel} Moderación ${MODERATION_LABELS[cat].name}: *${val.toUpperCase()}*\n\n_Cuando detecte contenido infractor, ${val === 'off' ? 'no haré nada' : val === 'warn' ? 'avisaré al grupo' : val === 'delete' ? 'borraré el mensaje + avisaré' : 'kickearé al usuario + borraré + avisaré'}._` }, sendOptions())
+  return
+}
+
+if (comando === 'modlist' || comando === 'modstatus' || comando === 'modestado') {
+  if (!isGroup) { await sendText(sock, from, 'Solo en grupos.', [], 'general'); return }
+  const modSettings = getModerationSettings(from)
+  const lines = ['🛡️ *Estado de moderación visual:*', '']
+  for (const cat of MODERATION_CATEGORIES) {
+    const lvl = modSettings[cat]
+    const emoji = { off: '⚪', warn: '🟡', delete: '🟠', kick: '🔴' }[lvl]
+    lines.push(`${emoji} ${MODERATION_LABELS[cat].name}: *${lvl.toUpperCase()}*`)
+  }
+  lines.push('')
+  lines.push('_Usa /modnsfw /modgore /moddrogas /modarmas [off|warn|delete|kick]_')
+  await sock.sendMessage(from, { text: lines.join('\n') }, sendOptions())
+  return
+}
+
+if (comando === 'modreset' || comando === 'modclear') {
+  if (!isGroup || !(await ensureGroupMeta())) return
+  if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
+  const modSettings = getModerationSettings(from)
+  for (const cat of MODERATION_CATEGORIES) modSettings[cat] = 'off'
+  saveGroupState()
+  await sock.sendMessage(from, { text: '⚪ Moderación visual: TODAS las categorías desactivadas.' }, sendOptions())
   return
 }
 
