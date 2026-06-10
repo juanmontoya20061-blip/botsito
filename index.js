@@ -1970,6 +1970,142 @@ async function announceDeletedMessage(sock, groupJid, originalMsg, deleterJid) {
   }
 }
 
+/**
+ * Anuncia cuando un ADMIN borra el mensaje de OTRO usuario (incluyendo el bot).
+ * Esto se hace SIEMPRE — no depende del setting antiDelete (eso es para
+ * self-delete). Aquí es transparencia: el grupo debe saber qué borró el admin.
+ */
+async function announceAdminDelete(sock, groupJid, originalMsg, deleterJid) {
+  // Siempre guardar en buffer para /borrados
+  bufferDeleted(groupJid, originalMsg, deleterJid)
+
+  const authorJid = originalMsg.key?.participant || originalMsg.key?.remoteJid || ''
+  const authorResolved = resolvePhoneJid(authorJid) || authorJid
+  const deleterResolved = resolvePhoneJid(deleterJid) || deleterJid
+
+  // Detectar si el autor era el BOT mismo
+  let isAuthorBot = false
+  try {
+    const myJids = sock.user ? [sock.user.id, sock.user.lid].filter(Boolean) : []
+    for (const mine of myJids) {
+      const mineResolved = resolvePhoneJid(mine) || mine
+      if (mineResolved.split('@')[0].split(':')[0] === authorResolved.split('@')[0].split(':')[0]) {
+        isAuthorBot = true
+        break
+      }
+    }
+  } catch {}
+
+  // Display names con nick/nombre cuando se conoce
+  const authorKey = authorResolved.split('@')[0].split(':')[0]
+  const deleterKey = deleterResolved.split('@')[0].split(':')[0]
+  const authorProfile = userMemory[authorKey] || {}
+  const deleterProfile = userMemory[deleterKey] || {}
+  const authorDisplay = isAuthorBot
+    ? '🤖 Botsito'
+    : (authorProfile.nickname || authorProfile.name || `@${authorKey}`)
+  const deleterDisplay = deleterProfile.nickname || deleterProfile.name || `@${deleterKey}`
+
+  const content = unwrapMessage(originalMsg.message || {})
+  const text = getText(originalMsg.message) || ''
+  const hasImage = !!content.imageMessage
+  const hasVideo = !!content.videoMessage
+  const hasAudio = !!(content.audioMessage || content.pttMessage)
+  const hasSticker = !!content.stickerMessage
+  const hasDoc = !!content.documentMessage
+
+  let tipoStr = '💬 texto'
+  if (hasImage) tipoStr = '🖼️ imagen' + (content.imageMessage.caption ? ' con caption' : '')
+  else if (hasVideo) tipoStr = '🎥 video' + (content.videoMessage.caption ? ' con caption' : '')
+  else if (hasAudio) tipoStr = (content.audioMessage?.ptt || content.pttMessage) ? '🎙️ nota de voz' : '🎙️ audio'
+  else if (hasSticker) tipoStr = '🌟 sticker'
+  else if (hasDoc) tipoStr = '📄 documento'
+
+  // Construir mensaje principal
+  const mentions = [authorJid, deleterJid].filter(j => j && j !== authorJid || j === deleterJid)
+    .concat([authorJid].filter(Boolean))
+  const uniqueMentions = [...new Set(mentions.filter(Boolean))]
+
+  const cabeza = `🚨 *MENSAJE BORRADO POR ADMIN*\n\n` +
+                 `👮 *Admin:* ${deleterDisplay.startsWith('@') ? deleterDisplay : `${deleterDisplay} (@${deleterKey})`}\n` +
+                 `👤 *Autor original:* ${isAuthorBot ? authorDisplay : (authorDisplay.startsWith('@') ? authorDisplay : `${authorDisplay} (@${authorKey})`)}\n` +
+                 `📦 *Tipo:* ${tipoStr}\n` +
+                 `🕐 *Hora original:* ${new Date(originalMsg.messageTimestamp ? originalMsg.messageTimestamp * 1000 : Date.now()).toLocaleString('es-CO', { timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })}`
+
+  // Mostrar contenido
+  if (text) {
+    const truncated = text.length > 800 ? text.slice(0, 800) + '...' : text
+    await sock.sendMessage(groupJid, {
+      text: `${cabeza}\n\n💭 *Contenido:*\n_"${truncated}"_`,
+      mentions: uniqueMentions,
+    }).catch(e => console.log('Error mandando announceAdminDelete texto:', e.message))
+  } else if (!hasImage && !hasVideo && !hasAudio && !hasSticker && !hasDoc) {
+    // Mensaje desconocido o sin texto detectable
+    await sock.sendMessage(groupJid, {
+      text: `${cabeza}\n\n💭 _(sin contenido textual recuperable)_`,
+      mentions: uniqueMentions,
+    }).catch(() => {})
+  } else {
+    // Solo header — el media va aparte abajo
+    await sock.sendMessage(groupJid, {
+      text: cabeza,
+      mentions: uniqueMentions,
+    }).catch(() => {})
+  }
+
+  // Re-enviar media (imagen/video/audio/sticker/doc)
+  try {
+    if (hasImage) {
+      const stream = await downloadContentFromMessage(content.imageMessage, 'image')
+      const chunks = []; for await (const c of stream) chunks.push(c)
+      const buf = Buffer.concat(chunks)
+      await sock.sendMessage(groupJid, {
+        image: buf,
+        caption: `🚨 Imagen recuperada (borrada por ${deleterDisplay})` +
+                 (content.imageMessage.caption ? `\n_"${content.imageMessage.caption}"_` : ''),
+        mentions: uniqueMentions,
+      }).catch(() => {})
+    } else if (hasVideo) {
+      const stream = await downloadContentFromMessage(content.videoMessage, 'video')
+      const chunks = []; for await (const c of stream) chunks.push(c)
+      const buf = Buffer.concat(chunks)
+      await sock.sendMessage(groupJid, {
+        video: buf,
+        caption: `🚨 Video recuperado (borrado por ${deleterDisplay})` +
+                 (content.videoMessage.caption ? `\n_"${content.videoMessage.caption}"_` : ''),
+        mentions: uniqueMentions,
+      }).catch(() => {})
+    } else if (hasAudio) {
+      const audioMsg = content.audioMessage || content.pttMessage
+      const stream = await downloadContentFromMessage(audioMsg, 'audio')
+      const chunks = []; for await (const c of stream) chunks.push(c)
+      const buf = Buffer.concat(chunks)
+      await sock.sendMessage(groupJid, {
+        audio: buf,
+        mimetype: audioMsg.mimetype || 'audio/ogg; codecs=opus',
+        ptt: !!audioMsg.ptt,
+      }).catch(() => {})
+    } else if (hasSticker) {
+      const stream = await downloadContentFromMessage(content.stickerMessage, 'sticker')
+      const chunks = []; for await (const c of stream) chunks.push(c)
+      const buf = Buffer.concat(chunks)
+      await sock.sendMessage(groupJid, { sticker: buf }).catch(() => {})
+    } else if (hasDoc) {
+      const docMsg = content.documentMessage
+      const stream = await downloadContentFromMessage(docMsg, 'document')
+      const chunks = []; for await (const c of stream) chunks.push(c)
+      const buf = Buffer.concat(chunks)
+      await sock.sendMessage(groupJid, {
+        document: buf,
+        mimetype: docMsg.mimetype || 'application/octet-stream',
+        fileName: docMsg.fileName || 'documento',
+      }).catch(() => {})
+    }
+  } catch (e) {
+    console.log('Error reenviando media borrada por admin:', e.message)
+  }
+}
+
 // Pool de retos/verdades +18 para el juego /picante
 // PICANTE_RETOS, PICANTE_VERDADES → src/constants/picante.js
 
@@ -5829,10 +5965,22 @@ if (msgType === 'protocolMessage') {
     const deleterJid = msg.key.participant || msg.key.remoteJid
     if (original && isGroupJid(groupJid)) {
       const settings = getGroupSettings(groupJid)
-      if (settings.antiDelete) {
+      // Determinar si el deleter es DISTINTO del autor → admin borrando ajeno
+      const authorJid = original.key?.participant || original.key?.remoteJid || ''
+      const authorResolved = resolvePhoneJid(authorJid) || authorJid
+      const deleterResolved = resolvePhoneJid(deleterJid) || deleterJid
+      const isAdminDelete = !!(deleterResolved && authorResolved &&
+        deleterResolved.split('@')[0].split(':')[0] !== authorResolved.split('@')[0].split(':')[0])
+
+      if (isAdminDelete) {
+        // ADMIN borró el mensaje de OTRA persona → SIEMPRE anunciar
+        await announceAdminDelete(sock, groupJid, original, deleterJid).catch(e =>
+          console.log('Error announceAdminDelete:', e.message))
+      } else if (settings.antiDelete) {
+        // Usuario borrando su propio mensaje + anti-delete ON
         await announceDeletedMessage(sock, groupJid, original, deleterJid).catch(() => {})
       } else {
-        // Aún así lo guardamos en deletedBuffer para /borrados manual
+        // Self-delete sin anti-delete → solo guardar para /borrados
         bufferDeleted(groupJid, original, deleterJid)
       }
     }
