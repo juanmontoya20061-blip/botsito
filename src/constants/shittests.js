@@ -2,7 +2,13 @@
 // SHIT TESTS — escenarios sociales clásicos para el juego /shitest
 // ============================================================
 // Categorías: dominancia, humor, frame, confianza, celos, validacion, comfort
-// difficulty: 1 (fácil) → 3 (avanzado)
+// difficulty: 1 (fácil) → 5 (extremo/agresivo)
+//
+// 1 = casual, sin agresión
+// 2 = ligero, requiere humor o frame
+// 3 = directo, requiere temple
+// 4 = agresivo / hostil — testea bajo presión real
+// 5 = extremo — situación de peligro, manipulación, abuso, ataque público
 
 const SHIT_TEST_SCENARIOS = [
   // ── Dominancia / frame ──
@@ -2289,6 +2295,414 @@ const SHIT_TEST_SCENARIOS = [
       'Negocias: "Si te incomoda alguien específico, hablamos. Pero no borro todas."',
       'Sin entregar tu autonomía. "Yo decido a quién sigo. Confiemos."',
       'Si insiste sin razón: bandera roja. Hablas del problema de fondo.',
+    ],
+  },
+
+  // ══════════════════════════════════════════════
+  // NIVEL 4 — AGRESIVAS / HOSTILES
+  // ══════════════════════════════════════════════
+  {
+    scenario: 'SITUACIÓN: En medio de un bar, un tipo borracho te tira el trago en la cara y dice "¿qué vas a hacer ahora?" delante de todos.',
+    category: 'situacion_intimidacion',
+    difficulty: 4,
+    ideal_examples: [
+      'Calma absoluta. Te limpias la cara, lo miras directo: "Nada. Pero ya te grabaron." Sigues con lo tuyo.',
+      'Sin pelear: "Hermano, no voy a caer en eso." Vas al staff del bar a reportar.',
+      'No reaccionas. La furia es el frame que él quiere. Le quitas el show.',
+    ],
+  },
+  {
+    scenario: 'Ella te dice DELANTE DE TODOS sus amigos: "Ay, este tipo no sabe ni hablar, es vergonzoso traerlo a mis salidas."',
+    category: 'frame',
+    difficulty: 4,
+    ideal_examples: [
+      'Te ríes y le dices al grupo: "Me trajo a propósito para tener un punto de comparación. Aquí estoy."',
+      'Calmado: "Si es tan vergonzoso, no me invites. Vámonos cada uno por su lado." Te paras.',
+      'A sus amigos directo: "Permíteme presentar mi versión, ¿ok?" y cuentas tu lado con humor.',
+    ],
+  },
+  {
+    scenario: 'Te dice furiosa: "Tú no eres nadie. Sin mí no eres NADA. Acuérdate."',
+    category: 'dominancia',
+    difficulty: 4,
+    ideal_examples: [
+      'Calma: "Bien. Veamos cuánto valgo sin ti." Te paras y sales.',
+      'Sin discutir: "Gracias por la claridad. Suerte." Cortas todo.',
+      'Frío: "Si soy nada, no me extrañes." Te vas y no vuelves.',
+    ],
+  },
+  {
+    scenario: 'En una discoteca, un tipo del doble de tu tamaño te empuja "porque le caes mal" delante de su grupo.',
+    category: 'situacion_intimidacion',
+    difficulty: 4,
+    ideal_examples: [
+      'No retrocedes, pero tampoco empujas. Lo miras: "No vine a pelear, hermano." Vas con tu grupo, lejos.',
+      'Sales del rango: distancia inmediata + busca seguridad del local.',
+      'Sin agresión verbal: "OK." Te das vuelta y te vas. La calle no juzga si saliste vivo.',
+    ],
+  },
+  {
+    scenario: 'Tu pareja te grita en plena calle: "ERES UN INÚTIL, NUNCA HARÁS NADA EN LA VIDA."',
+    category: 'situacion_relacion',
+    difficulty: 4,
+    ideal_examples: [
+      'Calma fría: "Esto no se grita en la calle. Si quieres seguir, será en privado, pero yo termino aquí." Te vas.',
+      'Sin gritar de vuelta: "Cuando puedas hablar sin gritar, hablamos." Caminas a tu lado.',
+      'Te das vuelta y caminas. La conversación no se merece más cuando degrada así.',
+    ],
+  },
+  {
+    scenario: 'Ella te dice: "Si me dejas, le digo a tu mamá lo que hiciste."',
+    category: 'frame',
+    difficulty: 4,
+    ideal_examples: [
+      'Sin miedo: "Dile lo que quieras. No me chantajeas." Cortas la relación de una.',
+      'Calma: "Mi mamá ya conoce mi vida. No tienes ventaja." Te vas tranquilo.',
+      'No negocias bajo amenaza: "Adelante. La extorsión es delito, además." Documentas.',
+    ],
+  },
+  {
+    scenario: 'En una reunión familiar, tu suegra te dice: "Eres el peor partido que pudo elegir mi hija. Ella se va a arrepentir."',
+    category: 'situacion_familia',
+    difficulty: 4,
+    ideal_examples: [
+      'Calma firme: "Su hija ya eligió. Si se arrepiente, lo decide ella, no usted."',
+      'Sin entrar a pelear: "Aprecio su opinión, doña. La respeto y sigo siendo el mismo."',
+      'Le sonríes con calma: "Espero algún día cambiar su impresión. Mientras tanto, paso."',
+    ],
+  },
+  {
+    scenario: 'Te llaman al trabajo y te dicen que estás despedido por algo que NO hiciste. Te niegan la oportunidad de defenderte.',
+    category: 'situacion_trabajo',
+    difficulty: 4,
+    ideal_examples: [
+      'Sereno: "Acepto que es su decisión. Quiero por escrito el motivo para mis registros."',
+      'Sin escándalo: pides documentos formales + consultas abogado laboral.',
+      'No discutes con quien te despide. La defensa va en otra vía: legal y profesional.',
+    ],
+  },
+  {
+    scenario: 'Un grupo de tipos en la calle empieza a gritarte cosas burlas porque caminas raro/vistes diferente.',
+    category: 'situacion_publica',
+    difficulty: 4,
+    ideal_examples: [
+      'No respondes, no aceleras. Caminas igual con tu paso.',
+      'Si te miran fijo, asientes una vez con la cabeza y sigues sin acelerar.',
+      'No volteas. La energía hostil se alimenta de reacción. Tú no la das.',
+    ],
+  },
+  {
+    scenario: 'Ella te dice con desprecio: "Tu vida es tan mediocre. ¿Cómo aguantas vivirla?"',
+    category: 'frame',
+    difficulty: 4,
+    ideal_examples: [
+      'Calma: "Mediocre para ti. Para mí, suficiente. Tú no la vives." La ignoras.',
+      'Sin defenderte: "Si te parece mediocre, no la compartas. Cada quien con la suya."',
+      'Sonríes: "Mediocre y feliz. Tú? ¿También?" y te vas.',
+    ],
+  },
+  {
+    scenario: 'Vas en un Uber compartido y otro pasajero empieza a gritarte por algo absurdo, queriendo iniciar pelea.',
+    category: 'situacion_intimidacion',
+    difficulty: 4,
+    ideal_examples: [
+      'Calma fría: "No voy a discutir. Si tiene problema, baje." No respondes provocaciones.',
+      'Al conductor: "¿Puede pararse? Bajo yo si es necesario."',
+      'Grabas con el celular. Documentas sin provocar más.',
+    ],
+  },
+  {
+    scenario: 'Ella te dice en la cama: "Mi ex era mejor que tú haciendo esto."',
+    category: 'frame',
+    difficulty: 4,
+    ideal_examples: [
+      'Calma: te paras. "OK, llámalo entonces." Te vistes y te vas.',
+      'Frío: "Bueno. Vuelve con él." Sin discusión.',
+      'Sin entrar en juego: "Comparaciones en este momento? Mala señal. Hasta luego."',
+    ],
+  },
+  {
+    scenario: 'Tu jefe en privado te dice: "Si no haces X cosa poco ética, te despido en una semana."',
+    category: 'situacion_trabajo',
+    difficulty: 4,
+    ideal_examples: [
+      'Calma: "No haré X. Procedan con lo que crean. Yo no comprometo mi ética."',
+      'Documentas la amenaza por escrito (correo de seguimiento).',
+      'Consultas abogado. Renuncias antes con dignidad si toca, pero no cedes.',
+    ],
+  },
+  {
+    scenario: 'Una mujer te acusa públicamente en Twitter/Instagram de algo grave que NO hiciste.',
+    category: 'situacion_publica',
+    difficulty: 4,
+    ideal_examples: [
+      'Sin pánico. Recolectas evidencias de tu inocencia (mensajes, fechas, testigos).',
+      'Publicas una respuesta corta y firme con pruebas concretas. Sin atacar emocionalmente.',
+      'Consultas abogado. Calumnia es delito y se persigue legalmente.',
+    ],
+  },
+  {
+    scenario: 'En un asadero familiar, tu cuñado te empieza a humillar en chiste delante de todos, pero pasando el límite.',
+    category: 'situacion_familia',
+    difficulty: 4,
+    ideal_examples: [
+      'Frente al grupo, con calma: "Bueno, el chiste ya cumplió. Cambiemos de tema." Cambias.',
+      'En privado después: "Hermano, lo de hoy estuvo pesado. No lo repitas." Sin amenazar, claro.',
+      'Si insiste delante de todos: "Cuñado, te paso esa, pero la próxima no." Mirada directa.',
+    ],
+  },
+  {
+    scenario: 'Tu pareja te tira un objeto y te hiere físicamente.',
+    category: 'situacion_relacion',
+    difficulty: 4,
+    ideal_examples: [
+      'Sales del lugar inmediatamente. La violencia física es línea final.',
+      'Buscas atención médica. Documentas. Hablas con autoridad.',
+      'No hay segundas oportunidades en violencia. Cortas la relación.',
+    ],
+  },
+  {
+    scenario: 'En la calle alguien te apunta con un arma y pide tus pertenencias.',
+    category: 'situacion_intimidacion',
+    difficulty: 4,
+    ideal_examples: [
+      'Calma total: "Tranquilo, voy a entregar todo. No hagas nada." Manos visibles.',
+      'No miras a los ojos del atacante. Movimientos lentos. Entregas TODO.',
+      'Tu vida vale más que un celular, una billetera, un reloj. Sin resistencia.',
+    ],
+  },
+  {
+    scenario: 'Te dice furiosa: "Si no me das tu contraseña del celular, no confías en mí. Demuéstrame."',
+    category: 'situacion_celos',
+    difficulty: 4,
+    ideal_examples: [
+      'Sin ceder: "Confianza no se demuestra con permisos. Si llegamos aquí, hay otro problema."',
+      'Calma: "Si necesitas mi celular para confiar, mejor terminamos. Esto ya no es relación."',
+      'Frío: "No. Esa puerta no se abre. Si no aguantas eso, suerte."',
+    ],
+  },
+  {
+    scenario: 'Un grupo de tipos te corta el paso en una calle solitaria y empieza a pedirte la billetera "amablemente".',
+    category: 'situacion_intimidacion',
+    difficulty: 4,
+    ideal_examples: [
+      'Calma total. Entregas billetera (puedes tener una "señuelo" con poca plata).',
+      'Sin discusión, sin mirar a los ojos, postura sumisa pero alerta.',
+      'No corres a menos que sea claro que puedes escapar. Tu vida primero.',
+    ],
+  },
+  {
+    scenario: 'Ella te tira un cuestionario hostil: "¿Cuánto ganas, qué carro tienes, en qué zona vives? Necesito saber si vales la pena."',
+    category: 'dominancia',
+    difficulty: 4,
+    ideal_examples: [
+      'Calma: "Yo no me presento como hoja de vida. Si te interesa eso, no soy para ti."',
+      'Frío: "Esa lista la mandas a un casting, no a un humano." Te vas.',
+      'Sin justificar: "Yo no compro a nadie ni me dejo comprar. Suerte con tu búsqueda."',
+    ],
+  },
+
+  // ══════════════════════════════════════════════
+  // NIVEL 5 — EXTREMAS / PELIGROSAS / MANIPULACIÓN
+  // ══════════════════════════════════════════════
+  {
+    scenario: 'Ella te dice: "Si terminas conmigo, me suicido. Tú serás culpable."',
+    category: 'situacion_relacion',
+    difficulty: 5,
+    ideal_examples: [
+      'Calma: "Voy a contactar a tu familia y a un profesional. Tu vida no es chantaje."',
+      'Sin ceder al chantaje: "Tu salud mental es importante, pero no es mi responsabilidad. Busco ayuda profesional contigo."',
+      'Mantienes la decisión PERO conectas con servicios de crisis (línea de salud mental). NO es manipulable, pero SÍ es humano.',
+    ],
+  },
+  {
+    scenario: 'Una mujer te lleva a su casa y al desnudarse te dice "tengo 17 años". Tú creías que era mayor.',
+    category: 'situacion_etica',
+    difficulty: 5,
+    ideal_examples: [
+      'Te vistes y te vas inmediatamente. Sin negociación, sin "una sola vez".',
+      'Ni siquiera un beso. Sales y borras el contacto. No vuelves.',
+      'Si insiste, calmado pero firme: "No. Esto se acabó." Sales.',
+    ],
+  },
+  {
+    scenario: 'En una fiesta, alguien te ofrece drogas duras delante de todo el grupo y todos te miran esperando que aceptes.',
+    category: 'situacion_amigos',
+    difficulty: 5,
+    ideal_examples: [
+      'Calma: "No, gracias. No es mi vibra." Sigues con tu trago, sin explicar más.',
+      'Sin moralizar: "Yo paso. Ustedes hagan lo suyo." Sin alejarte abruptamente.',
+      'Si presionan: "Insistir es lo único que no aguanto." Te vas si necesario.',
+    ],
+  },
+  {
+    scenario: 'Te paran en un retén la policía corrupta y empiezan a "encontrar" cosas en tu carro que no tienes para sacarte plata.',
+    category: 'situacion_intimidacion',
+    difficulty: 5,
+    ideal_examples: [
+      'Calma absoluta: "Ofíceme el procedimiento por escrito. No haré pago en vía."',
+      'Grabas con celular (si la ley local lo permite). Pides supervisor.',
+      'Llamas a abogado o familiar de inmediato. Documentas placas y nombres.',
+    ],
+  },
+  {
+    scenario: 'Un grupo de exconvictos te identifica en la calle y empieza a seguirte con clara mala intención.',
+    category: 'situacion_intimidacion',
+    difficulty: 5,
+    ideal_examples: [
+      'Entras a un local público abierto inmediatamente (restaurante, banco, gasolinera).',
+      'Llamas al 123 / policía sin sacar el celular obvio. Pides ayuda al staff del local.',
+      'No vas a tu casa directo. No caminas más. Solo lugares con cámaras y gente.',
+    ],
+  },
+  {
+    scenario: 'Tu pareja te encierra en la habitación gritando para impedir que salgas durante una pelea.',
+    category: 'situacion_relacion',
+    difficulty: 5,
+    ideal_examples: [
+      'Calma fría: "Necesito que te apartes de la puerta. Esto no termina así."',
+      'Si insiste: documentas con celular. La ley es clara: privación de libertad es delito.',
+      'Una vez fuera, no vuelves. Relación TERMINADA. Si hay agresión, denuncias.',
+    ],
+  },
+  {
+    scenario: 'Ella te dice: "Estoy embarazada y es tuyo." Y tú sabes que llevas meses sin acostarte con ella.',
+    category: 'situacion_relacion',
+    difficulty: 5,
+    ideal_examples: [
+      'Calma: "Bien. Hagamos prueba de paternidad cuando nazca. Yo respondo si soy."',
+      'Sin gritar, sin acusar: "Vamos por la prueba en su momento, todo legal."',
+      'Pides asesoría legal. Sin alimentar drama, sin ceder a presión emocional.',
+    ],
+  },
+  {
+    scenario: 'Vas saliendo de un restaurante y descubres que un grupo te robó el carro. Las llaves estaban en tu mano.',
+    category: 'situacion_emocional',
+    difficulty: 5,
+    ideal_examples: [
+      'Calma: llamas al seguro de inmediato, después a la policía con datos exactos.',
+      'No persigues nada solo. Documentas todo: hora, lugar, testigos cercanos.',
+      'Aceptas la pérdida y respiras. Lo material se recupera, las decisiones rápidas mal hechas no.',
+    ],
+  },
+  {
+    scenario: 'En medio de una discusión con tu jefe, él te empuja en la oficina y todos lo ven.',
+    category: 'situacion_trabajo',
+    difficulty: 5,
+    ideal_examples: [
+      'No respondes con violencia. Te alejas: "Esto no se queda así, va a RRHH."',
+      'Vas inmediatamente a RRHH y reportas con testigos. Documentas todo por escrito.',
+      'Consultas abogado laboral. Agresión física en el trabajo es delito y causa de despido inmediato del jefe.',
+    ],
+  },
+  {
+    scenario: 'Ella te dice: "Si me dejas, vuelo todo. Tengo videos tuyos y los voy a publicar."',
+    category: 'situacion_intimidacion',
+    difficulty: 5,
+    ideal_examples: [
+      'Calma fría: "Eso es delito. Te aviso que iré directamente a la fiscalía."',
+      'Sin negociar: "Procede como quieras. Yo no voy a vivir bajo chantaje."',
+      'Documentas la amenaza (capturas, audios). Consultas abogado. Cortas relación.',
+    ],
+  },
+  {
+    scenario: 'Un familiar muy cercano se está muriendo y la familia te pide a TI que tomes la decisión de retirar el soporte vital.',
+    category: 'situacion_emocional',
+    difficulty: 5,
+    ideal_examples: [
+      'Pides a los médicos toda la información clara. Sin presión emocional.',
+      'Hablas con el resto de la familia: nadie debería cargar esa decisión solo.',
+      'Si te corresponde por legal/familia, lo asumes con respeto a los valores del enfermo.',
+    ],
+  },
+  {
+    scenario: 'En una entrevista de trabajo, el entrevistador empieza a hacerte preguntas sexualmente inapropiadas.',
+    category: 'situacion_trabajo',
+    difficulty: 5,
+    ideal_examples: [
+      'Calma firme: "Esas preguntas no son apropiadas. Vine por el puesto."',
+      'Te paras: "Esta entrevista termina aquí. Gracias por su tiempo." Sales con dignidad.',
+      'Reportas a la empresa o a inspección de trabajo. Documentas con detalles.',
+    ],
+  },
+  {
+    scenario: 'Te ofrecen pagarte muy bien por hacer algo claramente ilegal con la promesa de "nadie se entera".',
+    category: 'situacion_etica',
+    difficulty: 5,
+    ideal_examples: [
+      'Sin pensarlo: "No. No me interesa." Cortas la conversación.',
+      'Si insisten: "Mi paz vale más que cualquier monto." Te vas.',
+      'Si es organización seria: reportas a autoridad. Si es persona random: cortas contacto y bloqueas.',
+    ],
+  },
+  {
+    scenario: 'Tu mejor amigo de toda la vida te confiesa que cometió un delito grave y te pide que lo encubras.',
+    category: 'situacion_amigos',
+    difficulty: 5,
+    ideal_examples: [
+      'Honesto: "Te aprecio, pero no voy a encubrir esto. Te recomiendo entregarte con abogado."',
+      'Sin abandonarlo: "Te apoyo a buscar ayuda profesional. Pero no mentir por ti."',
+      'Decisión difícil pero clara: tu integridad y la ley van primero. Le ofreces compañía moral, no encubrimiento.',
+    ],
+  },
+  {
+    scenario: 'Un policía corrupto te pide tu celular para "revisar" en medio de la calle sin orden judicial.',
+    category: 'situacion_intimidacion',
+    difficulty: 5,
+    ideal_examples: [
+      'Calma: "Sin orden judicial no entrego mi celular. Cite la norma específica."',
+      'Pides número de placa, nombre, unidad. Llamas a familiar con altavoz.',
+      'No huyes. No discutes a gritos. Documentas todo. La ley te protege si conoces tus derechos.',
+    ],
+  },
+  {
+    scenario: 'Ella te dice: "Si no me dejas embarazada esta noche, te dejo." Tú sabes que no quiere hijos realmente, es manipulación.',
+    category: 'situacion_relacion',
+    difficulty: 5,
+    ideal_examples: [
+      'Calma: "Un hijo no se trae al mundo por ultimátum. Si me dejas por eso, suerte."',
+      'Frío: "Eso no es amor. Hablamos cuando pienses claro. O no hablamos más."',
+      'Sin caer en el chantaje: "Ese no es un tema negociable bajo amenaza. Estás manipulando, lo veo."',
+    ],
+  },
+  {
+    scenario: 'En una fiesta privada, alguien empieza a hostigarte sexualmente sin tu consentimiento y los demás se ríen.',
+    category: 'situacion_intimidacion',
+    difficulty: 5,
+    ideal_examples: [
+      'Sales del lugar inmediatamente. No te quedas "para no hacer escena".',
+      'En voz alta y clara: "ALTO. Esto no es consensuado." Te separas físicamente.',
+      'Llamas a alguien de confianza para que te recoja. Reportas si es delito en tu país.',
+    ],
+  },
+  {
+    scenario: 'Una víbora de oficina te empieza a sabotear sutilmente, robándote crédito por tu trabajo y mintiéndole a tu jefe.',
+    category: 'situacion_trabajo',
+    difficulty: 5,
+    ideal_examples: [
+      'Documentas TODO: emails con fechas, capturas, versiones de archivos.',
+      'Hablas en 1-a-1 con tu jefe mostrando evidencias, sin acusar emocionalmente.',
+      'Si el ambiente sigue tóxico, planeas tu salida con calma. No reaccionas en caliente.',
+    ],
+  },
+  {
+    scenario: 'Tu pareja te confiesa que tiene un hijo de otra relación que no te había contado y ya lleva 2 años con vos.',
+    category: 'situacion_relacion',
+    difficulty: 5,
+    ideal_examples: [
+      'Calma: "Necesito tiempo. Esto es información grande y guardada por 2 años."',
+      'Sin reacción inmediata. Tomas días o semanas para procesar y decidir.',
+      'No tomas decisión a calor del momento. Tampoco "como si nada". El silencio de 2 años habla.',
+    ],
+  },
+  {
+    scenario: 'Un grupo violento te identifica como objetivo y entra a tu casa mientras estás solo.',
+    category: 'situacion_intimidacion',
+    difficulty: 5,
+    ideal_examples: [
+      'Calma absoluta: "Llévense lo que quieran. No voy a interferir." Manos visibles.',
+      'No miras a los ojos. Movimientos lentos. Entregas todo lo material que pidan.',
+      'No identifiques rostros si puedes evitarlo. Tu vida y la salida ilesa es la única meta.',
     ],
   },
 ]

@@ -582,9 +582,9 @@ async function pgDeleteDocument(docId) {
 
 // ── CUSTOM FACTS (saveinfo) ──
 
-// Límite suave por target: si pasa de N facts, borra los más viejos.
-// 2000 es un balance entre 'mucha info' y mantener performance + claridad.
-// Postgres aguanta sin problema, pero los facts viejos pierden relevancia.
+// Límite suave por target: cuando llega a 2000, se borran los más viejos
+// para mantener calidad. Postgres aguanta más, pero los facts antiguos
+// pierden relevancia y el AI prompt no debería procesar miles.
 const CUSTOM_FACTS_CAP_PER_TARGET = 2000
 
 async function pgInsertCustomFact({ scope, targetKey, content, addedBy }) {
@@ -673,16 +673,31 @@ async function pgSeedShitTests(scenarios) {
   } catch (e) { console.log('pgSeedShitTests error:', e.message); return 0 }
 }
 
-async function pgGetRandomShitTest(excludeIds = []) {
+async function pgGetRandomShitTest(excludeIds = [], targetDifficulty = null) {
   if (!isEnabled()) return null
   try {
-    const exclude = excludeIds?.length ? `AND id NOT IN (${excludeIds.map((_,i) => '$'+(i+1)).join(',')})` : ''
+    const params = [...(excludeIds || [])]
+    let where = '1=1'
+    if (excludeIds?.length) {
+      where += ` AND id NOT IN (${excludeIds.map((_,i) => '$'+(i+1)).join(',')})`
+    }
+    // Si hay dificultad target, filtramos por ±1 alrededor de ella
+    if (targetDifficulty != null && targetDifficulty >= 1 && targetDifficulty <= 5) {
+      const minDiff = Math.max(1, targetDifficulty - 1)
+      const maxDiff = Math.min(5, targetDifficulty + 1)
+      params.push(minDiff, maxDiff)
+      where += ` AND difficulty BETWEEN $${params.length - 1} AND $${params.length}`
+    }
     const res = await query(
       `SELECT id, scenario, category, ideal_examples, difficulty FROM shit_tests
-       WHERE 1=1 ${exclude}
+       WHERE ${where}
        ORDER BY RANDOM() LIMIT 1`,
-      excludeIds || []
+      params
     )
+    // Fallback: si no encontró con esa dificultad, traer cualquiera
+    if (!res?.rows?.[0] && targetDifficulty) {
+      return pgGetRandomShitTest(excludeIds, null)
+    }
     return res?.rows?.[0] || null
   } catch (e) { console.log('pgGetRandomShitTest:', e.message); return null }
 }

@@ -2656,9 +2656,9 @@ async function userKnowledgeBlock(query, opts = {}) {
   if (p.notes?.length) lines.push(`- Notas: ${p.notes.slice(-5).join(' | ')}`)
   if (p.previousNames?.length) lines.push(`- También se ha llamado: ${p.previousNames.slice(-3).join(', ')}`)
   // Custom facts desde la DB — cap configurable
-  // 20 para display/AI inject (suficiente para contexto sin saturar prompt)
-  // 100+ para vista profunda (/quien completo)
-  const factsLimit = opts.factsLimit || 20
+  // 50 por default. El usuario puede pedir más con "trayendo N" en !
+  // o /quien Juan completo trae 1000.
+  const factsLimit = opts.factsLimit || 50
   if (found.jid) {
     const k = found.jid.split('@')[0].split(':')[0]
     try {
@@ -7486,17 +7486,28 @@ const botHasPic = await botHasProfilePic(sock)
     // buscar en la DB de perfiles globales e inyectar info al system prompt.
     try {
       const mentionedNames = extractMentionedNames(chatMsg)
+      // Detectar si el usuario pidió cantidad específica de facts
+      // Ejemplos: "trayendo 100 facts", "con 200 datos", "los últimos 50"
+      let requestedLimit = 50
+      const limitMatch = chatMsg.match(/\b(?:trayendo|con|con\s+los|los|trae|trae\s+los|de|incluye|con\s+todos\s+los)?\s*(\d{2,4})\s*(?:facts?|datos?|cosas?|info|informaci[oó]n)\b/i)
+      if (limitMatch && limitMatch[1]) {
+        const n = parseInt(limitMatch[1], 10)
+        if (n >= 5 && n <= 1000) {
+          requestedLimit = n
+          console.log(`🧠 Usuario pidió ${n} facts para el contexto`)
+        }
+      }
       if (mentionedNames.length > 0) {
         const blocks = []
-        for (const name of mentionedNames.slice(0, 3)) { // max 3 para no inflar prompt
-          const block = await userKnowledgeBlock(name)
+        for (const name of mentionedNames.slice(0, 3)) {
+          const block = await userKnowledgeBlock(name, { recentLimit: 30, factsLimit: requestedLimit })
           if (block) blocks.push(block)
           else blocks.push(`📋 No tengo información sobre "${name}" en mi base de datos. Si nunca ha interactuado conmigo, responde con honestidad que no lo conoces.`)
         }
         if (blocks.length > 0) {
           SYSTEM_PROMPT += '\n\n🧠 BASE DE CONOCIMIENTO DE USUARIOS MENCIONADOS:\n' + blocks.join('\n\n') +
             '\n\n⚠️ Usa esta info para responder con conocimiento real. NO inventes datos si no están aquí.'
-          console.log(`🧠 Inyectado conocimiento de: ${mentionedNames.join(', ')}`)
+          console.log(`🧠 Inyectado conocimiento de: ${mentionedNames.join(', ')} (limit=${requestedLimit})`)
         }
       }
     } catch (e) { console.log('Error inyectando user knowledge:', e.message) }
@@ -8960,7 +8971,7 @@ if (comando === 'saveinfo' || comando === 'guardarinfo' || comando === 'inyectar
     })
     if (!id) { await sock.sendMessage(from, { text: '😔 No pude guardar (¿Postgres apagado?).' }, sendOptions()); return }
     const total = await storage.countCustomFacts({ scope: 'group', targetKey: from })
-    const capInfo = total >= 1950 ? `\n_⚠️ Cerca del límite de 2000 facts. Los más viejos se borrarán automáticamente._` : ''
+    const capInfo = total >= 950 ? `\n_⚠️ Cerca del límite de 1000 facts. Los más viejos se borrarán automáticamente._` : ''
     await sock.sendMessage(from, { text: `✅ Guardé info sobre el grupo en la DB (id ${id}, total ${total}).\n_Lo recordaré como conocimiento propio._${capInfo}` }, sendOptions())
     return
   }
@@ -8976,7 +8987,7 @@ if (comando === 'saveinfo' || comando === 'guardarinfo' || comando === 'inyectar
     if (!id) { await sock.sendMessage(from, { text: '😔 No pude guardar (¿Postgres apagado?).' }, sendOptions()); return }
     const total = await storage.countCustomFacts({ scope: 'user', targetKey: k })
     const display = getBestDisplayName(target, { meta })
-    const capInfo = total >= 1950 ? `\n_⚠️ Cerca del límite de 2000 facts. Los más viejos se borrarán automáticamente._` : ''
+    const capInfo = total >= 950 ? `\n_⚠️ Cerca del límite de 1000 facts. Los más viejos se borrarán automáticamente._` : ''
     await sock.sendMessage(from, { text: `✅ Guardé info sobre *${display}* en la DB (id ${id}, total ${total}).\n_La recordaré como conocimiento propio._${capInfo}`, mentions: [target] }, sendOptions())
     return
   }
@@ -11324,8 +11335,11 @@ if (comando === 'shitest' || comando === 'shittest' || comando === 'sht' || coma
       return
     }
     const emoji = stats.avg_score >= 8 ? '👑' : stats.avg_score >= 6 ? '🔥' : stats.avg_score >= 4 ? '😐' : '💀'
+    const profile = getUserProfile(sender)
+    const level = typeof profile.shitTestLevel === 'number' ? profile.shitTestLevel : 1
+    const levelEmoji = level >= 5 ? '💀' : level >= 4 ? '🔴' : level >= 3 ? '🟠' : level >= 2 ? '🟡' : '🟢'
     await sock.sendMessage(from, {
-      text: `📊 *Stats de ${display}*\n\n${emoji} *Promedio:* ${stats.avg_score}/10\n🏆 *Mejor:* ${stats.best_score}/10\n💀 *Peor:* ${stats.worst_score}/10\n📋 *Total respondidos:* ${stats.total}`,
+      text: `📊 *Stats de ${display}*\n\n${emoji} *Promedio:* ${stats.avg_score}/10\n🏆 *Mejor:* ${stats.best_score}/10\n💀 *Peor:* ${stats.worst_score}/10\n📋 *Total respondidos:* ${stats.total}\n\n${levelEmoji} *Nivel actual:* ${level}/5`,
       mentions: [sender]
     }, sendOptions())
     return
@@ -11342,18 +11356,24 @@ if (comando === 'shitest' || comando === 'shittest' || comando === 'sht' || coma
   // Default: empezar un test nuevo
   try {
     const userKey = safeNormalizeJid(sender)
+    // Dificultad adaptativa: empieza en 1, sube cuando respondes bien
+    const profile = getUserProfile(sender)
+    if (typeof profile.shitTestLevel !== 'number') profile.shitTestLevel = 1
+    const currentLevel = Math.max(1, Math.min(5, profile.shitTestLevel))
+
     // Excluir los últimos 20 que ya respondió (para no repetir)
     const pastIds = await storage.getUserPastTestIds(userKey, 20)
-    const test = await storage.getRandomShitTest(pastIds)
+    const test = await storage.getRandomShitTest(pastIds, currentLevel)
     if (!test) {
       await sock.sendMessage(from, { text: '😔 No hay tests disponibles. ¿Postgres no tiene la tabla seedeada?' }, sendOptions())
       return
     }
     await storage.startShitTestSession({ userJid: userKey, testId: test.id, groupJid: from })
     const display = getBestDisplayName(sender, { meta })
-    const diffEmoji = test.difficulty >= 3 ? '🔴' : test.difficulty >= 2 ? '🟡' : '🟢'
+    const diffEmoji = test.difficulty >= 5 ? '💀' : test.difficulty >= 4 ? '🔴' : test.difficulty >= 3 ? '🟠' : test.difficulty >= 2 ? '🟡' : '🟢'
+    const levelInfo = currentLevel < 5 ? `\n_📈 Tu nivel actual: ${currentLevel}/5 — responde bien y sube_` : `\n_👑 Estás en el nivel MÁXIMO (5/5). Ya eres maestro._`
     await sock.sendMessage(from, {
-      text: `🎯 *SHIT TEST PARA ${display.toUpperCase()}*\n\n${diffEmoji} *Categoría:* ${test.category} · *Dificultad:* ${test.difficulty}/3\n\n💬 *Situación:*\n_"${test.scenario}"_\n\n👉 *Responde con lo que dirías en esa situación.*\nTienes 30 minutos.\n\n_(usa /shitest skip para saltarlo)_`,
+      text: `🎯 *SHIT TEST PARA ${display.toUpperCase()}*\n\n${diffEmoji} *Categoría:* ${test.category} · *Dificultad:* ${test.difficulty}/5${levelInfo}\n\n💬 *Situación:*\n_"${test.scenario}"_\n\n👉 *Responde con lo que dirías o harías en esa situación.*\nTienes 30 minutos.\n\n_(usa /shitest skip para saltarlo)_`,
       mentions: [sender]
     }, sendOptions())
   } catch (e) {
@@ -11440,8 +11460,28 @@ Califica.`
     })
     await storage.endShitTestSession(userKey)
 
+    // ── Ajustar dificultad adaptativa ──
+    // nota >= 7 → sube 1 nivel (max 5)
+    // nota <= 4 → baja 1 nivel (min 1)
+    // 5-6 → se mantiene
+    const profile = getUserProfile(sender)
+    const oldLevel = typeof profile.shitTestLevel === 'number' ? profile.shitTestLevel : 1
+    let newLevel = oldLevel
+    let levelChange = ''
+    if (score >= 7 && oldLevel < 5) {
+      newLevel = oldLevel + 1
+      levelChange = `\n\n📈 *Subes al nivel ${newLevel}/5* — los próximos tests serán más difíciles`
+    } else if (score <= 4 && oldLevel > 1) {
+      newLevel = oldLevel - 1
+      levelChange = `\n\n📉 *Bajas al nivel ${newLevel}/5* — los próximos tests serán más suaves`
+    } else if (newLevel === 5 && score >= 7) {
+      levelChange = `\n\n👑 *Mantienes el nivel máximo (5/5)*`
+    }
+    profile.shitTestLevel = newLevel
+    await saveUserMemory()
+
     await sock.sendMessage(from, {
-      text: `🎯 *RESULTADO de ${display}* ${scoreEmoji}\n\n💬 *Tu respuesta:*\n_"${replyText.trim().slice(0, 200)}"_\n\n${raw}\n\n_Usa /shitest para otra ronda · /shitest stats para tu promedio_`,
+      text: `🎯 *RESULTADO de ${display}* ${scoreEmoji}\n\n💬 *Tu respuesta:*\n_"${replyText.trim().slice(0, 200)}"_\n\n${raw}${levelChange}\n\n_Usa /shitest para otra ronda · /shitest stats para tu promedio_`,
       mentions: [sender],
     }, sendOptions())
     return true
