@@ -447,6 +447,11 @@ function extractSummarizeQuery(text, hasQuotedDocument, hasQuotedText, youtubeUr
 // ============================================================
 // Las más recientes ARRIBA. Mantener máx 15 para que el mensaje sea legible.
 const RECENT_FEATURES = [
+  { fecha: '2026-06-09', emoji: '📚', titulo: 'PDF Q&A con RAG: /indexar (reply a PDF) + /preguntar X. Cita páginas exactas. También vía ! y audio.' },
+  { fecha: '2026-06-09', emoji: '🎨', titulo: '/landing [descripción] genera HTML+CSS+JS completo como ZIP descargable. También vía ! y audio.' },
+  { fecha: '2026-06-09', emoji: '🛡️', titulo: 'Moderación visual con IA: /modnsfw /modgore /moddrogas /modarmas con niveles off/warn/delete/kick' },
+  { fecha: '2026-06-09', emoji: '🎙️', titulo: 'Audio mención al bot ahora pasa por TODO el flujo ! — reply a PDF/foto/audio/link, descarga, Q&A, etc.' },
+  { fecha: '2026-06-09', emoji: '👮', titulo: '/admindelete on/off anuncia cuando un admin borra mensaje de otro (separado de /antidelete)' },
   { fecha: '2026-06-09', emoji: '🧠', titulo: 'Base de datos: el bot recuerda cada mensaje (texto y audio) de cada usuario en todos los grupos.' },
   { fecha: '2026-06-09', emoji: '📊', titulo: 'Estadísticas profundas (/miperfil): palabras top, hora pico, vibra, emojis favoritos, top interacciones' },
   { fecha: '2026-06-09', emoji: '🌙', titulo: 'Resumen automático diario a las 23:00 del grupo (admin: /resumendiario on|off|test)' },
@@ -9205,9 +9210,19 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
 /perfil — tu perfil completo
 /karma — tu karma
 
+*🆕 NUEVAS POTENTES*
+/landing [descripción] — Genera landing page (ZIP)
+/indexar + /preguntar — Q&A sobre PDFs con citas
+/quien [nombre] — Lo que sé sobre alguien
+/miperfil — Stats profundos del usuario
+/actividad — Activos + inactivos del día
+/modnsfw|gore|drogas|armas [off|warn|delete|kick] — Moderación visual IA
+
 *💬 HABLAR CON EL BOT*
 • Comienza con *!* o menciona al bot
-• Responde fotos/audios/videos con *!*
+• Responde fotos/audios/videos/PDFs con *!*
+• 🎙️ Mandá audio mencionando al bot → entiende y ejecuta lo mismo
+• Pedile en audio "respóndeme hablando" → responde con TTS
 
 *🎮 JUEGOS*
 /adivina /ahorcado /ppt /trivia /8ball
@@ -9217,6 +9232,7 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
 /cerrargrupo /abrirgrupo /antilink /antiflood
 /modo18 on/off  /antispam on/off
 /narrador on/off  /juez on/off
+/resumendiario on/off  /admindelete on/off
 
 ━━━━━━━━━━━━━━━━━
 👉 Usa */menucompleto* para ver TODOS los comandos.
@@ -9456,11 +9472,60 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
     `/antiaburrimiento on/off [min] — Despierta grupo muerto\n` +
     `/dramadetector on/off — IA media cuando hay pelea\n` +
     `/weeklyevents on/off — Eventos automáticos semanales\n` +
-    `/antidelete on/off — Anuncia mensajes borrados\n` +
+    `/antidelete on/off — Anuncia cuando alguien borra SU mensaje\n` +
+    `/admindelete on/off — Anuncia cuando ADMIN borra mensaje de otro (default ON)\n` +
     `/gifson — Activar GIFs en este grupo\n` +
     `/gifsoff — Desactivar TODOS los GIFs en este grupo\n` +
     `/caos [min] — Modo caos (Ache o creador del grupo)\n` +
     `/botoffhere · /botonhere — Apagar bot solo en este grupo\n\n` +
+
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `🧠 *BASE DE CONOCIMIENTO IA* — Todos\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/quien [nombre] — Lo que sé sobre alguien\n` +
+    `/quien [nombre] completo — Histórico DB completo\n` +
+    `/sabes · /conoces — Aliases de /quien\n` +
+    `/miperfil [@user] — Stats profundos (palabras top, hora pico, vibra, top interacciones, emojis)\n` +
+    `/misstats · /statsuser · /perfildeep — Aliases\n\n` +
+
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `📊 *ACTIVIDAD DEL GRUPO* — Todos\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/actividad — Activos hoy + TODOS los inactivos (paginado)\n` +
+    `/actividadhoy · /actividaddia — Aliases\n` +
+    `/topactivos [N] — Top N activos\n` +
+    `/resumendiario on|off|test|status — Resumen 23:00 automático (admin)\n` +
+    `/resumendia · /dailysum — Aliases\n\n` +
+
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `📚 *Q&A SOBRE PDFs / DOCS* — Todos\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/indexar (reply a PDF) — Trocea y guarda el documento\n` +
+    `/preguntar [pregunta] — Q&A sobre el doc activo (cita páginas)\n` +
+    `/docs — Ver doc indexado\n` +
+    `/olvidardoc — Eliminar el doc indexado (admin)\n` +
+    `_Aliases: /indexarpdf /estudiar /pregunta /ask /pregunto /documentos /borrardoc_\n` +
+    `_También vía ! y audio: "pregúntale al pdf cuándo vence la garantía"_\n\n` +
+
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `🎨 *GENERADOR DE WEBS* — Todos\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/landing [descripción] — Landing page completa (HTML+CSS+JS) como ZIP\n` +
+    `/web · /pagina · /webify — Aliases\n` +
+    `_Ejemplo: /landing peluquería en Cali, moderna, azul y blanco_\n` +
+    `_También vía ! y audio: "hazme una landing de mi pizzería"_\n\n` +
+
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `🛡️ *MODERACIÓN VISUAL CON IA* — Solo Admins\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/modnsfw [off|warn|delete|kick] — Porno/desnudez\n` +
+    `/modgore [off|warn|delete|kick] — Violencia/sangre\n` +
+    `/moddrogas [off|warn|delete|kick] — Drogas ilegales\n` +
+    `/modarmas [off|warn|delete|kick] — Armas de fuego\n` +
+    `/modlist — Ver estado de las 4 categorías\n` +
+    `/modreset — Apagar todas\n` +
+    `_Aliases: /modporno /modviolencia /moddroga /modarma /modstatus_\n` +
+    `_Cada imagen/video se analiza con vision AI automáticamente_\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `🛠 *MODERACIÓN* — Solo Admins\n` +
