@@ -447,6 +447,9 @@ function extractSummarizeQuery(text, hasQuotedDocument, hasQuotedText, youtubeUr
 // ============================================================
 // Las más recientes ARRIBA. Mantener máx 15 para que el mensaje sea legible.
 const RECENT_FEATURES = [
+  { fecha: '2026-06-10', emoji: '🔒', titulo: '/saveinfo (solo Ache): inyectar info de cualquier user o grupo en la DB. El bot la usa como conocimiento propio.' },
+  { fecha: '2026-06-10', emoji: '🎨', titulo: 'Stickers mejorados: foto LLENA el sticker (no quedan chiquitas con borde) + metadata Botsito V4 / autor.' },
+  { fecha: '2026-06-10', emoji: '👤', titulo: '/quien ahora SIEMPRE muestra el username (no el número). Si nunca habló, sí muestra el número.' },
   { fecha: '2026-06-09', emoji: '📚', titulo: 'PDF Q&A con RAG: /indexar (reply a PDF) + /preguntar X. Cita páginas exactas. También vía ! y audio.' },
   { fecha: '2026-06-09', emoji: '🎨', titulo: '/landing [descripción] genera HTML+CSS+JS completo como ZIP descargable. También vía ! y audio.' },
   { fecha: '2026-06-09', emoji: '🛡️', titulo: 'Moderación visual con IA: /modnsfw /modgore /moddrogas /modarmas con niveles off/warn/delete/kick' },
@@ -2580,11 +2583,10 @@ function getBestDisplayName(jid, opts = {}) {
   return opts.fallback || `@${key}`
 }
 
-function userKnowledgeBlock(query, opts = {}) {
+async function userKnowledgeBlock(query, opts = {}) {
   const found = findUserByName(query)
   if (!found) return null
   const p = found.profile
-  // Usar el helper universal — si no hay nick/name fallback al @número
   const displayName = p.nickname || p.name || (found.jid ? `@${found.jid.split('@')[0].split(':')[0]}` : query)
   const recentLimit = opts.recentLimit || 15
   const lines = [`📋 Información que sé sobre *${displayName}*:`]
@@ -2598,7 +2600,19 @@ function userKnowledgeBlock(query, opts = {}) {
   if (p.dislikes?.length) lines.push(`- No le gusta: ${p.dislikes.slice(-5).join(', ')}`)
   if (p.notes?.length) lines.push(`- Notas: ${p.notes.slice(-5).join(' | ')}`)
   if (p.previousNames?.length) lines.push(`- También se ha llamado: ${p.previousNames.slice(-3).join(', ')}`)
-  if (p.customInfo?.length) lines.push(`- 🔒 *Info personalizada:* ${p.customInfo.slice(-10).join(' | ')}`)
+  // Custom facts desde la DB nueva
+  if (found.jid) {
+    const k = found.jid.split('@')[0].split(':')[0]
+    try {
+      const facts = await storage.getCustomFacts({ scope: 'user', targetKey: k, limit: 20 })
+      if (facts.length > 0) {
+        const factsText = facts.map(f => `  • ${f.content}`).join('\n')
+        lines.push(`- 🔒 *Info especial guardada:*\n${factsText}`)
+      }
+    } catch {}
+  }
+  // Custom facts legacy del JSON (compatibilidad)
+  if (p.customInfo?.length) lines.push(`- 🔒 *Info personalizada (legacy):* ${p.customInfo.slice(-10).join(' | ')}`)
   if (p.recentMessages?.length) {
     const recent = p.recentMessages.slice(-recentLimit).map(m => `  • "${m.text.slice(0, 150)}"`).join('\n')
     lines.push(`- Cosas que ha dicho recientemente:\n${recent}`)
@@ -2615,10 +2629,16 @@ async function userKnowledgeBlockDeep(query, opts = {}) {
   if (!found) return null
   const limit = opts.limit || 100
   const p = found.profile
-  const nick = p.nickname || p.name || query
+  const nick = p.nickname || p.name || (found.jid ? `@${found.jid.split('@')[0].split(':')[0]}` : query)
   const totalCount = await storage.countUserMessages(found.jid).catch(() => 0)
   const msgs = await storage.loadUserMessages(found.jid, limit).catch(() => [])
-  const lines = [`📋 Información profunda sobre ${nick}:`]
+  // Custom facts desde la DB
+  let customFacts = []
+  if (found.jid) {
+    const k = found.jid.split('@')[0].split(':')[0]
+    try { customFacts = await storage.getCustomFacts({ scope: 'user', targetKey: k, limit: 50 }) } catch {}
+  }
+  const lines = [`📋 Información profunda sobre *${nick}*:`]
   if (found.jid) lines.push(`- Número: ${found.jid.split('@')[0]}`)
   if (p.interactions) lines.push(`- Interacciones conmigo: ${p.interactions}`)
   lines.push(`- Mensajes totales registrados: ${totalCount}`)
@@ -2630,6 +2650,11 @@ async function userKnowledgeBlockDeep(query, opts = {}) {
   if (p.dislikes?.length) lines.push(`- No le gusta: ${p.dislikes.slice(-5).join(', ')}`)
   if (p.notes?.length) lines.push(`- Notas: ${p.notes.slice(-5).join(' | ')}`)
   if (p.previousNames?.length) lines.push(`- También se ha llamado: ${p.previousNames.slice(-3).join(', ')}`)
+  if (customFacts.length > 0) {
+    const factsText = customFacts.map(f => `  • ${f.content}`).join('\n')
+    lines.push(`- 🔒 *Info especial guardada (DB):*\n${factsText}`)
+  }
+  if (p.customInfo?.length) lines.push(`- 🔒 Info personalizada (legacy): ${p.customInfo.slice(-10).join(' | ')}`)
   if (msgs.length > 0) {
     const lines2 = msgs.slice(-50).map(m => {
       const tag = m.type === 'audio' ? '🎙️' : '💬'
@@ -7340,7 +7365,7 @@ const botHasPic = await botHasProfilePic(sock)
       if (mentionedNames.length > 0) {
         const blocks = []
         for (const name of mentionedNames.slice(0, 3)) { // max 3 para no inflar prompt
-          const block = userKnowledgeBlock(name)
+          const block = await userKnowledgeBlock(name)
           if (block) blocks.push(block)
           else blocks.push(`📋 No tengo información sobre "${name}" en mi base de datos. Si nunca ha interactuado conmigo, responde con honestidad que no lo conoces.`)
         }
@@ -8745,61 +8770,72 @@ if (comando === 'miperfil' || comando === 'misstats' || comando === 'statsuser' 
 // El bot NUNCA debe decir "Ache me dijo X" — actúa como si fuera conocimiento propio.
 // ════════════════════════════════════════════════════════════
 if (comando === 'saveinfo' || comando === 'guardarinfo' || comando === 'inyectar' || comando === 'recordarsobre') {
-  // SOLO Ache (creator del bot) puede hacer esto
   if (!isAcheJid(sender) && !isOwner) {
     await sock.sendMessage(from, { text: '🔒 Solo el creador del bot puede usar este comando.' }, sendOptions())
     return
   }
-  // Sintaxis: /saveinfo @usuario <info>  o  /saveinfo grupo <info>
   if (!argText || argText.length < 5) {
     await sock.sendMessage(from, {
-      text: '🧠 *Inyectar info (solo Ache)*\n\n*Sintaxis:*\n• /saveinfo @user [info que quieres recordar]\n• /saveinfo grupo [info sobre este grupo]\n• /saveinfo nick @user [nuevo apodo]\n\n*Ejemplos:*\n/saveinfo @juan le encanta el fútbol y es de Cali\n/saveinfo @maria estudia medicina en la Javeriana\n/saveinfo grupo este es el grupo de amigos del barrio\n/saveinfo nick @573145... Pancho\n\n_El bot recordará esto como conocimiento propio sin mencionarme._'
+      text: '🧠 *Inyectar info en la DB (solo Ache)*\n\n*Sintaxis:*\n• /saveinfo @user [info]\n• /saveinfo grupo [info]\n• /saveinfo nick @user [nuevo apodo]\n• /saveinfo verinfo @user — ver info guardada\n\n*Ejemplos:*\n/saveinfo @juan le encanta el fútbol y es de Cali\n/saveinfo grupo este es el grupo de amigos del barrio\n/saveinfo nick @573145... Pancho\n\n_Se guarda en Postgres y el bot la recordará como conocimiento propio._'
     }, sendOptions())
     return
   }
 
-  // Subcomando nick: cambiar el apodo de un usuario directamente
+  // Subcomando nick: cambiar el apodo (esto va a userMemory, no a custom_facts)
   if ((args[0] || '').toLowerCase() === 'nick' && target) {
     const nickValue = args.slice(2).join(' ').trim() || argText.replace(/^nick\s+@?\S+\s+/, '').trim()
-    if (!nickValue || nickValue.length < 2) {
-      await sock.sendMessage(from, { text: 'Uso: /saveinfo nick @user nuevoApodo' }, sendOptions())
-      return
-    }
+    if (!nickValue || nickValue.length < 2) { await sock.sendMessage(from, { text: 'Uso: /saveinfo nick @user nuevoApodo' }, sendOptions()); return }
     const profile = getUserProfile(target)
     profile.nickname = nickValue
-    saveUserMemory()
+    await saveUserMemory()
     const display = getBestDisplayName(target, { meta })
-    await sock.sendMessage(from, { text: `✅ Apodo de ${display} cambiado a *${nickValue}*. Lo recordaré siempre.`, mentions: [target] }, sendOptions())
+    await sock.sendMessage(from, { text: `✅ Apodo de ${display} → *${nickValue}*. Guardado en DB.`, mentions: [target] }, sendOptions())
     return
   }
 
-  // Sobre el GRUPO
+  // Subcomando verinfo: lista lo guardado
+  if ((args[0] || '').toLowerCase() === 'verinfo') {
+    if (target) {
+      const k = (resolvePhoneJid(target) || target).split('@')[0].split(':')[0]
+      const facts = await storage.getCustomFacts({ scope: 'user', targetKey: k, limit: 100 })
+      const display = getBestDisplayName(target, { meta })
+      if (!facts.length) { await sock.sendMessage(from, { text: `📋 No hay info guardada sobre *${display}*.`, mentions: [target] }, sendOptions()); return }
+      const lines = facts.map((f, i) => `${i + 1}. _${f.content}_ (${new Date(f.created_at).toLocaleDateString('es-CO')})`).join('\n')
+      await sock.sendMessage(from, { text: `📋 *Info guardada sobre ${display}* (${facts.length}):\n\n${lines}`, mentions: [target] }, sendOptions())
+      return
+    }
+    if (/grupo/i.test(argText)) {
+      const facts = await storage.getCustomFacts({ scope: 'group', targetKey: from, limit: 100 })
+      if (!facts.length) { await sock.sendMessage(from, { text: '📋 No hay info guardada sobre este grupo.' }, sendOptions()); return }
+      const lines = facts.map((f, i) => `${i + 1}. _${f.content}_ (${new Date(f.created_at).toLocaleDateString('es-CO')})`).join('\n')
+      await sock.sendMessage(from, { text: `📋 *Info guardada sobre el grupo* (${facts.length}):\n\n${lines}` }, sendOptions())
+      return
+    }
+  }
+
+  // Guardar info de GRUPO
   if (!target && /^grupo\b/i.test(argText)) {
     const info = argText.replace(/^grupo\s+/i, '').trim()
     if (!info) { await sock.sendMessage(from, { text: 'Falta la info después de "grupo"' }, sendOptions()); return }
-    const state = getGroupState(from)
-    if (!Array.isArray(state.customInfo)) state.customInfo = []
-    state.customInfo.push(info.slice(0, 500))
-    if (state.customInfo.length > 50) state.customInfo = state.customInfo.slice(-50)
-    saveGroupState()
-    await sock.sendMessage(from, { text: `✅ Guardé info sobre este grupo. Lo recordaré.` }, sendOptions())
+    const id = await storage.insertCustomFact({
+      scope: 'group', targetKey: from, content: info, addedBy: safeNormalizeJid(sender),
+    })
+    if (!id) { await sock.sendMessage(from, { text: '😔 No pude guardar (¿Postgres apagado?).' }, sendOptions()); return }
+    await sock.sendMessage(from, { text: `✅ Guardé info sobre el grupo en la DB (id ${id}).\n_Lo recordaré como conocimiento propio._` }, sendOptions())
     return
   }
 
-  // Sobre un USUARIO
+  // Guardar info de USUARIO
   if (target) {
     const info = argText.replace(/^@?\S+\s*/, '').trim()
-    if (!info || info.length < 3) {
-      await sock.sendMessage(from, { text: 'Falta la info después de la mención' }, sendOptions())
-      return
-    }
-    const profile = getUserProfile(target)
-    if (!Array.isArray(profile.customInfo)) profile.customInfo = []
-    profile.customInfo.push(info.slice(0, 500))
-    if (profile.customInfo.length > 50) profile.customInfo = profile.customInfo.slice(-50)
-    saveUserMemory()
+    if (!info || info.length < 3) { await sock.sendMessage(from, { text: 'Falta la info después de la mención' }, sendOptions()); return }
+    const k = (resolvePhoneJid(target) || target).split('@')[0].split(':')[0]
+    const id = await storage.insertCustomFact({
+      scope: 'user', targetKey: k, content: info, addedBy: safeNormalizeJid(sender),
+    })
+    if (!id) { await sock.sendMessage(from, { text: '😔 No pude guardar (¿Postgres apagado?).' }, sendOptions()); return }
     const display = getBestDisplayName(target, { meta })
-    await sock.sendMessage(from, { text: `✅ Info guardada sobre *${display}*. La recordaré como conocimiento propio.`, mentions: [target] }, sendOptions())
+    await sock.sendMessage(from, { text: `✅ Guardé info sobre *${display}* en la DB (id ${id}).\n_La recordaré como conocimiento propio._`, mentions: [target] }, sendOptions())
     return
   }
 
@@ -8813,18 +8849,15 @@ if (comando === 'olvidarinfo' || comando === 'borrarinfo') {
     return
   }
   if (target) {
-    const profile = getUserProfile(target)
-    profile.customInfo = []
-    saveUserMemory()
+    const k = (resolvePhoneJid(target) || target).split('@')[0].split(':')[0]
+    const count = await storage.deleteCustomFactsForTarget({ scope: 'user', targetKey: k })
     const display = getBestDisplayName(target, { meta })
-    await sock.sendMessage(from, { text: `🗑️ Borrada toda la info personalizada de *${display}*.`, mentions: [target] }, sendOptions())
+    await sock.sendMessage(from, { text: `🗑️ Borradas ${count} entradas custom de *${display}*.`, mentions: [target] }, sendOptions())
     return
   }
   if (/grupo/i.test(argText)) {
-    const state = getGroupState(from)
-    state.customInfo = []
-    saveGroupState()
-    await sock.sendMessage(from, { text: '🗑️ Borrada toda la info personalizada del grupo.' }, sendOptions())
+    const count = await storage.deleteCustomFactsForTarget({ scope: 'group', targetKey: from })
+    await sock.sendMessage(from, { text: `🗑️ Borradas ${count} entradas custom del grupo.` }, sendOptions())
     return
   }
   await sock.sendMessage(from, { text: 'Uso: /olvidarinfo @user  o  /olvidarinfo grupo' }, sendOptions())
@@ -8873,7 +8906,7 @@ if (comando === 'quien' || comando === 'quién' || comando === 'sabes' || comand
     await sock.sendMessage(from, { text: '🔎 *Buscando histórico completo en la base de datos...*' }, sendOptions())
     block = await userKnowledgeBlockDeep(nameToSearch, { limit: 200 })
   } else {
-    block = userKnowledgeBlock(nameToSearch, { recentLimit: 20 })
+    block = await userKnowledgeBlock(nameToSearch, { recentLimit: 20 })
   }
   if (!block) {
     await sock.sendMessage(from, {
@@ -9684,11 +9717,22 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `🧠 *BASE DE CONOCIMIENTO IA* — Todos\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/quien [nombre] — Lo que sé sobre alguien\n` +
+    `/quien [nombre] — Lo que sé sobre alguien (incluye custom facts)\n` +
     `/quien [nombre] completo — Histórico DB completo\n` +
     `/sabes · /conoces — Aliases de /quien\n` +
     `/miperfil [@user] — Stats profundos (palabras top, hora pico, vibra, top interacciones, emojis)\n` +
     `/misstats · /statsuser · /perfildeep — Aliases\n\n` +
+
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `🔒 *MEMORIA INYECTADA — Solo Ache*\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/saveinfo @user [info] — Guardar info de un user en la DB\n` +
+    `/saveinfo grupo [info] — Guardar info del grupo\n` +
+    `/saveinfo nick @user [nuevo] — Cambiar apodo\n` +
+    `/saveinfo verinfo @user — Ver info guardada\n` +
+    `/olvidarinfo @user|grupo — Borrar info\n` +
+    `_Aliases: /guardarinfo /inyectar /recordarsobre /borrarinfo_\n` +
+    `_La info va a tabla custom_facts en Postgres y el bot la usa como conocimiento propio._\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `📊 *ACTIVIDAD DEL GRUPO* — Todos\n` +

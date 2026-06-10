@@ -137,6 +137,18 @@ CREATE TABLE IF NOT EXISTS document_chunks (
   text TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS document_chunks_doc_idx ON document_chunks(doc_id, chunk_idx);
+
+-- Conocimiento personalizado inyectado por el creador (Ache).
+-- El bot lo lee como si fuera memoria propia. No se borra al actualizar el perfil.
+CREATE TABLE IF NOT EXISTS custom_facts (
+  id BIGSERIAL PRIMARY KEY,
+  scope TEXT NOT NULL,         -- 'user' | 'group'
+  target_key TEXT NOT NULL,    -- jid del user O group_jid
+  content TEXT NOT NULL,
+  added_by TEXT,               -- jid de quien lo agregó (siempre Ache)
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS custom_facts_scope_target_idx ON custom_facts(scope, target_key);
 `
 
 async function ensureSchema() {
@@ -536,6 +548,48 @@ async function pgDeleteDocument(docId) {
   } catch { return false }
 }
 
+// ── CUSTOM FACTS (saveinfo) ──
+
+async function pgInsertCustomFact({ scope, targetKey, content, addedBy }) {
+  if (!isEnabled() || !targetKey || !content) return null
+  try {
+    const res = await query(
+      `INSERT INTO custom_facts (scope, target_key, content, added_by) VALUES ($1,$2,$3,$4) RETURNING id`,
+      [scope, targetKey, String(content).slice(0, 2000), addedBy || null]
+    )
+    return res?.rows?.[0]?.id || null
+  } catch (e) { console.log('pgInsertCustomFact error:', e.message); return null }
+}
+
+async function pgGetCustomFacts({ scope, targetKey, limit = 50 }) {
+  if (!isEnabled() || !targetKey) return []
+  try {
+    const res = await query(
+      `SELECT id, content, added_by, created_at FROM custom_facts
+       WHERE scope = $1 AND target_key = $2
+       ORDER BY created_at DESC LIMIT $3`,
+      [scope, targetKey, Math.min(limit, 500)]
+    )
+    return res?.rows || []
+  } catch { return [] }
+}
+
+async function pgDeleteCustomFactsForTarget({ scope, targetKey }) {
+  if (!isEnabled() || !targetKey) return 0
+  try {
+    const res = await query(`DELETE FROM custom_facts WHERE scope = $1 AND target_key = $2`, [scope, targetKey])
+    return res?.rowCount || 0
+  } catch (e) { console.log('pgDeleteCustomFactsForTarget:', e.message); return 0 }
+}
+
+async function pgDeleteCustomFactById(id) {
+  if (!isEnabled() || !id) return false
+  try {
+    await query(`DELETE FROM custom_facts WHERE id = $1`, [id])
+    return true
+  } catch { return false }
+}
+
 module.exports = {
   isEnabled,
   getPool,
@@ -549,4 +603,5 @@ module.exports = {
   pgLoadChatMemory, pgSaveChatMemory,
   pgAppendUserMessage, pgLoadUserMessages, pgSearchUserMessages, pgCountUserMessages,
   pgInsertDocument, pgGetLatestDocument, pgGetDocumentChunks, pgDeleteDocument,
+  pgInsertCustomFact, pgGetCustomFacts, pgDeleteCustomFactsForTarget, pgDeleteCustomFactById,
 }

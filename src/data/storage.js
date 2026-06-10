@@ -218,6 +218,43 @@ async function deleteDocument(docId) {
   return pg.pgDeleteDocument(docId)
 }
 
+// ── CUSTOM FACTS (saveinfo) ──
+// Fallback JSON: { "user:JID": [{content, ts}, ...], "group:JID": [...] }
+async function insertCustomFact(fact) {
+  if (usingPg()) return pg.pgInsertCustomFact(fact)
+  try {
+    const all = await loadJson(FILES.userMessages.replace('user_messages', 'custom_facts'), {})
+    const key = `${fact.scope}:${fact.targetKey}`
+    if (!all[key]) all[key] = []
+    all[key].push({ content: String(fact.content).slice(0, 2000), addedBy: fact.addedBy, ts: Date.now() })
+    if (all[key].length > 100) all[key] = all[key].slice(-100)
+    await saveJson(FILES.userMessages.replace('user_messages', 'custom_facts'), all)
+    return Date.now()
+  } catch { return null }
+}
+
+async function getCustomFacts({ scope, targetKey, limit = 50 }) {
+  if (usingPg()) return pg.pgGetCustomFacts({ scope, targetKey, limit })
+  try {
+    const all = await loadJson(FILES.userMessages.replace('user_messages', 'custom_facts'), {})
+    const arr = all[`${scope}:${targetKey}`] || []
+    return arr.slice(-limit).map(x => ({ content: x.content, added_by: x.addedBy, created_at: new Date(x.ts).toISOString() }))
+  } catch { return [] }
+}
+
+async function deleteCustomFactsForTarget({ scope, targetKey }) {
+  if (usingPg()) return pg.pgDeleteCustomFactsForTarget({ scope, targetKey })
+  try {
+    const fp = FILES.userMessages.replace('user_messages', 'custom_facts')
+    const all = await loadJson(fp, {})
+    const key = `${scope}:${targetKey}`
+    const count = (all[key] || []).length
+    delete all[key]
+    await saveJson(fp, all)
+    return count
+  } catch { return 0 }
+}
+
 module.exports = {
   DATA_DIR,
   FILES,
@@ -231,5 +268,6 @@ module.exports = {
   loadChatMemory, saveChatMemory,
   appendUserMessage, loadUserMessages, searchUserMessages, countUserMessages,
   insertDocument, getLatestDocument, getDocumentChunks, deleteDocument,
+  insertCustomFact, getCustomFacts, deleteCustomFactsForTarget,
   usingPg,
 }
