@@ -155,10 +155,18 @@ function detectCommandIntent(text, knownCommands) {
   }
 
   // ── GENERAR LANDING / WEB ──
-  // "hazme una landing de X", "genera web para Y", "hazme una pagina de mi pizzería"
-  m = t.match(/\b(?:hazme|genera(?:me)?|crea(?:me)?|dise[ñn]a(?:me)?|quiero|necesito)\s+(?:una?\s+)?(?:landing(?:\s+page)?|p[aá]gina(?:\s+web)?|web(?:site)?|sitio(?:\s+web)?)\s+(?:para|de|sobre)\s+(.+)$/i)
-  if (m && m[1] && m[1].trim().length >= 5) {
-    return { command: 'landing', args: m[1].trim().slice(0, 300) }
+  // Acepta varias formas:
+  // "hazme/genera/crea/quiero una landing/pagina/web para/de/sobre X"
+  // "quiero que me generes una pagina web para mi peluquería"
+  // "necesito una landing de fitness"
+  m = t.match(/\b(?:hazme|h[aá]zme|genera(?:me)?|cr[ée]a(?:me)?|cr[ée]ame|dise[ñn]a(?:me)?|quiero|necesito|q(?:ue|ué)\s+me\s+(?:hagas|generes|crees|dise[ñn]es))\s+(?:que\s+me\s+\w+\s+)?(?:una?\s+)?(?:landing(?:\s+page)?|p[aá]gina(?:\s+web)?|web(?:site)?|sitio(?:\s+web)?)\s*(?:para|de|sobre|a|m[ií]a?)?\s*(.+?)[\.\?!]?$/i)
+  if (m && m[1] && m[1].trim().length >= 3) {
+    const desc = m[1].trim()
+    // Filtrar palabras vacías al inicio
+    const cleaned = desc.replace(/^(?:mi|el|la|los|las|un|una|unos|unas)\s+/i, '').trim()
+    if (cleaned.length >= 3) {
+      return { command: 'landing', args: cleaned.slice(0, 300) }
+    }
   }
 
   // ── TEMPBAN / KICK ── conjugaciones de sacar/expulsar/kickear/etc.

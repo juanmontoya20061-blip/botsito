@@ -2542,13 +2542,52 @@ function findUserByName(query) {
  * @param {string} query  Nombre a buscar
  * @returns {string|null} Bloque listo para inyectar en el system prompt o null si no se encontró
  */
+/**
+ * Devuelve el MEJOR nombre para mostrar de un JID en este orden:
+ *   1. nickname guardado en userMemory
+ *   2. name guardado en userMemory (pushName histórico)
+ *   3. pushName del participant en meta del grupo (si fue proporcionado)
+ *   4. fallback al @número si NO se conoce nada
+ *
+ * Usar este helper en TODOS los lugares donde haya que mostrar un usuario.
+ *
+ * @param {string} jid              JID del usuario
+ * @param {object} [opts]
+ * @param {object} [opts.meta]      Group meta para fallback de pushName
+ * @param {string} [opts.fallback]  Override final si nada funciona (default @número)
+ * @returns {string}                Nombre listo para mostrar
+ */
+function getBestDisplayName(jid, opts = {}) {
+  if (!jid) return opts.fallback || '@desconocido'
+  const resolved = resolvePhoneJid(jid) || jid
+  const key = resolved.split('@')[0].split(':')[0]
+  // 1. userMemory
+  const profile = userMemory[key] || {}
+  if (profile.nickname) return profile.nickname
+  if (profile.name) return profile.name
+  // 2. meta participant pushName / notify
+  if (opts.meta?.participants) {
+    const p = opts.meta.participants.find(p => {
+      const pResolved = resolvePhoneJid(p.id) || p.id
+      return pResolved.split('@')[0].split(':')[0] === key
+    })
+    if (p) {
+      const pushName = p.notify || p.verifiedName || p.pushName
+      if (pushName && pushName.length >= 2 && !/^\d+$/.test(pushName)) return pushName
+    }
+  }
+  // 3. Fallback al @número resuelto (NO el LID)
+  return opts.fallback || `@${key}`
+}
+
 function userKnowledgeBlock(query, opts = {}) {
   const found = findUserByName(query)
   if (!found) return null
   const p = found.profile
-  const nick = p.nickname || p.name || query
+  // Usar el helper universal — si no hay nick/name fallback al @número
+  const displayName = p.nickname || p.name || (found.jid ? `@${found.jid.split('@')[0].split(':')[0]}` : query)
   const recentLimit = opts.recentLimit || 15
-  const lines = [`📋 Información que sé sobre ${nick}:`]
+  const lines = [`📋 Información que sé sobre *${displayName}*:`]
   if (found.jid) lines.push(`- Número: ${found.jid.split('@')[0]}`)
   if (p.interactions) lines.push(`- Ha interactuado conmigo ${p.interactions} veces`)
   if (p.lastSeen) {
@@ -2559,6 +2598,7 @@ function userKnowledgeBlock(query, opts = {}) {
   if (p.dislikes?.length) lines.push(`- No le gusta: ${p.dislikes.slice(-5).join(', ')}`)
   if (p.notes?.length) lines.push(`- Notas: ${p.notes.slice(-5).join(' | ')}`)
   if (p.previousNames?.length) lines.push(`- También se ha llamado: ${p.previousNames.slice(-3).join(', ')}`)
+  if (p.customInfo?.length) lines.push(`- 🔒 *Info personalizada:* ${p.customInfo.slice(-10).join(' | ')}`)
   if (p.recentMessages?.length) {
     const recent = p.recentMessages.slice(-recentLimit).map(m => `  • "${m.text.slice(0, 150)}"`).join('\n')
     lines.push(`- Cosas que ha dicho recientemente:\n${recent}`)
@@ -3145,6 +3185,8 @@ const KNOWN_COMMANDS = new Set([
   'indexar','indexarpdf','estudiar','preguntar','pregunta','ask','pregunto','docs','documentos','olvidardoc','borrardoc',
   // generador de landing pages
   'landing','web','pagina','webify','landingmod','landingiterar',
+  // save-info (solo Ache)
+  'saveinfo','guardarinfo','inyectar','recordarsobre','olvidarinfo','borrarinfo',
   // OCULTO del menú a propósito:
   'removeme','sacame','salirme',
 ])
@@ -5130,12 +5172,60 @@ async function downloadViaYtDlp(query, cookiesFile, format = 'mp3') {
 }
 
 // ── STICKER ──────────────────────────────────────────────────
-async function imageToSticker(inputBuffer) {
-  return sharp(inputBuffer)
+async function imageToSticker(inputBuffer, opts = {}) {
+  // 'cover' rellena el 512×512 completo recortando bordes mínimamente.
+  // Sin 'withoutEnlargement' para que las fotos pequeñas se agranden a 512.
+  const webpBuf = await sharp(inputBuffer)
     .rotate()
-    .resize(512, 512, { fit: 'contain', background: { r:0,g:0,b:0,alpha:0 }, withoutEnlargement: true })
-    .webp({ quality: 86, effort: 4})
+    .resize(512, 512, { fit: 'cover', position: 'attention' })
+    .webp({ quality: 90, effort: 5 })
     .toBuffer()
+  // Añadir EXIF metadata para que WhatsApp muestre pack name + autor
+  // al hacer long-press / "info del sticker"
+  return addStickerMetadata(webpBuf, opts)
+}
+
+/**
+ * Añade los metadatos EXIF al WebP del sticker.
+ * WhatsApp muestra: "Pack: <packName> | Autor: <author>"
+ * al hacer info del sticker.
+ *
+ * @param {Buffer} webpBuf  Buffer del WebP ya generado
+ * @param {object} opts
+ * @param {string} [opts.userDisplay]  Nombre del usuario que lo hizo (aparece en la descripción)
+ * @returns {Buffer}        WebP con EXIF embebido
+ */
+async function addStickerMetadata(webpBuf, opts = {}) {
+  try {
+    const webpmux = require('node-webpmux')
+    const img = new webpmux.Image()
+    await img.load(webpBuf)
+    const packName = `Botsito V4 — creador: Ache`
+    const authorName = opts.userDisplay
+      ? `Sticker creado por ${opts.userDisplay} con Botsito V4 (creador del bot: Ache)`
+      : `Creado con Botsito V4 (creador del bot: Ache)`
+    const meta = {
+      'sticker-pack-id': 'botsitov4-' + Math.random().toString(36).slice(2, 10),
+      'sticker-pack-name': packName,
+      'sticker-pack-publisher': 'Ache',
+      'emojis': ['🤖'],
+      'is-avatar-sticker': 0,
+      'android-app-store-link': '',
+      'ios-app-store-link': '',
+      'sticker-pack-publisher-email': '',
+      'sticker-pack-publisher-website': '',
+      'sticker-pack-description': authorName,
+    }
+    const exifAttr = Buffer.from([0x49,0x49,0x2A,0x00,0x08,0x00,0x00,0x00,0x01,0x00,0x41,0x57,0x07,0x00,0x00,0x00,0x00,0x00,0x16,0x00,0x00,0x00])
+    const jsonBuf = Buffer.from(JSON.stringify(meta), 'utf8')
+    const exif = Buffer.concat([exifAttr, jsonBuf])
+    exif.writeUIntLE(jsonBuf.length, 14, 4)
+    img.exif = exif
+    return await img.save(null)
+  } catch (e) {
+    console.log('addStickerMetadata falló (mando sin metadata):', e.message)
+    return webpBuf
+  }
 }
 
 // Sticker de texto personalizado del bot
@@ -8477,7 +8567,7 @@ if (comando === 'roast') {
 - Termina con golpe final fuerte. No dejes el roast a la mitad.`
 
     const res = await groq.chat.completions.create({
-      model: 'meta-llama/llama-4-maverick-17b-128e-instruct',
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 600,
       messages: [
         { role: 'system', content: systemPrompt },
@@ -8574,7 +8664,7 @@ if (comando === 'deeproast') {
 
   try {
     const res = await groq.chat.completions.create({
-      model: 'meta-llama/llama-4-maverick-17b-128e-instruct',
+      model: 'llama-3.3-70b-versatile',
       max_tokens: nivelArg === 'nuclear' ? 800 : 600,
       temperature: nivelArg === 'nuclear' ? 1.0 : 0.85,
       messages: [
@@ -8650,22 +8740,134 @@ if (comando === 'miperfil' || comando === 'misstats' || comando === 'statsuser' 
   return
 }
 
+// ════════════════════════════════════════════════════════════
+// SAVE-INFO — Ache puede inyectar info en la DB de cualquier usuario/grupo
+// El bot NUNCA debe decir "Ache me dijo X" — actúa como si fuera conocimiento propio.
+// ════════════════════════════════════════════════════════════
+if (comando === 'saveinfo' || comando === 'guardarinfo' || comando === 'inyectar' || comando === 'recordarsobre') {
+  // SOLO Ache (creator del bot) puede hacer esto
+  if (!isAcheJid(sender) && !isOwner) {
+    await sock.sendMessage(from, { text: '🔒 Solo el creador del bot puede usar este comando.' }, sendOptions())
+    return
+  }
+  // Sintaxis: /saveinfo @usuario <info>  o  /saveinfo grupo <info>
+  if (!argText || argText.length < 5) {
+    await sock.sendMessage(from, {
+      text: '🧠 *Inyectar info (solo Ache)*\n\n*Sintaxis:*\n• /saveinfo @user [info que quieres recordar]\n• /saveinfo grupo [info sobre este grupo]\n• /saveinfo nick @user [nuevo apodo]\n\n*Ejemplos:*\n/saveinfo @juan le encanta el fútbol y es de Cali\n/saveinfo @maria estudia medicina en la Javeriana\n/saveinfo grupo este es el grupo de amigos del barrio\n/saveinfo nick @573145... Pancho\n\n_El bot recordará esto como conocimiento propio sin mencionarme._'
+    }, sendOptions())
+    return
+  }
+
+  // Subcomando nick: cambiar el apodo de un usuario directamente
+  if ((args[0] || '').toLowerCase() === 'nick' && target) {
+    const nickValue = args.slice(2).join(' ').trim() || argText.replace(/^nick\s+@?\S+\s+/, '').trim()
+    if (!nickValue || nickValue.length < 2) {
+      await sock.sendMessage(from, { text: 'Uso: /saveinfo nick @user nuevoApodo' }, sendOptions())
+      return
+    }
+    const profile = getUserProfile(target)
+    profile.nickname = nickValue
+    saveUserMemory()
+    const display = getBestDisplayName(target, { meta })
+    await sock.sendMessage(from, { text: `✅ Apodo de ${display} cambiado a *${nickValue}*. Lo recordaré siempre.`, mentions: [target] }, sendOptions())
+    return
+  }
+
+  // Sobre el GRUPO
+  if (!target && /^grupo\b/i.test(argText)) {
+    const info = argText.replace(/^grupo\s+/i, '').trim()
+    if (!info) { await sock.sendMessage(from, { text: 'Falta la info después de "grupo"' }, sendOptions()); return }
+    const state = getGroupState(from)
+    if (!Array.isArray(state.customInfo)) state.customInfo = []
+    state.customInfo.push(info.slice(0, 500))
+    if (state.customInfo.length > 50) state.customInfo = state.customInfo.slice(-50)
+    saveGroupState()
+    await sock.sendMessage(from, { text: `✅ Guardé info sobre este grupo. Lo recordaré.` }, sendOptions())
+    return
+  }
+
+  // Sobre un USUARIO
+  if (target) {
+    const info = argText.replace(/^@?\S+\s*/, '').trim()
+    if (!info || info.length < 3) {
+      await sock.sendMessage(from, { text: 'Falta la info después de la mención' }, sendOptions())
+      return
+    }
+    const profile = getUserProfile(target)
+    if (!Array.isArray(profile.customInfo)) profile.customInfo = []
+    profile.customInfo.push(info.slice(0, 500))
+    if (profile.customInfo.length > 50) profile.customInfo = profile.customInfo.slice(-50)
+    saveUserMemory()
+    const display = getBestDisplayName(target, { meta })
+    await sock.sendMessage(from, { text: `✅ Info guardada sobre *${display}*. La recordaré como conocimiento propio.`, mentions: [target] }, sendOptions())
+    return
+  }
+
+  await sock.sendMessage(from, { text: '⚠️ No identifiqué el target. Usa @usuario o "grupo".' }, sendOptions())
+  return
+}
+
+if (comando === 'olvidarinfo' || comando === 'borrarinfo') {
+  if (!isAcheJid(sender) && !isOwner) {
+    await sock.sendMessage(from, { text: '🔒 Solo el creador puede usar esto.' }, sendOptions())
+    return
+  }
+  if (target) {
+    const profile = getUserProfile(target)
+    profile.customInfo = []
+    saveUserMemory()
+    const display = getBestDisplayName(target, { meta })
+    await sock.sendMessage(from, { text: `🗑️ Borrada toda la info personalizada de *${display}*.`, mentions: [target] }, sendOptions())
+    return
+  }
+  if (/grupo/i.test(argText)) {
+    const state = getGroupState(from)
+    state.customInfo = []
+    saveGroupState()
+    await sock.sendMessage(from, { text: '🗑️ Borrada toda la info personalizada del grupo.' }, sendOptions())
+    return
+  }
+  await sock.sendMessage(from, { text: 'Uso: /olvidarinfo @user  o  /olvidarinfo grupo' }, sendOptions())
+  return
+}
+
 // /quien <nombre> — qué sabe el bot de ese usuario (incluye DB completa)
 if (comando === 'quien' || comando === 'quién' || comando === 'sabes' || comando === 'conoces') {
+  if (isGroup) await ensureGroupMeta()
   const query = argText?.trim() || (target ? dn(target) : '')
   if (!query || query.length < 2) {
     await sock.sendMessage(from, { text: 'Ejemplo: /quien Emily\n_también /quien @usuario_\n\nAgrega "completo" para ver histórico DB: /quien Emily completo' }, sendOptions())
     return
   }
   const isDeep = /\bcompleto|deep|todo|todos|hist[oó]rico|hist[oó]ria\b/i.test(args.join(' '))
-  // Si tienen mencionado, buscar por su JID directo primero
+
+  // Si tienen mencionado, recoger pushName del meta para asegurar que tenemos
+  // un nombre real (no el número del JID)
   let nameToSearch = query
+  let displayHeader = query
   if (target) {
-    const p = getUserProfile(target)
-    if (p) nameToSearch = p.name || p.nickname || dn(target)
+    const bestName = getBestDisplayName(target, { meta })
+    nameToSearch = bestName
+    displayHeader = bestName
+    // También guardar el pushName del meta en userMemory si no estaba
+    if (meta?.participants) {
+      const p = findParticipant(meta, target)
+      const pushName = p?.notify || p?.verifiedName || msg.pushName
+      if (pushName && pushName.length >= 2 && !/^\d+$/.test(pushName)) {
+        const targetResolved = resolvePhoneJid(target) || target
+        const k = targetResolved.split('@')[0].split(':')[0]
+        const profile = getUserProfile(targetResolved)
+        if (!profile.name) {
+          profile.name = pushName
+          touchUser(targetResolved, pushName)
+        }
+      }
+    }
   }
   // Limpiar la palabra "completo" del query
   nameToSearch = nameToSearch.replace(/\b(completo|deep|todo|todos|hist[oó]rico|hist[oó]ria)\b/gi, '').trim()
+  displayHeader = displayHeader.replace(/\b(completo|deep|todo|todos|hist[oó]rico|hist[oó]ria)\b/gi, '').trim()
+
   let block
   if (isDeep) {
     await sock.sendMessage(from, { text: '🔎 *Buscando histórico completo en la base de datos...*' }, sendOptions())
@@ -8675,12 +8877,10 @@ if (comando === 'quien' || comando === 'quién' || comando === 'sabes' || comand
   }
   if (!block) {
     await sock.sendMessage(from, {
-      text: `😔 No tengo info de "${nameToSearch}" en mi base de datos.\n\n_Nunca ha interactuado conmigo o no lo reconozco por ese nombre._\n\n_Tip: si está aquí, prueba /quien @${nameToSearch}_`
+      text: `😔 No tengo info de *${displayHeader}* en mi base de datos.\n\n_Nunca ha interactuado conmigo o no lo reconozco por ese nombre._`
     }, sendOptions())
     return
   }
-  // Si el bloque es muy largo, partirlo en chunks de WhatsApp (4096 chars max)
-  const header = `🧠 *Lo que sé sobre "${nameToSearch}":*\n\n`
   const full = header + block
   if (full.length <= 4000) {
     await sock.sendMessage(from, { text: full }, sendOptions())
@@ -8719,7 +8919,7 @@ if (comando === 'analizar') {
   await sock.sendMessage(from, { text: `🧠 Analizando a @${targetNum}...`, mentions: [targetMention] }, sendOptions())
   try {
     const res = await groq.chat.completions.create({
-      model: 'meta-llama/llama-4-maverick-17b-128e-instruct',
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 600,
       messages: [
         { role: 'system', content: `Eres Botsito, psicólogo sarcástico colombiano. Analiza la personalidad del usuario en 3-4 párrafos cortos basándote en sus mensajes. Con humor negro pero con algo de verdad. En español colombiano.
@@ -8757,7 +8957,7 @@ if (comando === 'prediccion') {
   await sock.sendMessage(from, { text: '🔮 Consultando el futuro del grupo...' }, sendOptions())
   try {
     const res = await groq.chat.completions.create({
-      model: 'meta-llama/llama-4-maverick-17b-128e-instruct',
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 500,
       messages: [
         { role: 'system', content: 'Eres Botsito, adivino sarcástico colombiano. Predice qué va a pasar en el grupo en 4-5 puntos concretos. Con humor negro y drama. Español colombiano.\n\n⚠️ REGLAS CRÍTICAS:\n- NUNCA menciones números de teléfono, JIDs, IDs ni nada parecido a un número largo (7+ dígitos).\n- Usa SOLO nombres/apodos. Si no hay nombre, usa "alguien del grupo".\n\nIMPORTANTE: cierra con un veredicto final, no dejes la predicción a medias.' },
@@ -8986,7 +9186,8 @@ if (stickerSource) {
     const chunks = []
     for await (const chunk of stream) chunks.push(chunk)
     const buffer = Buffer.concat(chunks)
-    const sticker = await imageToSticker(buffer)
+    const userDisplay = getBestDisplayName(sender, { meta })
+    const sticker = await imageToSticker(buffer, { userDisplay })
     await sock.sendMessage(from, { sticker }, sendOptions())
   } catch (e) {
     console.log('Error sticker:', e.message)
@@ -9011,7 +9212,8 @@ if (comando === 'sticker') {
     const res = await fetch(ppUrl)
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const buffer = Buffer.from(await res.arrayBuffer())
-    const sticker = await imageToSticker(buffer)
+    const userDisplay = getBestDisplayName(sender, { meta })
+    const sticker = await imageToSticker(buffer, { userDisplay })
     await sock.sendMessage(from, { sticker }, sendOptions())
   } catch (e) {
     console.log('Error /sticker @user:', e.message)
@@ -11066,7 +11268,7 @@ if (comando === 'landing' || comando === 'web' || comando === 'pagina' || comand
 7. Texto en ESPAÑOL.`
 
     const completion = await groqChatWithFallback({
-      model: 'meta-llama/llama-4-maverick-17b-128e-instruct',
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 8000,
       temperature: 0.7,
       messages: [

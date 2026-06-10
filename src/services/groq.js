@@ -8,26 +8,17 @@ const Groq = require('groq-sdk')
 
 const groq = new Groq({ apiKey: process.env.GROQ_API_KEY })
 
-// Modelo principal — Llama 4 Maverick (más avanzado disponible en Groq free tier)
-const DEFAULT_MODEL = 'meta-llama/llama-4-maverick-17b-128e-instruct'
+// Modelo principal — Llama 3.3 70B Versatile (más reliable en Groq free tier)
+const DEFAULT_MODEL = 'llama-3.3-70b-versatile'
 
 // Modelos de fallback cuando el principal se agota (rate limit 429).
 // Cada modelo tiene contador de tokens INDEPENDIENTE en Groq, así que si uno
 // se agota, los otros siguen funcionando.
-//
-// Ordenados de más capaz a más liviano:
-//   - llama-4-maverick: el más nuevo y capaz (17B con 128 expertos)
-//   - llama-4-scout: nuevo y rápido (multimodal, 16 expertos)
-//   - llama-3.3-70b: balance velocidad/calidad
-//   - deepseek-r1-distill-70b: reasoning destilado
-//   - llama-3.1-8b-instant: súper rápido para fallback masivo
-//   - gemma2-9b: Google fallback
 const FALLBACK_MODELS = [
-  'meta-llama/llama-4-maverick-17b-128e-instruct',  // principal (más capaz)
-  'meta-llama/llama-4-scout-17b-16e-instruct',      // segundo (rápido y bueno)
-  'llama-3.3-70b-versatile',                         // sólido
-  'deepseek-r1-distill-llama-70b',                   // reasoning
+  'llama-3.3-70b-versatile',                         // principal (más reliable)
   'llama-3.1-8b-instant',                            // rápido, ligero
+  'meta-llama/llama-4-scout-17b-16e-instruct',      // multimodal vision (si está disponible)
+  'deepseek-r1-distill-llama-70b',                   // reasoning
   'gemma2-9b-it',                                    // Google fallback
 ]
 
