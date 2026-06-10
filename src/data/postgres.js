@@ -723,7 +723,7 @@ async function pgGetActiveShitTestSession(userJid) {
        FROM shit_test_sessions s
        JOIN shit_tests t ON t.id = s.test_id
        WHERE s.user_jid = $1
-       AND s.started_at > NOW() - INTERVAL '30 minutes'`,
+       AND s.started_at > NOW() - INTERVAL '2 minutes'`,
       [userJid]
     )
     return res?.rows?.[0] || null

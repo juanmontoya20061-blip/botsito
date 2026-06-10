@@ -230,6 +230,11 @@ const sentPlaySongs = new Map()
 // Comandos que generan texto IA (roast, deeproast, chiste, etc.) revisan este map
 // y convierten el resultado a audio si está activo.
 const audioPendingPerSender = new Map()
+
+// Timers de shit test (userJid → setTimeout reference)
+// Si el usuario no responde en 2 min, el timer dispara un mensaje y cierra sesión.
+const shitTestTimers = new Map()
+const SHIT_TEST_TIMEOUT_MS = 2 * 60 * 1000 // 2 minutos
 function markAudioPending(senderJid) {
   if (!senderJid) return
   audioPendingPerSender.set(senderJid, Date.now())
@@ -11348,6 +11353,11 @@ if (comando === 'shitest' || comando === 'shittest' || comando === 'sht' || coma
   // Subcomando: skip (saltar el actual)
   if (sub === 'skip' || sub === 'salto' || sub === 'pasar') {
     const userKey = safeNormalizeJid(sender)
+    // Limpiar timer si había
+    if (shitTestTimers.has(userKey)) {
+      clearTimeout(shitTestTimers.get(userKey))
+      shitTestTimers.delete(userKey)
+    }
     await storage.endShitTestSession(userKey)
     await sock.sendMessage(from, { text: '⏭️ Test saltado. Usa */shitest* para uno nuevo.' }, sendOptions())
     return
@@ -11369,11 +11379,35 @@ if (comando === 'shitest' || comando === 'shittest' || comando === 'sht' || coma
       return
     }
     await storage.startShitTestSession({ userJid: userKey, testId: test.id, groupJid: from })
+
+    // Cancelar timer anterior si existía
+    if (shitTestTimers.has(userKey)) {
+      clearTimeout(shitTestTimers.get(userKey))
+      shitTestTimers.delete(userKey)
+    }
+    // Setear timer de 2 min — si no responde, mensaje + cerrar sesión
+    const timerSender = sender
+    const timerDisplay = getBestDisplayName(sender, { meta })
+    const timer = setTimeout(async () => {
+      try {
+        const stillActive = await storage.getActiveShitTestSession(userKey).catch(() => null)
+        if (stillActive) {
+          await storage.endShitTestSession(userKey)
+          await sock.sendMessage(from, {
+            text: `⏰ *${timerDisplay} no respondió.*`,
+            mentions: [timerSender],
+          }, sendOptions()).catch(() => {})
+        }
+      } catch (e) { console.log('Error timer shit test:', e.message) }
+      shitTestTimers.delete(userKey)
+    }, SHIT_TEST_TIMEOUT_MS)
+    shitTestTimers.set(userKey, timer)
+
     const display = getBestDisplayName(sender, { meta })
     const diffEmoji = test.difficulty >= 5 ? '💀' : test.difficulty >= 4 ? '🔴' : test.difficulty >= 3 ? '🟠' : test.difficulty >= 2 ? '🟡' : '🟢'
     const levelInfo = currentLevel < 5 ? `\n_📈 Tu nivel actual: ${currentLevel}/5 — responde bien y sube_` : `\n_👑 Estás en el nivel MÁXIMO (5/5). Ya eres maestro._`
     await sock.sendMessage(from, {
-      text: `🎯 *SHIT TEST PARA ${display.toUpperCase()}*\n\n${diffEmoji} *Categoría:* ${test.category} · *Dificultad:* ${test.difficulty}/5${levelInfo}\n\n💬 *Situación:*\n_"${test.scenario}"_\n\n👉 *Responde con lo que dirías o harías en esa situación.*\nTienes 30 minutos.\n\n_(usa /shitest skip para saltarlo)_`,
+      text: `🎯 *SHIT TEST PARA ${display.toUpperCase()}*\n\n${diffEmoji} *Categoría:* ${test.category} · *Dificultad:* ${test.difficulty}/5${levelInfo}\n\n💬 *Situación:*\n_"${test.scenario}"_\n\n👉 *Responde con lo que dirías o harías en esa situación.*\n⏱️ *Tienes 2 minutos.*\n\n_(usa /shitest skip para saltarlo)_`,
       mentions: [sender]
     }, sendOptions())
   } catch (e) {
@@ -11454,6 +11488,11 @@ Califica.`
     const score = scoreMatch ? Math.min(10, Math.max(0, parseInt(scoreMatch[1], 10))) : 5
     const scoreEmoji = score >= 9 ? '👑' : score >= 7 ? '🔥' : score >= 5 ? '😐' : score >= 3 ? '😬' : '💀'
 
+    // Limpiar el timer (respondió a tiempo)
+    if (shitTestTimers.has(userKey)) {
+      clearTimeout(shitTestTimers.get(userKey))
+      shitTestTimers.delete(userKey)
+    }
     // Guardar histórico y cerrar sesión
     await storage.saveShitTestResponse({
       userJid: userKey, testId: session.test_id, response: replyText, score, feedback: raw,
