@@ -7439,13 +7439,21 @@ NO uses traductores genéricos — usa tu conocimiento experto del idioma. Si es
       max_tokens: maxTokens,
       temperature: 0.9,
     })
-let reply = sanitizeForAI(completion.choices[0]?.message?.content) || 'El sistema no supo qué decir... raro 😏'
+let reply = sanitizeForAI(completion.choices[0]?.message?.content) || ''
 
 // Procesar menciones @número que la IA haya usado para que se renderice como clickeable
 const validMentionNums = groupMetaForPrompt ? getGroupValidMentionNumbers(groupMetaForPrompt) : null
 const mentionResult = processMentionsInText(reply, validMentionNums)
-reply = mentionResult.text
+reply = (mentionResult.text || '').trim()
 const extraMentions = mentionResult.mentions
+
+// Safety net: si después de TODO el procesamiento quedó vacío o casi vacío,
+// usar fallback. Sin esto, se enviaba un mensaje vacío que stealth a veces
+// no atrapaba (texto con solo invisible chars / espacios raros).
+if (!reply || reply.length < 3) {
+  console.log(`⚠️ reply quedó vacío post-procesamiento (raw="${(completion.choices[0]?.message?.content || '').slice(0,80)}"); usando fallback`)
+  reply = 'El sistema no supo qué decir... raro 😏'
+}
 
 // Si el usuario pidió respuesta en audio, generar TTS (sin límite de longitud)
 if (audioRequested) {
@@ -8188,9 +8196,12 @@ if (comando === 'roast') {
         { role: 'user', content: `Haz un roast brutal de *${targetDisplay}*${hasKnownName ? '' : ' (no sé su nombre real, usa "esa persona" o similar)'} basado en estos mensajes suyos:\n${contexto}\n\nQue sea un párrafo cerrado, con golpe final. RECUERDA: no menciones números.` }
       ]
     })
-    let reply = sanitizeForAI(res.choices[0]?.message?.content) || 'No pude destruirlo 😭'
-    // Defensa final: si la IA escupió un número largo, lo borramos del output
-    reply = reply.replace(/\b\d{7,}\b/g, hasKnownName ? targetDisplay : 'esa persona')
+    let reply = sanitizeForAI(res.choices[0]?.message?.content) || ''
+    reply = reply.replace(/\b\d{7,}\b/g, hasKnownName ? targetDisplay : 'esa persona').trim()
+    // Si después de TODO quedó vacío, fallback claro (no mandar mensaje vacío)
+    if (!reply || reply.length < 10) {
+      reply = `Hoy no tengo ganas de roastearte 😴 Vuelve mañana.`
+    }
 
     if (await maybeSendAsAudio(sock, from, sender, reply, { mentions: [target] })) return
 
@@ -8284,12 +8295,11 @@ if (comando === 'deeproast') {
       ]
     })
     let reply = sanitizeForAI((res.choices[0]?.message?.content || '').trim())
-    if (!reply) {
+    reply = reply.replace(/\b\d{7,}\b/g, hasKnownName ? targetDisplay : 'esa persona').trim()
+    if (!reply || reply.length < 10) {
       await sock.sendMessage(from, { text: `Ni siquiera tengo ganas de roastearte hoy @${targetNum} 😴`, mentions: [target] }, sendOptions())
       return
     }
-    // Defensa final: borrar cualquier número de 7+ dígitos
-    reply = reply.replace(/\b\d{7,}\b/g, hasKnownName ? targetDisplay : 'esa persona')
     const headerEmoji = { suave: '🌶️', normal: '🔥', nuclear: '☢️' }[nivelArg]
     await sock.sendMessage(from, {
       text: `${headerEmoji} *DEEPROAST · ${nivelArg.toUpperCase()}* — @${targetNum}\n\n${reply}`,
@@ -8435,8 +8445,9 @@ IMPORTANTE: cierra el análisis con una conclusión completa, no lo dejes a la m
         { role: 'user', content: `Analiza la personalidad de *${targetDisplay}*${hasKnownName ? '' : ' (no sé su nombre real)'} basándote en estos mensajes:\n${contexto}\n\nDa un análisis estructurado y cerrado. RECUERDA: no menciones números.` }
       ]
     })
-    let reply = sanitizeForAI(res.choices[0]?.message?.content) || 'No pude analizarlo 😭'
-    reply = reply.replace(/\b\d{7,}\b/g, hasKnownName ? targetDisplay : 'esa persona')
+    let reply = sanitizeForAI(res.choices[0]?.message?.content) || ''
+    reply = reply.replace(/\b\d{7,}\b/g, hasKnownName ? targetDisplay : 'esa persona').trim()
+    if (!reply || reply.length < 10) reply = 'No pude analizarlo bien 😭 vuelve a intentar.'
     await sock.sendMessage(from, { text: `🧠 *ANÁLISIS DE @${targetNum}*\n\n${reply}`, mentions: [targetMention] }, sendOptions())
   } catch (e) {
     await sock.sendMessage(from, { text: 'Error en el análisis 😭' }, sendOptions())
@@ -8465,8 +8476,9 @@ if (comando === 'prediccion') {
         { role: 'user', content: `Predice el futuro de este grupo basándote en:\n${contexto}\n\nDa una predicción completa con cierre. NO menciones números.` }
       ]
     })
-    let reply = sanitizeForAI(res.choices[0]?.message?.content) || 'El futuro está muy oscuro para verlo 😭'
-    reply = reply.replace(/\b\d{7,}\b/g, 'alguien del grupo')
+    let reply = sanitizeForAI(res.choices[0]?.message?.content) || ''
+    reply = reply.replace(/\b\d{7,}\b/g, 'alguien del grupo').trim()
+    if (!reply || reply.length < 10) reply = 'El futuro está muy oscuro para verlo 😭'
     await sock.sendMessage(from, { text: `🔮 *PREDICCIÓN DEL GRUPO*\n\n${reply}` }, sendOptions())
   } catch (e) {
     await sock.sendMessage(from, { text: 'No pude ver el futuro 😭' }, sendOptions())
