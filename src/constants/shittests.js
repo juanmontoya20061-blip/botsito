@@ -411,6 +411,1886 @@ const SHIT_TEST_SCENARIOS = [
       'Hecho. Y cuando me escribas mañana, te leo el lunes 😏',
     ],
   },
+
+  // ══════════════════════════════════════════════
+  // SITUACIONES — FIESTAS / PÚBLICAS
+  // ══════════════════════════════════════════════
+  {
+    scenario: 'SITUACIÓN: Estás en una fiesta, te acercas a hablarle a una chica y te dice "no te escucho" con cara de fastidio.',
+    category: 'situacion_fiesta',
+    difficulty: 2,
+    ideal_examples: [
+      'Te acercas tú entonces. Yo no grito.',
+      'Tranquila, no era importante. Disfruta tu música.',
+      'Mejor, no era para que escucharas todo de una.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: En un bar pides que te recomienden algo y el bartender te ignora descaradamente delante de todos.',
+    category: 'situacion_publica',
+    difficulty: 2,
+    ideal_examples: [
+      'Esperas con calma y vuelves a pedir, firme pero sin agresión.',
+      'Cambias de bar. No se ruega ni se discute.',
+      'Le dices "amigo, estoy aquí" con humor, sin perder la calma.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Estás presentando en el trabajo y alguien hace un comentario sarcástico para reírse de ti delante de todos.',
+    category: 'situacion_publica',
+    difficulty: 3,
+    ideal_examples: [
+      'Sonríes, reconoces el comentario y sigues con tu presentación sin alterarte.',
+      'Lo devuelves con humor: "Buena, pero te falta material. Sigamos."',
+      'Le dices "gracias por el aporte" con calma y continúas.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Estás en una discoteca, te tropiezas y todo el grupo se te ríe en la cara.',
+    category: 'situacion_publica',
+    difficulty: 2,
+    ideal_examples: [
+      'Te ríes con ellos y haces una broma del tropezón.',
+      'Haces reverencia exagerada y sigues como si nada.',
+      'Levantas las manos como diciendo "gracias, gracias" y bailas igual.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: En una reunión familiar tu tía te pregunta "¿y la novia para cuándo?" delante de todos.',
+    category: 'situacion_familia',
+    difficulty: 1,
+    ideal_examples: [
+      'Cuando llegue, será la primera en saberlo, tía 😏',
+      'Estoy esperando que tú me presentes a alguien.',
+      'Aún no encuentro una que me aguante. Sigo evaluando.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Vas saliendo de un bar y un grupo de tipos más grandes que tú empieza a mirarte mal.',
+    category: 'situacion_intimidacion',
+    difficulty: 3,
+    ideal_examples: [
+      'Mantienes la mirada calmada y sigues caminando sin acelerar ni evitar.',
+      'Asientes con la cabeza casual y sigues tu camino.',
+      'Si algo se acerca, mantienes postura erguida y voz firme sin provocar.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: En una cita, ella va al baño y te das cuenta que se fue del lugar sin decir nada.',
+    category: 'situacion_rechazo',
+    difficulty: 3,
+    ideal_examples: [
+      'Pagas tu cuenta, te vas tranquilo y la borras de los contactos.',
+      'Le mandas un "espero estés bien, suerte" y sigues tu vida.',
+      'No le escribes. Si algún día explica, lo escuchas; sino, fue lo que fue.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Estás bailando con una chica y otro tipo se mete en medio descaradamente.',
+    category: 'situacion_competencia',
+    difficulty: 3,
+    ideal_examples: [
+      'Le tocas el hombro al tipo: "Estamos bailando, hermano. Espera tu turno."',
+      'Miras a ella: "¿quieres que siga o pruebas con él?" y te corres si dice que sí.',
+      'Sigues bailando como si el otro no existiera. Si la chica se queda contigo, gano.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Vas a pagar la cuenta del restaurante y se te declina la tarjeta delante de tu cita.',
+    category: 'situacion_dinero',
+    difficulty: 2,
+    ideal_examples: [
+      'Sin pánico: "Espera, pruebo con otra" o "déjame transferir, dame 1 min".',
+      'Calmado: "Bug del banco, no es la cuenta. Espera." y resuelves.',
+      'Si no hay solución: "Mira, fallo mío. Me apenas pero pago la próxima."',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Estás en el gym y una mujer te dice "estás haciendo eso mal".',
+    category: 'situacion_publica',
+    difficulty: 1,
+    ideal_examples: [
+      '"Enséñame entonces, parece que sabes."',
+      '"Gracias, ¿cómo lo harías tú?" con apertura genuina.',
+      '"Lo sé. Practico estilo libre 😏" con humor.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: En un Uber el conductor empieza a discutir contigo el camino y se pone agresivo.',
+    category: 'situacion_intimidacion',
+    difficulty: 2,
+    ideal_examples: [
+      'Calma firme: "Hermano, sigues tu ruta o me bajo aquí. Decide."',
+      'Sin elevar el tono: "Tranquilo, voy a calificar el viaje. Sigue como prefieras."',
+      'Si escala: pides bajarte en sitio seguro y reportas al final.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Llevas a tu novia a una fiesta y se queda hablando una hora con su ex.',
+    category: 'situacion_celos',
+    difficulty: 3,
+    ideal_examples: [
+      'No interrumpes. Sigues social y de alta vibra, ella decide.',
+      'Cuando se desocupe: "¿Te quedas con él o nos vamos? Tú decides."',
+      'Te vas tranquilo a hablar con otros. Si no vuelve, sabes la respuesta.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Vas conociendo una chica nueva y de repente te dice "espera, déjame contestar a mi otro" mostrándote el celular.',
+    category: 'situacion_celos',
+    difficulty: 3,
+    ideal_examples: [
+      'OK. Yo también respondo unos mensajes pendientes 😏',
+      'Tranquila, contesta. Yo mientras pido la cuenta.',
+      '"Yo no compito por atención" — pagas lo tuyo y te vas, sin drama.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Estás haciendo fila y un tipo se cuela delante de ti sin pena.',
+    category: 'situacion_publica',
+    difficulty: 1,
+    ideal_examples: [
+      'Sin gritos: "Disculpe, la fila está atrás" con voz firme.',
+      'Le tocas el hombro: "Hermano, esa no es la fila."',
+      'Si insiste: pides al staff o sigues filmando para evidencia.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Tu jefe te critica injustamente delante de todo el equipo.',
+    category: 'situacion_trabajo',
+    difficulty: 3,
+    ideal_examples: [
+      'Sin defenderte ahí: "Anotado, lo hablamos en privado después."',
+      'Sereno: "Te entiendo, prefiero que veamos los detalles entre los dos."',
+      'No discutes en público. Después en 1-a-1 le defiendes tu caso con datos.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Estás en un Tinder date y aparece su ex en el mismo bar y se sienta cerca a mirarlos.',
+    category: 'situacion_ex',
+    difficulty: 3,
+    ideal_examples: [
+      '"¿Lo conoces? Si quieres saludarlo te espero" — frame de quien no se altera.',
+      'Sin mencionarlo, sigues la conversación natural. Ella decide qué hacer.',
+      'Si ella se incomoda mucho: "Vamos a otro lugar, este perdió la vibra."',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: En una fiesta una chica te tira el trago encima "sin querer".',
+    category: 'situacion_publica',
+    difficulty: 2,
+    ideal_examples: [
+      'Te ríes: "Si querías mojarme, había formas más divertidas 😏"',
+      'Calmado: "Tranquila, me cambio. ¿Y tú qué tomas? Yo pago la próxima."',
+      'Sin drama, vas al baño y vuelves seco. Sigues como si nada.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Estás en una cita y ella propone que vayan a su casa "solo a ver una película".',
+    category: 'situacion_avance',
+    difficulty: 2,
+    ideal_examples: [
+      '"Te creo lo de la película... casi 😏 Vamos."',
+      'Sin presumir: "Dale. Y yo llevo el vino" con sonrisa cómplice.',
+      '"Si insistes 😏" — no fingir que no sabes lo que pasa.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Un mesero te trata mal pensando que no vas a propinar bien.',
+    category: 'situacion_publica',
+    difficulty: 1,
+    ideal_examples: [
+      'Pides al gerente sin elevar la voz: "Necesito otro mesero."',
+      'Le dices al mesero con calma: "Te noto incómodo, ¿prefieres que pida cambio?"',
+      'Pides la cuenta, dejas propina mínima legítima y te vas a otro sitio mejor.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Tu suegra te ataca delante de la familia diciendo que tú "no estás a la altura" de su hija.',
+    category: 'situacion_familia',
+    difficulty: 3,
+    ideal_examples: [
+      'Sin pelear: "Su hija ya tomó su decisión, doña. Yo respeto la suya."',
+      'Calma: "Hablamos en privado cuando guste, esto no es para acá."',
+      '"Aprecio su preocupación. Yo cuido a su hija." y cierras el tema.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Vas saliendo de una discoteca y una mujer te grita "¡cobarde!" después que rechazaras seguirla.',
+    category: 'situacion_rechazo',
+    difficulty: 2,
+    ideal_examples: [
+      'Te ríes y sigues caminando. No te debes explicaciones.',
+      'Te volteas, le dices "buenas noches" y sigues.',
+      'Ni te volteas. Esa energía no es problema tuyo.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Estás en una reunión y alguien te interrumpe constantemente al hablar.',
+    category: 'situacion_trabajo',
+    difficulty: 2,
+    ideal_examples: [
+      'Pausa, miras directo: "Déjame terminar y después te escucho con gusto."',
+      'Sigues hablando con voz firme sin elevar el tono ni dejar que te corte.',
+      '"Permíteme, hablo yo primero. Luego tú con todo el tiempo del mundo."',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: En una reunión de amigos, uno comienza a contar una historia vergonzosa tuya delante de una chica que te gusta.',
+    category: 'situacion_publica',
+    difficulty: 2,
+    ideal_examples: [
+      'Lo cortas con humor: "Esa la cuento yo, mejor versión" y la cuentas tu manera.',
+      'Te ríes: "Sí, esa fue épica" y la asumes con orgullo. Lo vergonzoso se vuelve carismático.',
+      'Le dices a la chica: "Pregúntame y yo te cuento la real, este exagera."',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Te invitan a hablar en público de improviso, sin estar preparado.',
+    category: 'situacion_publica',
+    difficulty: 2,
+    ideal_examples: [
+      '"Sin prepararme, qué bonito" — bromas y arrancas con lo que sí sabes del tema.',
+      'Sin pedir tiempo: tomas aire, eliges una sola idea y la desarrollas tranquilo.',
+      'Si no sabes: "Honestamente prefiero escuchar primero. Hablo al final."',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: En la calle un drogadicto se te acerca insistiendo agresivamente que le des plata.',
+    category: 'situacion_intimidacion',
+    difficulty: 2,
+    ideal_examples: [
+      'Calma firme: "No tengo, hermano" sin parar la marcha ni voltear.',
+      'Sin dar la espalda, sigues caminando hacia gente o local.',
+      'Tono neutro, palabras cortas, no inicies conversación. Manténte alerta.',
+    ],
+  },
+
+  // ══════════════════════════════════════════════
+  // MÁS SHIT TESTS FEMENINOS (clásicos avanzados)
+  // ══════════════════════════════════════════════
+  {
+    scenario: 'Te dice: "Mi mejor amigo es un chico, no te puede molestar."',
+    category: 'celos',
+    difficulty: 3,
+    ideal_examples: [
+      'No me molesta. Solo no entiendas mal si yo también tengo amigas cercanas.',
+      'OK. Yo respeto. Solo dime cuando me preocupe, no antes.',
+      'Bien. Quien tiene problemas no soy yo, así que tranquila.',
+    ],
+  },
+  {
+    scenario: 'Ella te dice: "Eres muy buena persona, pero te falta algo."',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'A todos nos falta algo. Tú también, créeme.',
+      'Será bueno o malo lo que me falta? Pregunto.',
+      'No me describas tú. Yo me sé.',
+    ],
+  },
+  {
+    scenario: 'Te dice: "Si quieres salir conmigo tienes que llevarme a un lugar caro."',
+    category: 'dominancia',
+    difficulty: 3,
+    ideal_examples: [
+      'Yo decido a dónde te llevo. Si no te gusta, no salgas.',
+      'Yo no salgo con menús. Salgo con personas.',
+      '"Caro" no es mi vocabulario. Si te interesa lo que ofrezco, vamos. Si no, suerte.',
+    ],
+  },
+  {
+    scenario: 'Ella te dice: "Quiero ver cuánto me aguantas."',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'No tanto. Soy paciente, no estúpido.',
+      'Si vienes con caprichos, poco. Si vienes natural, mucho.',
+      'Yo tampoco te aguanto todo, así que no abuses.',
+    ],
+  },
+  {
+    scenario: 'Te dice: "¿Y si solo te quiero usar?"',
+    category: 'frame',
+    difficulty: 3,
+    ideal_examples: [
+      'Si yo te dejo, te uso yo también. Estamos a mano.',
+      'Mientras los dos disfrutemos, no veo problema.',
+      'Inténtalo. Yo no me siento usado fácil.',
+    ],
+  },
+  {
+    scenario: 'Ella te dice: "Mis papás no te van a aceptar."',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'A tus papás los gano yo cuando llegue el momento. No me preocupo de antemano.',
+      'Yo no salgo con tus papás. Salgo contigo.',
+      'Bien. Si llega el momento, hablo con ellos. Si no, tampoco era 😏',
+    ],
+  },
+  {
+    scenario: 'Te dice (con tono retador): "A ver, sorpréndeme con tu vocabulario."',
+    category: 'humor',
+    difficulty: 2,
+    ideal_examples: [
+      'Sinestesia. Ahora tu turno.',
+      'Yo no soy diccionario. Soy persona.',
+      '"Insoportablemente persistente." Esa te describe.',
+    ],
+  },
+  {
+    scenario: 'Ella te dice: "Te aviso que peleo como hombre."',
+    category: 'humor',
+    difficulty: 1,
+    ideal_examples: [
+      'Yo lloro como uno también, así que estamos a mano.',
+      'Bien. Yo discuto con lógica, no con hormonas. Vamos a llevarnos.',
+      'Buenos pulmones entonces. Apunto la pelea.',
+    ],
+  },
+  {
+    scenario: 'Te dice: "¿Y si no soy tu tipo?"',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'Aún no lo sé. Llevamos poco. Espera mi reseña final 😏',
+      'Si no eres mi tipo, te aviso. No te lo guardo.',
+      'No tengo tipo fijo. Soy adaptable.',
+    ],
+  },
+  {
+    scenario: 'Ella dice: "Yo no soy de las que se quedan en casa."',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'Bien. Yo tampoco soy de los que se quedan haciendo de niñera.',
+      'OK. Pero tampoco soy de los que sigue a alguien por todo lado.',
+      'Yo tampoco. Veremos cuándo coincidimos.',
+    ],
+  },
+  {
+    scenario: 'Te dice: "Es que tú no me llenas."',
+    category: 'frame',
+    difficulty: 3,
+    ideal_examples: [
+      'Entonces no comamos juntos. Suerte buscando quién te llene.',
+      'Yo no soy plato fuerte de nadie. Si no sirves, suelto.',
+      'OK. Cada quien busca su menú. Sigamos cada uno.',
+    ],
+  },
+  {
+    scenario: 'Ella dice: "Yo no necesito a un hombre."',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'Yo tampoco te necesito a ti. Pero podríamos disfrutarnos.',
+      'Perfecto. Yo no busco completar a nadie, busco compartir.',
+      'OK. Tampoco yo soy un servicio. Estamos parejos.',
+    ],
+  },
+  {
+    scenario: 'Te dice: "Eres muy lindo, pero como amigo."',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'Lo dices como si yo te hubiera pedido algo. Tranquila, amigos también funciona.',
+      'OK. Y tú me caes bien, como conocida.',
+      'Bueno, los amigos también se besan, ¿cierto?',
+    ],
+  },
+  {
+    scenario: 'Ella te dice: "Tengo más amigos hombres que mujeres."',
+    category: 'celos',
+    difficulty: 2,
+    ideal_examples: [
+      'OK. Y? Mientras respetes, no problema mío.',
+      'Buena. Yo tengo más amigas que amigos.',
+      'Bien por ti. Los celosos sufren — yo no soy.',
+    ],
+  },
+  {
+    scenario: 'Te dice: "¿Cuánto tiempo lloraste cuando tu ex te dejó?"',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'No la suficiente como para no estar aquí contigo.',
+      'Lo que necesitaba. Después dejé de mirar atrás.',
+      'No llevo cuenta de lágrimas. Llevo cuenta de lecciones.',
+    ],
+  },
+  {
+    scenario: 'Ella te dice: "Mis exes siempre vuelven."',
+    category: 'frame',
+    difficulty: 3,
+    ideal_examples: [
+      'Yo no soy un ex. Si me vas a tener, tenme bien.',
+      'Bueno, yo no soy reciclable. Cuando me voy, me voy.',
+      'Cuestionable. Si los volverías a tener, no estarías aquí.',
+    ],
+  },
+  {
+    scenario: 'Te dice: "Yo me canso rápido de los hombres."',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'Mejor. Yo también, así nos cansamos juntos y libres.',
+      'Bien. Disfrutemos sin pretensión.',
+      'Tranquila, yo no vengo a quedarme tampoco.',
+    ],
+  },
+  {
+    scenario: 'Ella dice: "Necesito un hombre fuerte."',
+    category: 'dominancia',
+    difficulty: 2,
+    ideal_examples: [
+      '"Fuerte" significa muchas cosas. Yo soy a mi manera.',
+      'Yo no me clasifico. O sirvo o no sirvo, ya decidirás.',
+      'Yo soy lo que soy. Si te sirve, bien. Si no, sigue.',
+    ],
+  },
+  {
+    scenario: 'Te dice: "Mis amigas creen que estoy perdiendo el tiempo contigo."',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'Bien. Vives tu vida, no la de ellas.',
+      'Pregúntales si ellas tienen lo que tú tienes conmigo.',
+      'Buenas amigas las tuyas, opinando sin saber 😏',
+    ],
+  },
+  {
+    scenario: 'Ella dice: "Me asustas a veces."',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'Buena. Yo tampoco me asusto fácil. Te entiendo.',
+      'Lo bueno y lo malo es que no soy predecible.',
+      'Eso me lo dicen mis enemigos, no mis crushes 😏',
+    ],
+  },
+  {
+    scenario: 'Te dice: "¿Por qué te tendría que dar otra oportunidad?"',
+    category: 'frame',
+    difficulty: 3,
+    ideal_examples: [
+      'No me tienes que dar nada. Yo no ruego.',
+      'No me la des. Veo otras opciones también.',
+      'Esa la decides tú. Yo ya vivo en el presente.',
+    ],
+  },
+  {
+    scenario: 'Ella te dice: "Te crees mucho."',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'No me creo. Sé lo que valgo y nada más.',
+      'Mejor "me creo mucho" que "me siento poco".',
+      'Y tú no? Pues deberías.',
+    ],
+  },
+  {
+    scenario: 'Te dice: "¿Sabes lo que es no tener nada?"',
+    category: 'frame',
+    difficulty: 3,
+    ideal_examples: [
+      'Sí. Por eso valoro lo que tengo.',
+      'Más de lo que crees. Por eso no me asusto fácil.',
+      'Sí. Y por eso no necesito nada de nadie.',
+    ],
+  },
+  {
+    scenario: 'Ella te dice: "Si te vuelves muy serio, te dejo."',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'OK. Tampoco te tomes muy en serio mi compañía, así.',
+      'Bien. Yo tampoco quiero a alguien que se aburra fácil.',
+      'Si te aburres, suerte. Yo no me amoldo a tus ratos.',
+    ],
+  },
+  {
+    scenario: 'Te dice: "Yo soy de las que no perdonan."',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'OK. Yo soy de los que no pide perdón fácil. Estamos parejos.',
+      'Bien. Así nos cuidamos los dos.',
+      'Buena. Yo no doy razones de perdón. No las necesitas.',
+    ],
+  },
+  {
+    scenario: 'Ella dice: "Mejor amigos con derechos."',
+    category: 'frame',
+    difficulty: 3,
+    ideal_examples: [
+      'OK. Pero recuerda que los derechos también incluyen no rendirte cuentas.',
+      'Bien. Cero exclusividad, cero quejas, cero drama.',
+      'Hecho. Pero yo no apago el celular cuando me llamen otras.',
+    ],
+  },
+  {
+    scenario: 'Te dice: "No salgo con hombres más bajos que yo."',
+    category: 'dominancia',
+    difficulty: 2,
+    ideal_examples: [
+      'Tu pérdida. Hay cosas más importantes que cm.',
+      'Buena. Yo no salgo con quien me mide.',
+      '"Más bajos" — interesante prioridad la tuya 😏',
+    ],
+  },
+  {
+    scenario: 'Ella dice: "Mi ex tenía Ferrari."',
+    category: 'dominancia',
+    difficulty: 3,
+    ideal_examples: [
+      'Te felicito. ¿Y por qué ya no andas con él?',
+      'Y? Si lo que querías era Ferrari, ¿por qué se fue?',
+      'Buen ex, mal cierre por lo visto.',
+    ],
+  },
+  {
+    scenario: 'Te dice: "Tú no eres mi tipo, pero igual."',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      '"Igual" suena a interés. Decídete.',
+      'Yo tampoco tengo claro si tú eres el mío. Veamos.',
+      'Si no soy tu tipo, hay cola atrás. Suerte.',
+    ],
+  },
+  {
+    scenario: 'Ella te dice: "Voy a hacer que te enamores y después te dejo."',
+    category: 'frame',
+    difficulty: 3,
+    ideal_examples: [
+      'Buena suerte con el primer paso.',
+      'OK. Voy a fingir que estoy asustado por si te animas 😏',
+      'Te aviso si funciona. Por ahora ni se siente.',
+    ],
+  },
+  {
+    scenario: 'Te dice: "Eres muy intenso para mí."',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'OK. Te dejo respirar.',
+      'No soy intenso, soy claro. Hay diferencia.',
+      'Yo no me adapto a ritmos lentos. Tú me dices.',
+    ],
+  },
+  {
+    scenario: 'Ella te dice: "Yo no escribo primero a nadie."',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'Yo tampoco. Quedamos sin chat entonces.',
+      'Tranquila. Yo no necesito que me escribas para vivir.',
+      'OK. Veremos cuándo nos encontramos por casualidad 😏',
+    ],
+  },
+  {
+    scenario: 'Te dice: "Yo no soy fácil."',
+    category: 'frame',
+    difficulty: 1,
+    ideal_examples: [
+      'Yo no soy tonto. Vamos parejos.',
+      'OK. Tampoco yo soy gratis.',
+      'Buena. Las cosas que valen toman tiempo.',
+    ],
+  },
+  {
+    scenario: 'Ella dice: "Si me defraudas, te bloqueo."',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'Y si tú me defraudas, ni bloqueo necesito.',
+      'Hecho. Pero confío en mí más que en tu botón.',
+      'OK. Yo también tengo el botón listo. Vamos parejos.',
+    ],
+  },
+  {
+    scenario: 'Te dice: "Eres mucho para mí."',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'Lo sé 😏 Tranquila, ya bajaré un poco.',
+      'Eso pasa cuando uno está acostumbrada a poco.',
+      'Más que poco, mejor demasiado. Disfrútalo.',
+    ],
+  },
+  {
+    scenario: 'Ella dice: "Mi vida es complicada."',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'La mía también. Por eso nos llevaríamos.',
+      'Cuéntame cuando quieras. Yo no me asusto fácil.',
+      'OK. Cuando esté simple, me avisas. Yo no entro en novelas.',
+    ],
+  },
+  {
+    scenario: 'Te dice: "No creo en el amor."',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'Yo tampoco creo, lo vivo o no lo vivo.',
+      'OK. Yo no vengo a convencerte. Disfrutemos lo que sí existe.',
+      'Bien. No estoy aquí para enseñarte de amor.',
+    ],
+  },
+  {
+    scenario: 'Ella dice: "Yo soy tóxica."',
+    category: 'frame',
+    difficulty: 3,
+    ideal_examples: [
+      'Yo no aguanto tóxicos. Espero que sea broma.',
+      'OK. Te aviso cuando sea demasiado y sigo mi camino.',
+      'Que bueno saberlo. No me cuelgues responsabilidades, no soy tu sanación.',
+    ],
+  },
+  {
+    scenario: 'Te dice: "Estás muy callado."',
+    category: 'frame',
+    difficulty: 1,
+    ideal_examples: [
+      'Tú estás muy curiosa 😏',
+      'Soy más interesante callado que la mayoría hablando.',
+      'Quien escucha bien, sabe más. Hábleme tú.',
+    ],
+  },
+  {
+    scenario: 'Ella te dice: "Te conviertes en mi tipo."',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'Tú también vas mejorando 😏',
+      'Cuidado, te puedes acostumbrar.',
+      'Bien. Pero recuerda que yo no me convierto en el de nadie.',
+    ],
+  },
+
+  // ══════════════════════════════════════════════
+  // SITUACIONES MÁS — TRABAJO, AMIGOS, FAMILIA
+  // ══════════════════════════════════════════════
+  {
+    scenario: 'SITUACIÓN: Te despiden injustamente y el jefe te dice que recoja tus cosas en 10 min frente a todos.',
+    category: 'situacion_trabajo',
+    difficulty: 3,
+    ideal_examples: [
+      'Sin escenas: recoges, te despides de los que valoran, y te vas con dignidad.',
+      'Calmado: "Gracias por la oportunidad" y sales sin mirar atrás.',
+      'Ni una lágrima ni discusión. Después busca abogado si hay caso legal.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Vas a una entrevista de trabajo y el entrevistador te pone trampas para humillarte.',
+    category: 'situacion_trabajo',
+    difficulty: 3,
+    ideal_examples: [
+      'Mantienes la calma, contestas con honestidad y al final pregunta tú: "¿Es el ambiente normal aquí?"',
+      'No muerdes el anzuelo. Respondes con datos, sin defenderte emocional.',
+      'Si pasa el límite: "Quizás no somos la encajada que ambos buscamos. Mucha suerte."',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Un amigo te pide plata prestada por tercera vez y nunca te ha devuelto.',
+    category: 'situacion_amigos',
+    difficulty: 2,
+    ideal_examples: [
+      'Directo: "Hermano, te aprecio pero no presto más hasta que cuadremos lo anterior."',
+      'Sin enojarte: "No tengo cómo en este momento. Cuídate."',
+      '"Mira, te quiero pero ya somos amigos no banco. Búscate otra opción."',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Tu mejor amigo se acuesta con tu ex y te lo cuenta a la cara.',
+    category: 'situacion_amigos',
+    difficulty: 3,
+    ideal_examples: [
+      'Calma fría: "Gracias por decirme. Ya no eres mi mejor amigo." Te vas.',
+      'Sin gritos: "Está claro qué tipo de persona eres" y cortas relación.',
+      'No le pegas, no discutes. La distancia es el castigo más grande.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Tu padre te dice delante de toda la familia que eres una decepción.',
+    category: 'situacion_familia',
+    difficulty: 3,
+    ideal_examples: [
+      'Sin entrar al juego: "Hablamos en privado, papá." Te paras y sales.',
+      'Calma: "Respeto tu opinión, pero no es momento ni lugar."',
+      'No le contestas en público. Si quieres explicar, en 1-a-1 con argumentos.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Te asaltan en la calle con un cuchillo.',
+    category: 'situacion_intimidacion',
+    difficulty: 3,
+    ideal_examples: [
+      'Calma total: entregas las cosas sin resistir. Tu vida vale más.',
+      'Sin moverte rápido: "Tranquilo, no voy a hacer nada" y entregas.',
+      'Memoriza detalles para denuncia, sin pelear con el ladrón.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: En una fiesta llevas a tu novia y un amigo le coquetea descaradamente.',
+    category: 'situacion_amigos',
+    difficulty: 3,
+    ideal_examples: [
+      'Vas tranquilo: "Hermano, esa es mi novia. Sé respetuoso o nos vamos." Frame firme.',
+      'A ella: "¿Quieres que me quede o me voy a hablar con otros?" Le pasas la responsabilidad.',
+      'Marcas territorio sin agredir: te paras al lado de ella, brazo casual al hombro, miradas seguras.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Estás en un avión y un pasajero borracho empieza a molestar a todos.',
+    category: 'situacion_publica',
+    difficulty: 2,
+    ideal_examples: [
+      'No respondes provocaciones. Avisas a una azafata con calma.',
+      'Si molesta a alguien vulnerable, te paras tranquilo: "Hermano, calma. Hay niños."',
+      'Mantienes distancia y dejas que el staff maneje.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Tu mejor amiga te dice que está enamorada de ti y tú no sientes lo mismo.',
+    category: 'situacion_amigos',
+    difficulty: 3,
+    ideal_examples: [
+      'Honesto sin destruirla: "Gracias por contarme. Yo te quiero como amiga, no de esa forma."',
+      'Sin alargar: "No siento lo mismo, pero te respeto y te valoro. Tomemos un tiempo si lo necesitas."',
+      'Directo y suave: "Eres muy importante para mí, pero no de esa forma. Te amo como amiga."',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Estás en un funeral familiar y un primo borracho empieza a discutir contigo.',
+    category: 'situacion_familia',
+    difficulty: 2,
+    ideal_examples: [
+      'No entras al pleito: "Aquí no, primo. Vamos a respetar el momento."',
+      'Te alejas calmado, sin discutir delante de los demás.',
+      'Si insiste: "Hablamos otro día. Hoy no" y te vas con la familia que vino contigo.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Llegas a una fiesta donde no conoces a nadie y todos están en sus grupos.',
+    category: 'situacion_aproach',
+    difficulty: 2,
+    ideal_examples: [
+      'Sin esperar invitación: te acercas a un grupo con buena energía y saludas.',
+      'Vas al bar, pides algo, charlas con el bartender. De ahí se abren conversaciones.',
+      'Buscas a la persona que parezca más social y le preguntas algo casual.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Ves a una chica que te gusta en la calle y solo tienes 30 segundos antes que cruce.',
+    category: 'situacion_aproach',
+    difficulty: 3,
+    ideal_examples: [
+      'Sin pensarlo: "Disculpa, normalmente no hago esto pero me pareciste interesante. ¿Cómo te llamas?"',
+      'Directo: "Esto es atrevido, pero ¿tienes 1 minuto? Te quería conocer."',
+      'Sonrisa cómplice: "Si no te paro ahora, me arrepiento todo el día." Y le hablas.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Te invitan a un evento elegante y no estás vestido de la ocasión.',
+    category: 'situacion_publica',
+    difficulty: 1,
+    ideal_examples: [
+      'Entras con seguridad como si fuera intencional: el estilo lo lleva la actitud.',
+      'Si alguien comenta: "Vine para destacar 😏" con humor.',
+      'Te ríes de ti mismo: "Pensé que era informal jaja" y sigues social como si nada.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Estás en una primera cita y ella revisa el celular cada 30 segundos.',
+    category: 'situacion_cita',
+    difficulty: 2,
+    ideal_examples: [
+      'Una vez: "¿Estás esperando algo importante? Pareces distraída."',
+      'Si sigue: "Mira, parece que tienes algo más importante. Lo dejamos para otro día."',
+      'Sin enojarte, calmado: "Te dejo terminar esa conversación. Yo pido la cuenta."',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: En un grupo de amigos, todos opinan diferente a ti y te presionan a cambiar de idea.',
+    category: 'situacion_amigos',
+    difficulty: 2,
+    ideal_examples: [
+      'Mantienes tu opinión con calma: "Entiendo lo que dicen, pero yo lo veo así."',
+      'Sin defenderte mucho: "OK. Cada uno con la suya. Vamos al siguiente tema."',
+      '"Quizás esté equivocado, pero por ahora ese es mi voto. A ver qué tal sale."',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Una chica te invita a su casa pero te dice que llegará tarde, que la esperes solo.',
+    category: 'situacion_cita',
+    difficulty: 2,
+    ideal_examples: [
+      'OK pero pones límite: "Te espero 30 minutos, después salgo a hacer otra cosa."',
+      'Aceptas con plan B: "Bien, mientras hago una llamada o salgo a caminar cerca."',
+      '"Cuando llegues me avisas y yo vuelvo" — no te quedas como mascota.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: En la calle alguien te dice un piropo agresivo a tu novia y se ríe.',
+    category: 'situacion_intimidacion',
+    difficulty: 3,
+    ideal_examples: [
+      'Calma firme, brazo a ella, mirada al otro: "Falta respeto, hermano." Y siguen.',
+      'Sin pelear: "Vamos" a ella sin darle aire al otro. Si te toca o sigue, hablas con autoridad.',
+      'Si escala: pides ayuda en local cercano o sales del área. La seguridad de ella primero.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: En una entrevista te preguntan tu salario actual y sabes que ganan más.',
+    category: 'situacion_trabajo',
+    difficulty: 3,
+    ideal_examples: [
+      'Sin mentir: "Prefiero hablar de lo que aporto yo, y lo que ustedes ofrecen en el rol."',
+      'Habla del rango deseado: "Estoy considerando ofertas en el rango de X."',
+      '"Mi salario actual no es referencia. Lo importante es el valor que aporto a esta posición."',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Vas a comprar un carro usado y el vendedor presiona mucho para cerrar rápido.',
+    category: 'situacion_dinero',
+    difficulty: 2,
+    ideal_examples: [
+      '"Si necesita cerrar rápido es porque hay algo. Voy a evaluar con calma."',
+      '"Yo no compro nada apurado. Si no me dejas pensarlo, busco otro."',
+      'Te vas. Si lo tiene tan apurado, mejor él pierde la venta que tú el carro.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: En tu cumpleaños nadie te llama todo el día. Te llega un solo mensaje genérico.',
+    category: 'situacion_emocional',
+    difficulty: 2,
+    ideal_examples: [
+      'Te organizas tú: te invitas a comer rico, ves una película, te das un regalo.',
+      'Sin victimizarte: te das cuenta de que tienes que invertir en mejores relaciones.',
+      'No reclamas a nadie. Tomas nota mental de quién está y quién no.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: En un avión te toca al lado un bebé que llora toda la noche.',
+    category: 'situacion_publica',
+    difficulty: 1,
+    ideal_examples: [
+      'Audífonos con noise-cancelling y aceptas que no es culpa de nadie.',
+      'Si la madre se disculpa: "Tranquila, los bebés son bebés. Está bien."',
+      'Sin quejarte con vecinos. Dormir es opcional, mantener la calma no.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Tu mejor amigo está en una mala etapa y te llama llorando a las 3 AM.',
+    category: 'situacion_amigos',
+    difficulty: 3,
+    ideal_examples: [
+      'Contestas. "Estoy aquí. Cuéntame qué pasa."',
+      'Escuchas sin juzgar. No das soluciones rápidas — primero presencia.',
+      'Si es grave: "Voy en camino" o le ofreces estar acompañándolo en línea.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Estás corriendo en el parque y alguien te empuja "sin querer" agresivamente.',
+    category: 'situacion_intimidacion',
+    difficulty: 2,
+    ideal_examples: [
+      'Sigues tu paso. Si fue accidente, no vale escalada. Si fue queriendo, distancia.',
+      '"Tranquilo" sin parar. No te detengas a discutir.',
+      'Si insiste: pides ayuda a otros corredores o staff del parque.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Hablas con una chica online y de repente desaparece sin explicación durante 1 semana.',
+    category: 'situacion_rechazo',
+    difficulty: 2,
+    ideal_examples: [
+      'Tú también desapareces. Cuando vuelva, tu vida ha seguido sin ella.',
+      'No mendigas atención. Si vuelve, "Hola, ¿qué tal?" sin reclamos.',
+      'Borrar conversación, seguir tu vida. Si vuelve, evalúas si vale.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Estás en una piscina con tu pareja y un tipo se mete en medio de los dos.',
+    category: 'situacion_celos',
+    difficulty: 2,
+    ideal_examples: [
+      'A tu pareja: "Voy por bebidas, ¿vienes?" sacándola de la incomodidad.',
+      'Al tipo: "Estamos en algo, hermano. Disculpa."',
+      'Sin alterarte. Tu pareja también puede gestionar la situación si tiene claridad.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Le das un beso a tu cita y ella te dice "no, todavía no".',
+    category: 'situacion_cita',
+    difficulty: 2,
+    ideal_examples: [
+      'Te alejas con calma: "Tranquila, cuando estés lista."',
+      'Cambias el tema sin drama: "OK, ¿quieres otro trago?" Sigues normal.',
+      '"No me disculpo, lo intenté porque me gustas. Vamos despacio." sigues confianza.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Tu jefa te toca el hombro de forma inapropiada en la oficina.',
+    category: 'situacion_trabajo',
+    difficulty: 3,
+    ideal_examples: [
+      'Le quitas el contacto sin escándalo: "Prefiero la distancia profesional."',
+      'En privado: "Eso no me hace cómodo. No vuelva a hacerlo."',
+      'Si insiste, documentas y vas a RRHH. No te quedas callado.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Una mujer en el bus empieza a acusarte falsamente de tocarla.',
+    category: 'situacion_publica',
+    difficulty: 3,
+    ideal_examples: [
+      'Calma absoluta: "No la toqué. Vamos a ver las cámaras, llamen al chofer."',
+      'Te quedas en sitio público, no huyes. Pides testigos: "¿Alguien vio?"',
+      'Sin agredir verbalmente. Buscas autoridad: chofer, policía, cámaras.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Vas a un concierto y tu pareja te abandona en medio del público al ver a sus amigas.',
+    category: 'situacion_celos',
+    difficulty: 2,
+    ideal_examples: [
+      'No corres detrás. Disfrutas el concierto solo o haces amigos cerca.',
+      'Después, sin drama: "Si vamos a algo juntos, vamos juntos. Si no, vamos cada uno por su lado."',
+      'Sigues tu plan. Si se enoja después, recuerdas que ella se fue primero.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Tu pareja se enoja porque tomaste el último pedazo de pizza.',
+    category: 'frame',
+    difficulty: 1,
+    ideal_examples: [
+      'Te ríes y le ofreces la mitad: "Compartimos. Pero la próxima eres tú la rápida."',
+      '"Ay, no sabía que era tuyo. Me lo como con cargo de conciencia 😏"',
+      'Pides otro plato: "Pido otra para los dos, ¿qué quieres?"',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: En un restaurante el mesero traer un plato MUY caro que no pediste y dice que ya fue cobrado.',
+    category: 'situacion_dinero',
+    difficulty: 2,
+    ideal_examples: [
+      'Calma firme: "No pedí esto. No voy a pagar lo que no pedí."',
+      'Pides al gerente. Documentas con fotos del menú.',
+      'Si insisten en cobrar: "Estoy listo a hablar con la policía. Decide tú."',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Llevas dos años con tu pareja y de repente te dice que necesita "espacio" sin explicar.',
+    category: 'situacion_relacion',
+    difficulty: 3,
+    ideal_examples: [
+      'OK: "Te doy el espacio. Cuando quieras hablar, hablamos." Sigues tu vida.',
+      'Sin perseguirla. El espacio significa distancia, no reclamos.',
+      'Tomas tu propio espacio también. Te enfocas en tus cosas, gym, amigos.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Tu vecino pone música a las 3 AM todas las noches.',
+    category: 'situacion_publica',
+    difficulty: 2,
+    ideal_examples: [
+      'Primero, calmado, tocas la puerta: "Hermano, no escucho mi propia tele. Baja un poco, gracias."',
+      'Si no funciona: nota escrita amable.',
+      'Si sigue: queja formal al edificio o policía. Sin agresión.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Encuentras la cartera de alguien con mucho dinero en la calle.',
+    category: 'situacion_etica',
+    difficulty: 2,
+    ideal_examples: [
+      'Buscas identificación y llamas al dueño. La entregas completa.',
+      'Si no hay info: la llevas a la estación de policía cercana.',
+      'No tomas nada. Vivir tranquilo vale más que cualquier billete.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Tu pareja descubre que tienes una conversación con una amiga que considera "demasiado cercana".',
+    category: 'situacion_celos',
+    difficulty: 3,
+    ideal_examples: [
+      'Honesto: "Es mi amiga, nada más. Si te incomoda, hablemos del límite."',
+      'Sin defenderte mucho: "Lo que viste es lo que es. Te muestro todo si necesitas."',
+      'Si la relación lo merece, ajustas tu comportamiento. Si la conversación era inocente, mantienes tu frame.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: En tu boda, tu mejor amigo en el discurso revela un secreto que avergüenza a tu pareja.',
+    category: 'situacion_amigos',
+    difficulty: 3,
+    ideal_examples: [
+      'Lo cortas con humor: "Y por eso es exmejor amigo, jaja" y sigues con energía positiva.',
+      'Vas al lado de tu pareja: "Tranquila, esto se olvida. Lo importante somos nosotros."',
+      'Después con tu amigo en privado: "Esto no se hace. Disculpa con ella."',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Estás haciendo fila en el banco y un ejecutivo agresivamente te dice que cambies de fila.',
+    category: 'situacion_publica',
+    difficulty: 1,
+    ideal_examples: [
+      '"Estoy aquí porque así me indicaron. Si me confirman, cambio."',
+      'Pides al gerente sin elevar voz: "Necesito claridad sobre dónde debo hacer mi fila."',
+      'No discutes con el ejecutivo agresivo. Vas al supervisor.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: En medio de una pelea con tu pareja, ella te dice "ojalá te mueras".',
+    category: 'situacion_relacion',
+    difficulty: 3,
+    ideal_examples: [
+      'Frenas: "Esa frase es línea roja. Hablamos cuando se te pase."',
+      'Sin contestar igual: "Eso no se dice. Voy a tomar aire."',
+      'Te sales del cuarto. Discusiones así no se solucionan en caliente.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Vas a un evento donde tu ex está con su nuevo novio.',
+    category: 'situacion_ex',
+    difficulty: 3,
+    ideal_examples: [
+      'Saludas casual: "Hola" y sigues a tu mesa. Sin escena.',
+      'Eres social con todos los demás. Tu energía habla por ti.',
+      'Si te presenta a su novio: cordial, profesional, breve, y te vas a otra parte del evento.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Un amigo del trabajo te pide que mientas a tu jefe por él.',
+    category: 'situacion_trabajo',
+    difficulty: 3,
+    ideal_examples: [
+      'Directo: "No miento por nadie. Si tienes que explicar, te apoyo en cómo decirlo bien."',
+      '"Hermano, eso te lo soluciono ayudándote a hablar, pero no mintiendo."',
+      '"Yo no me meto en eso. Si quieres consejo de cómo decirlo, te ayudo."',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: En un cumpleaños familiar, te piden que hagas un discurso de improviso.',
+    category: 'situacion_familia',
+    difficulty: 2,
+    ideal_examples: [
+      'Levantas la copa: "Por X, que es lo mejor que esta familia ha producido. Salud."',
+      'Una frase honesta + brindis. No fuerces más.',
+      'Si no te sale nada: "X, te quiero. Salud por más años." Suficiente.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Vas en moto y un carro te cierra el paso peligrosamente.',
+    category: 'situacion_intimidacion',
+    difficulty: 2,
+    ideal_examples: [
+      'No persigues al carro. Te quedas en sitio seguro y respiras.',
+      'Anotas placa si fue grave. Sigues tu camino seguro.',
+      'No bajas a discutir. Tu vida vale más que el orgullo.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: En una entrevista de trabajo te ofrecen un salario por debajo de lo que vales.',
+    category: 'situacion_dinero',
+    difficulty: 2,
+    ideal_examples: [
+      '"Aprecio la oferta. Estoy buscando en el rango de X. ¿Hay flexibilidad?"',
+      'Sin enojarte: "Tomo un par de días para evaluar, gracias."',
+      'Si no hay margen: "No es lo que busco. Mucha suerte con el proceso."',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Le pegas accidentalmente a alguien con la puerta del carro.',
+    category: 'situacion_publica',
+    difficulty: 1,
+    ideal_examples: [
+      'Disculpa inmediata y sincera: "¡Disculpa! ¿Estás bien? ¿Necesitas algo?"',
+      'Te haces responsable. Si hay daño, dejas tu teléfono.',
+      'No te haces el desentendido. La responsabilidad genera respeto.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Un familiar te dice que su hijo se parece a ti y la madre del niño te mira raro.',
+    category: 'situacion_familia',
+    difficulty: 2,
+    ideal_examples: [
+      'Te ríes: "Buenos genes los míos, qué se le va a hacer 😏"',
+      'Sin alimentar el chisme: "Los niños se parecen a la familia, normal."',
+      'Cambias el tema con humor casual. No alimentas la duda.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Estás en una fila para subir a un crucero y un grupo se cuela ruidosamente delante.',
+    category: 'situacion_publica',
+    difficulty: 1,
+    ideal_examples: [
+      'Calmado: "Hermanos, la fila va por aquí." Si insisten, vas al staff.',
+      'No discutes mucho. Documentas con video por si hay problema.',
+      'Te paras con tu turno, no cedes. Si entran, sigues tu fila.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Te invitan a una reunión y al llegar te das cuenta que es un MLM o esquema de venta.',
+    category: 'situacion_amigos',
+    difficulty: 2,
+    ideal_examples: [
+      'Escuchas educado, no firmas nada: "Lo pienso y te aviso." Te vas.',
+      'Directo: "Esto no es lo mío, gracias por la invitación pero me retiro."',
+      'No critiques al amigo en público. En privado: "Esto no se hace, hermano."',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Te dan una bofetada en una discusión y todos los miran.',
+    category: 'situacion_intimidacion',
+    difficulty: 3,
+    ideal_examples: [
+      'No la devuelves. La miras: "Esto se acabó." Te das vuelta y te vas.',
+      'Calma absoluta. La violencia es debilidad. Tu silencio es tu fuerza.',
+      'Te vas del lugar. Si era pareja, ya sabes que no continúas. Si era extraño, llamas autoridad.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Vas a una fiesta y te das cuenta que pusieron algo en tu trago.',
+    category: 'situacion_intimidacion',
+    difficulty: 3,
+    ideal_examples: [
+      'Sin alarmar a otros: vas al baño, dejas el trago, te quedas con amigos confiables.',
+      'Llamas a un amigo o Uber para irte de inmediato.',
+      'No bebes más. Te quedas alerta. Si te sientes mal, vas a urgencias.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: En un café una mesa al lado habla mal de ti y sabes que te oyen.',
+    category: 'situacion_publica',
+    difficulty: 1,
+    ideal_examples: [
+      'Sigues con lo tuyo. Quien habla de espaldas, vive a tus pies.',
+      'Si te mira: sonrisa y un asentir tranquilo. Su problema, no tuyo.',
+      'Cambias de mesa con calma o te quedas. Lo que decidas, con confianza.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Llegas a tu casa y encuentras a tu pareja con su ex tomando café "como amigos".',
+    category: 'situacion_celos',
+    difficulty: 3,
+    ideal_examples: [
+      'Saludas cordial: "Hola." Tomas tus cosas, vas a otra habitación.',
+      'En privado luego: "Esto no es respeto. Hablamos."',
+      'Sin escena en frente del ex. La conversación es entre la pareja, no espectáculo.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: En un viaje internacional pierdes tu pasaporte y tu vuelo es en 6 horas.',
+    category: 'situacion_emocional',
+    difficulty: 2,
+    ideal_examples: [
+      'Calma: vas al consulado de inmediato. Si está cerrado, línea de emergencia.',
+      'Cambias el vuelo si necesario. Las cosas se resuelven, no se pierde la calma.',
+      'Avisas a alguien de confianza. Documentas todo lo que hagas.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Tu pareja te confiesa que te engañó hace 6 meses.',
+    category: 'situacion_relacion',
+    difficulty: 3,
+    ideal_examples: [
+      'Calma fría: "Gracias por contarme. Necesito tiempo para pensarlo."',
+      'Sin reacción inmediata. Pides espacio antes de decidir.',
+      'Si decides terminar, lo haces sin escándalos. Si decides intentar, ponen reglas claras.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: En un bar una mujer mucho mayor que tú te coquetea descaradamente delante de tus amigos.',
+    category: 'situacion_publica',
+    difficulty: 2,
+    ideal_examples: [
+      'Cordial pero claro: "Halagado, pero no es lo mío hoy."',
+      'Con humor: "Mucha experiencia para mí, doña 😏" sin ofender.',
+      'No la humillas. Le agradeces y sigues con tus amigos.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Le mandas un mensaje a una chica y "deja en visto" durante 3 días.',
+    category: 'situacion_rechazo',
+    difficulty: 1,
+    ideal_examples: [
+      'No mandas otro. Borras conversación si quieres y sigues tu vida.',
+      'Si vuelve después, "Hola" sin reclamos. Tu vida no espera por nadie.',
+      'Lo tomas como respuesta clara y dejas de invertir energía ahí.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Vas a un concierto y descubres que las entradas son falsas.',
+    category: 'situacion_emocional',
+    difficulty: 2,
+    ideal_examples: [
+      'Calma: hablas con seguridad del evento. Tienen protocolos para esto a veces.',
+      'Si no hay solución: te das una noche para ti aún, vas a otro lugar.',
+      'Reportas al banco si fue fraude. Aprendes a comprar de fuentes oficiales.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Tu hermano menor te pide consejo sobre cómo abordar a una chica.',
+    category: 'situacion_familia',
+    difficulty: 1,
+    ideal_examples: [
+      'Honesto: "Sin pensarlo tanto. Sé tú mismo, evita el cliché."',
+      '"Aproxímate con confianza, sin necesidad. Si dice no, sigues."',
+      'Le ayudas sin paternalismo. Tu experiencia, su decisión.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: En medio de una conferencia te quedas en blanco delante de 50 personas.',
+    category: 'situacion_publica',
+    difficulty: 2,
+    ideal_examples: [
+      'Pausa con calma: "Déjenme retomar." Bebes agua, regresas.',
+      'Te ríes de ti mismo: "Mente en blanco. ¿En qué iba?" Pides ayuda al público.',
+      'Pasas al siguiente punto sin pánico. Lo importante es no perder la sonrisa.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Una amiga te llama llorando porque su pareja la maltrata.',
+    category: 'situacion_emocional',
+    difficulty: 3,
+    ideal_examples: [
+      'Primero escuchar: "Te escucho. ¿Estás segura ahora? ¿Necesitas un lugar?"',
+      'No la fuerzas a dejarlo. Le das información: líneas de ayuda, refugios.',
+      'Te ofreces a recogerla si necesita. Sin juzgar. Apoyas su decisión.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Tu pareja te pide que dejes de hablar con tu mejor amiga porque "le da mala vibra".',
+    category: 'situacion_celos',
+    difficulty: 3,
+    ideal_examples: [
+      'Directo: "Mi amiga es de hace años. Si te incomoda, hablamos del por qué, pero no la elimino."',
+      'Hablas las razones reales: "¿Pasó algo o es solo intuición?"',
+      'Si insiste sin razón: "No voy a recortar mis amistades por celos. Hablemos del fondo del problema."',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Vas a un concierto y una chica te dice "te voy a robar el celular si no me invitas a un trago".',
+    category: 'situacion_aproach',
+    difficulty: 2,
+    ideal_examples: [
+      'Te ríes: "Buen intento. Vamos al bar y elegiste tú lo que tomas."',
+      '"Si me robas, te invito. Sino, vamos por el trago."',
+      'Le das un par de monedas: "Para empezar tu negocio 😏"',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Llegas a una primera cita y ella te dice "perdón, vino mi amiga, espero no te moleste".',
+    category: 'situacion_cita',
+    difficulty: 3,
+    ideal_examples: [
+      'Cordial: "Hola" a la amiga. Después: "Yo quería verte a ti, vamos otro día."',
+      'Te quedas la primera ronda y te vas: "Disfruten ustedes. Reagendamos."',
+      'Sin enojarte: "No es lo que esperaba. Hablamos." y sigues.',
+    ],
+  },
+
+  // ══════════════════════════════════════════════
+  // SHIT TESTS — MUJER A HOMBRE NIVEL EXPERTO
+  // ══════════════════════════════════════════════
+  {
+    scenario: 'Ella te mira de arriba abajo y dice: "Mmm, esperaba más."',
+    category: 'frame',
+    difficulty: 3,
+    ideal_examples: [
+      'Yo también esperaba más de tu primera impresión. Vamos parejos.',
+      'Estás viendo lo del afuera. Lo bueno está adentro.',
+      'OK. Aún tienes tiempo de irte si no te convence.',
+    ],
+  },
+  {
+    scenario: 'Te pregunta: "¿Eres rico o solo te haces el interesante?"',
+    category: 'dominancia',
+    difficulty: 3,
+    ideal_examples: [
+      'Soy interesante de verdad. Lo demás se gana.',
+      'Si tu pregunta es por billetera, equivocaste de perfil.',
+      'Rico en cosas que no se compran. Sigamos.',
+    ],
+  },
+  {
+    scenario: 'Ella dice: "Yo no me conformo con cualquiera."',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'Bien. Yo tampoco. Tampoco conmigo cualquiera.',
+      'Yo no busco que te conformes. Busco que me elijas.',
+      'OK. Pero recuerda que yo tampoco elijo a cualquiera.',
+    ],
+  },
+  {
+    scenario: 'Te dice: "Yo manejo la relación."',
+    category: 'dominancia',
+    difficulty: 3,
+    ideal_examples: [
+      'Yo no soy auto. No me manejas.',
+      'OK. Yo dirijo la mía. La relación se acompaña, no se conduce.',
+      'Buen plan. El mío también: no aceptar ser manejado.',
+    ],
+  },
+  {
+    scenario: 'Ella te dice: "Eres el plan B."',
+    category: 'frame',
+    difficulty: 3,
+    ideal_examples: [
+      'Y tú la opción C. Estamos a mano.',
+      'No soy plan de nadie. Si no soy A, me retiro.',
+      'OK, suerte con el plan A. Yo no espero.',
+    ],
+  },
+  {
+    scenario: 'Te dice: "Sí te gustas, ¿no?"',
+    category: 'frame',
+    difficulty: 1,
+    ideal_examples: [
+      'Sí. Y por eso me gustas tú también — tienes buen gusto.',
+      'Quien no se gusta a sí mismo, no le gusta a nadie.',
+      'Mucho 😏 Y tú? Espero que igual.',
+    ],
+  },
+  {
+    scenario: 'Ella dice: "Las mujeres siempre se enamoran de ti, ¿no?"',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'Hago lo que puedo 😏',
+      'Más de lo que crees. ¿Tú también te apuntas?',
+      'Solo las que tienen buen criterio.',
+    ],
+  },
+  {
+    scenario: 'Te dice: "Mi grupo de amigas son brutalmente honestas. Te van a evaluar."',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'Las espero. Yo también evalúo a la gente con la que sales.',
+      'Bien. Que opinen, no es voto vinculante.',
+      'OK. Yo no necesito aprobación de panel.',
+    ],
+  },
+  {
+    scenario: 'Ella te dice: "Yo no soy fácil de impresionar."',
+    category: 'frame',
+    difficulty: 1,
+    ideal_examples: [
+      'Yo tampoco. Estamos parejos.',
+      'No vine a impresionar. Vine a conocerte.',
+      'OK. Yo tampoco hago shows. Soy yo.',
+    ],
+  },
+  {
+    scenario: 'Te dice: "Me gusta tu cara, pero tu personalidad mejorémela."',
+    category: 'humor',
+    difficulty: 2,
+    ideal_examples: [
+      'Tu cara también está bien. Tu evaluación, no tanto 😏',
+      'Acepto sugerencias, no órdenes.',
+      'Mejórate tú primero. Luego hablamos de mi personalidad.',
+    ],
+  },
+  {
+    scenario: 'Ella te dice: "Si mi mejor amiga te conoce, te roba."',
+    category: 'celos',
+    difficulty: 2,
+    ideal_examples: [
+      'OK. Yo no me dejo robar fácil.',
+      'Si me roba, no era para ti.',
+      'Tranquila, las amistades tuyas no compiten conmigo, compiten contigo.',
+    ],
+  },
+  {
+    scenario: 'Te dice: "Me gustas, pero no tanto."',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'Tranquila. Tú me gustas lo suficiente para esperar.',
+      'OK. Sigamos viendo. No fuerces nada.',
+      'Yo también tengo mi reserva contigo. Estamos parejos.',
+    ],
+  },
+  {
+    scenario: 'Ella dice: "Yo no soy de las que se acuesta con uno y otro."',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'OK. Yo tampoco evalúo eso en primera cita.',
+      'Bien. Eso lo decides tú con tu tiempo.',
+      'Yo no estoy preguntando. Vamos por el café 😏',
+    ],
+  },
+  {
+    scenario: 'Te dice: "Me das un poco de pena."',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'Pena? Soy más interesante de lo que crees. Ya te enterarás.',
+      'A mí me das un poco de curiosidad. Estamos en distintos puntos.',
+      'OK. Espero ganarme tu respeto pronto.',
+    ],
+  },
+  {
+    scenario: 'Ella te dice: "Eres muy sencillo."',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'Sencillo, no idiota. La simpleza es bandera, no debilidad.',
+      'Sencillo no significa pobre. Es elección.',
+      'Yo no me ando complicando. Quien me quiere, así me toma.',
+    ],
+  },
+  {
+    scenario: 'Te dice: "Cuando me cansas, te ignoro."',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'OK. Yo cuando me cansas, no vuelvo. Estamos parejos.',
+      'Bien. Yo también ignoro lo que no me sirve.',
+      'Tranquila, ignórame que igual yo no te ruego.',
+    ],
+  },
+  {
+    scenario: 'Ella dice: "Yo me cobro las cosas que me deben."',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'Yo también. Vamos a ver quién debe más.',
+      'OK. Pero recuerda que las deudas se trabajan, no se asumen.',
+      'Tranquila. Yo no le debo nada a nadie todavía.',
+    ],
+  },
+  {
+    scenario: 'Te dice: "No salgo en primera cita en lugares caros."',
+    category: 'frame',
+    difficulty: 1,
+    ideal_examples: [
+      'Bien. Yo no llevo a la primera cita a lugares caros. Estamos parejos.',
+      'OK. Te llevo a algo bueno, no necesariamente caro.',
+      'Mejor. Lo bueno no se mide en pesos.',
+    ],
+  },
+  {
+    scenario: 'Ella dice: "Tienes que conquistarme."',
+    category: 'dominancia',
+    difficulty: 2,
+    ideal_examples: [
+      'No tengo que. Si pasa, pasa. Si no, sigo mi vida.',
+      'Yo no conquisto. Yo coincido con quien me reconoce.',
+      'OK. Pero recuerda que tú también tienes que ser merecedora.',
+    ],
+  },
+  {
+    scenario: 'Te dice: "Mi ex era guapísimo."',
+    category: 'dominancia',
+    difficulty: 2,
+    ideal_examples: [
+      'Y tú lo dejaste. Eso dice más de ti que de él.',
+      'Buena por él. ¿Y tú qué?',
+      'Pobre ex. Por eso aún hablas de él.',
+    ],
+  },
+  {
+    scenario: 'Ella dice: "Yo lloro fácil."',
+    category: 'frame',
+    difficulty: 1,
+    ideal_examples: [
+      'OK. Yo no me asusto de lágrimas. Te escucho si pasa.',
+      'Bien que sabes. Yo prefiero claridad emocional.',
+      'Yo también lloro a veces. Bienvenida al club.',
+    ],
+  },
+  {
+    scenario: 'Te dice: "Yo siempre tengo la razón."',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'Yo siempre tengo mi opinión. Vamos a chocar bonito.',
+      'OK. Veremos cuando estés equivocada quién te lo dice.',
+      'Bien. Yo no peleo razones — vivo lo mío.',
+    ],
+  },
+  {
+    scenario: 'Ella te dice: "Si tomas más de dos copas, te dejo."',
+    category: 'dominancia',
+    difficulty: 2,
+    ideal_examples: [
+      'OK. Yo decido cuánto tomo. Tú decides si te quedas.',
+      'Yo no acepto ultimátum. Si no te gusta cómo vivo, suerte.',
+      'Bien. Tampoco yo aguanto controles ajenos.',
+    ],
+  },
+  {
+    scenario: 'Te dice: "Yo soy mejor que tus exes."',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'Eso lo decido yo, con tiempo.',
+      'OK. Por ahora vas bien, sigue así.',
+      'Si tú lo dices, será cierto. Ya veremos.',
+    ],
+  },
+  {
+    scenario: 'Ella dice: "Me gustan los hombres con dinero."',
+    category: 'dominancia',
+    difficulty: 3,
+    ideal_examples: [
+      'A mí me gustan las mujeres con valores. Estamos en distintos planetas.',
+      'OK. Sigue buscando. Yo no participo en esa carrera.',
+      'Buena. Yo tampoco te quito tu opción. Suerte.',
+    ],
+  },
+  {
+    scenario: 'Te dice: "Si me gustas mucho, voy a hacerte daño."',
+    category: 'frame',
+    difficulty: 3,
+    ideal_examples: [
+      'OK. Yo me cuido. Si pasa, sabré seguir.',
+      'Te aviso si funciona. Aún no ha pasado.',
+      'Tranquila. Yo no soy frágil.',
+    ],
+  },
+  {
+    scenario: 'Ella dice: "Voy a hacerte sufrir un poquito."',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'Buena suerte con eso 😏',
+      'OK. Yo voy a fingir un par de minutos.',
+      'No te confundas. El sufrimiento es opcional.',
+    ],
+  },
+  {
+    scenario: 'Te dice: "¿Tú eres de los que se compromete o no?"',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'Depende con quién. Aún no te conozco lo suficiente.',
+      'Soy de los que se compromete cuando vale.',
+      'Yo respondo con actos, no etiquetas.',
+    ],
+  },
+  {
+    scenario: 'Ella te dice: "Mi instinto me dice que no eres bueno."',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'OK. Tu instinto y tú son los responsables. Yo me sé bueno.',
+      'Tu instinto puede equivocarse. El mío te dice que sí me conoces.',
+      'Tranquila. Si tu instinto te aleja, gano yo en tiempo.',
+    ],
+  },
+  {
+    scenario: 'Te dice: "Yo soy posesiva."',
+    category: 'frame',
+    difficulty: 3,
+    ideal_examples: [
+      'OK. Yo no me dejo poseer. Si quieres compañía libre, vamos.',
+      'Bien que avisas. Yo no entro a esa dinámica.',
+      'Posesiva con cosas tuyas — yo no soy cosa.',
+    ],
+  },
+  {
+    scenario: 'Ella dice: "Si me gritas, te dejo."',
+    category: 'frame',
+    difficulty: 1,
+    ideal_examples: [
+      'Yo no le grito a las mujeres. Tampoco a nadie en general.',
+      'Bien. Yo tampoco aguanto que me griten.',
+      'OK. Yo manejo las discusiones con palabras, no decibeles.',
+    ],
+  },
+  {
+    scenario: 'Te dice: "Soy bipolar, así que aguántame."',
+    category: 'frame',
+    difficulty: 3,
+    ideal_examples: [
+      'Yo no aguanto, comprendo. Pero también pongo límites.',
+      'OK. Te respeto, pero tú también respetas mi paz.',
+      'Bipolar o no, cada uno carga su salud. Yo te acompaño hasta donde puedo.',
+    ],
+  },
+  {
+    scenario: 'Ella dice: "Lo que tú tienes lo tiene cualquiera."',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'Pero no como yo. Lo demás son detalles.',
+      'OK. Búscalo en otro entonces. Suerte.',
+      'Bien por ti. Yo no compito con cualquiera.',
+    ],
+  },
+  {
+    scenario: 'Te dice: "Yo no me casaría contigo."',
+    category: 'frame',
+    difficulty: 2,
+    ideal_examples: [
+      'Yo no te he pedido matrimonio. Tranquila.',
+      'Bueno saberlo. Yo tampoco lo evalúo aún.',
+      'OK. Sigamos siendo lo que somos sin proyectar futuro.',
+    ],
+  },
+  {
+    scenario: 'Ella dice: "Tienes muchos defectos."',
+    category: 'frame',
+    difficulty: 1,
+    ideal_examples: [
+      'Por suerte, también virtudes 😏',
+      'Lo sé. Tú también, así que estamos a mano.',
+      'Mejor saber mis defectos que fingir perfecto.',
+    ],
+  },
+  {
+    scenario: 'Te dice: "No me cuesta nada conseguir hombres."',
+    category: 'dominancia',
+    difficulty: 2,
+    ideal_examples: [
+      'Conseguir, sí. Mantener, otra cosa.',
+      'Bien. A mí tampoco me cuesta conseguir mujeres.',
+      'Buena. Pero recuerda que cantidad ≠ calidad.',
+    ],
+  },
+  {
+    scenario: 'Ella dice: "Eres replaceable."',
+    category: 'frame',
+    difficulty: 3,
+    ideal_examples: [
+      'Tú también. Pero por ahora tú me eliges a mí, y yo a ti.',
+      'OK. El día que me reemplaces, suerte. Yo no me quedo donde no me valoran.',
+      'Lo dice quien no se ha visto sin mí. Cuando pase, hablamos.',
+    ],
+  },
+
+  // ══════════════════════════════════════════════
+  // SITUACIONES — CONFLICTO / PRESIÓN GRUPAL
+  // ══════════════════════════════════════════════
+  {
+    scenario: 'SITUACIÓN: En un grupo de hombres están haciendo comentarios machistas sobre una mujer presente.',
+    category: 'situacion_etica',
+    difficulty: 3,
+    ideal_examples: [
+      'Calmado, miras al grupo: "Bajemos el tono, está incomodando."',
+      'Cambias el tema: "Cambiemos, esto no aporta."',
+      'A la mujer: "¿Estás bien?" Y te aseguras que se sienta apoyada.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Tu pareja está discutiendo con su mamá y la mamá te pide a ti que decidas quién tiene razón.',
+    category: 'situacion_familia',
+    difficulty: 3,
+    ideal_examples: [
+      'Diplomático: "Ambas tienen razones válidas. Esto es entre ustedes."',
+      'No te metes: "Yo no voy a tomar partido entre mi pareja y mi suegra. Hablen ustedes."',
+      'Si te presionan: "Las quiero a las dos. No me pongan a elegir."',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Estás en un partido de fútbol y la otra hinchada te insulta saliendo del estadio.',
+    category: 'situacion_intimidacion',
+    difficulty: 2,
+    ideal_examples: [
+      'Sigues caminando con tu grupo. No respondes ni miras.',
+      'Si te tocan o escala, vas a la policía cercana del estadio.',
+      'Nunca solo. Siempre en grupo y por rutas iluminadas.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Un colega revela tu salario al resto del equipo en una conversación informal.',
+    category: 'situacion_trabajo',
+    difficulty: 3,
+    ideal_examples: [
+      'Sin escándalo: "Hermano, ese es un tema personal. Mejor evita."',
+      'En privado: "Lo que ganen los demás no es tema mío. Lo mío tampoco es tuyo."',
+      'Si fue malicioso: hablas con RRHH. La política de la empresa puede protegerlo.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Tu pareja se va de viaje sola con sus amigas a un destino conocido por las fiestas.',
+    category: 'situacion_celos',
+    difficulty: 3,
+    ideal_examples: [
+      'Sin drama: "Disfruta. Cuídate. Te escribo cuando quieras."',
+      'Te ocupas de ti. Trabajo, amigos, gym. La confianza no se reclama.',
+      'Si tienes inseguridad, la trabajas tú, no la conviertes en problema para ella.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Vas a una entrevista importante y descubres que la persona que te entrevista es alguien con quien tuviste un conflicto antes.',
+    category: 'situacion_trabajo',
+    difficulty: 3,
+    ideal_examples: [
+      'Profesional: "Veo que nos hemos cruzado antes. Aclaremos si afecta este proceso."',
+      'Sin victimizarte: enfocas en tu valor para el rol.',
+      'Si quieres salir: "Creo que hay conflicto de intereses. Prefiero retirarme."',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Un cliente importante de tu empresa te pide algo poco ético.',
+    category: 'situacion_trabajo',
+    difficulty: 3,
+    ideal_examples: [
+      'Sin enojarte: "No puedo hacer eso. Veamos qué sí puedo ofrecerle."',
+      'En privado con tu jefe: documentas la situación.',
+      'No cedes presión. Tu reputación vale más que un cliente.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Encuentras un mensaje en el celular de tu pareja que la incrimina.',
+    category: 'situacion_relacion',
+    difficulty: 3,
+    ideal_examples: [
+      'No estallas. Tomas un día para procesar antes de hablar.',
+      'Honesto: "Vi esto. Necesito explicación."',
+      'Si confirma traición, ya tienes decisión. Si era confusión, escuchas.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Tu pareja te presenta a sus padres y el padre te mira con desprecio.',
+    category: 'situacion_familia',
+    difficulty: 2,
+    ideal_examples: [
+      'Cordial y firme: extiendes la mano, mantienes contacto visual.',
+      'Sin tratar de impresionar. Eres tú mismo y eso es suficiente.',
+      'Si pregunta hostil: respondes con calma y dato concreto. No defenderte mucho.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: En medio de una pelea con un amigo, este saca trapos sucios viejos delante de otros amigos.',
+    category: 'situacion_amigos',
+    difficulty: 3,
+    ideal_examples: [
+      'Calma fría: "Hablamos esto en privado. Aquí no."',
+      'Sin escalar: "Tú sabes que eso no se hace. Vamos."',
+      'Si insiste: te paras y sales. La amistad puede acabar, tu dignidad no.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Tu hermano mayor te dice que su esposa te coqueteó.',
+    category: 'situacion_familia',
+    difficulty: 3,
+    ideal_examples: [
+      'Honesto: "Hermano, no le di señal. Si pasó, fue cosa de ella, no mía."',
+      'Sin defensa exagerada: "Yo te respeto. No tengas duda."',
+      'Confirmas con datos si tienes: cuándo, dónde. Y mantienes distancia con ella.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Un mendigo se acerca con su hijo pequeño a pedirte plata insistiendo.',
+    category: 'situacion_publica',
+    difficulty: 2,
+    ideal_examples: [
+      'Decides según tu criterio. Si das, da. Si no, "Disculpa, no" con respeto.',
+      'No discutes ni le faltas el respeto. Sigues tu camino.',
+      'Si quieres ayudar: ofreces comida en lugar de plata.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Te paran en un retén policial y empieza a pedirte plata por una falta inventada.',
+    category: 'situacion_intimidacion',
+    difficulty: 3,
+    ideal_examples: [
+      'Calma firme: "Ofíceme la sanción por escrito y la pago donde corresponda."',
+      'No le das plata. Documentas con celular (si es seguro): número, nombre, placa.',
+      'Si insiste o intimida: "Llamo al supervisor o al ente regulatorio. Espero."',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: En el cine, alguien atrás de ti está hablando alto durante toda la película.',
+    category: 'situacion_publica',
+    difficulty: 1,
+    ideal_examples: [
+      'Volteas y le pides con calma: "Por favor, no se escucha la película."',
+      'Si no funciona, llamas al staff. No discutes en sala.',
+      'Si es escandaloso, te cambias de sala o pides reembolso al final.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Te pillan llorando solo en un lugar público.',
+    category: 'situacion_emocional',
+    difficulty: 2,
+    ideal_examples: [
+      'No te avergüenzas. Limpias las lágrimas con dignidad.',
+      'Si alguien pregunta, "Estoy bien, gracias" o le agradeces si era genuino.',
+      'Llorar no es debilidad. Sigues tu día con la cabeza alta.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: En una reunión profesional alguien intenta humillarte con preguntas que no esperas saber responder.',
+    category: 'situacion_trabajo',
+    difficulty: 3,
+    ideal_examples: [
+      'Honesto sin perder frame: "No tengo el dato exacto ahora, te lo confirmo en X tiempo."',
+      '"Buena pregunta. ¿Tú qué opinas?" — devuelve la pelota.',
+      'No inventas. La integridad gana respeto a largo plazo.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Tu novia te pregunta delante de sus amigas si crees que su mejor amiga es bonita.',
+    category: 'situacion_celos',
+    difficulty: 3,
+    ideal_examples: [
+      'Diplomático: "Cada una tiene su belleza. Pero contigo es la que estoy yo."',
+      'Cambia el tema: "Hablemos de algo más interesante. ¿A dónde vamos?"',
+      'Sin caer en trampa: "Si te digo sí, te enojas. Si te digo no, miento. Pasemos al siguiente tema."',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Te dejan plantado en una primera cita.',
+    category: 'situacion_rechazo',
+    difficulty: 2,
+    ideal_examples: [
+      'Pides la cuenta solo, comes algo si pediste, y sigues tu noche.',
+      'No mendigas explicación. Si vuelve a aparecer, decides si vale.',
+      'Toma como info: esa persona no respeta tu tiempo. Borra y sigue.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Llamas a una mujer y antes que conteste, oyes a otro hombre a su lado.',
+    category: 'situacion_celos',
+    difficulty: 3,
+    ideal_examples: [
+      'Sin reclamos: "Disculpa, parece que estás ocupada. Te llamo después."',
+      'Cuelgas con calma. Si quiere explicar, lo hará. Si no, ya sabes.',
+      'No exiges nada. Tomas la info y decides tu próximo paso.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Una mujer mayor en el trabajo intenta tomarte ventaja sentimental.',
+    category: 'situacion_trabajo',
+    difficulty: 2,
+    ideal_examples: [
+      'Profesional: "Aprecio el interés pero prefiero mantener todo profesional."',
+      'Si insiste, hablas con superior o RRHH. Sin escándalo.',
+      'Mantienes distancia. Sin ser ofensivo, pero firme.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Te sale una transferencia errónea de mucho dinero a tu cuenta.',
+    category: 'situacion_etica',
+    difficulty: 2,
+    ideal_examples: [
+      'Llamas al banco a reportarlo: "Recibí esto y no es mío. ¿Cómo lo devuelvo?"',
+      'No gastas un peso. La integridad vale más que ese dinero.',
+      'Si no se identifica el origen, guardas evidencias por si reclaman.',
+    ],
+  },
+  {
+    scenario: 'SITUACIÓN: Tu pareja exige que dejes de seguir a mujeres en redes sociales.',
+    category: 'situacion_celos',
+    difficulty: 3,
+    ideal_examples: [
+      'Negocias: "Si te incomoda alguien específico, hablamos. Pero no borro todas."',
+      'Sin entregar tu autonomía. "Yo decido a quién sigo. Confiemos."',
+      'Si insiste sin razón: bandera roja. Hablas del problema de fondo.',
+    ],
+  },
 ]
 
 module.exports = { SHIT_TEST_SCENARIOS }

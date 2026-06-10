@@ -2698,7 +2698,7 @@ async function userKnowledgeBlockDeep(query, opts = {}) {
   if (found.jid) {
     const k = found.jid.split('@')[0].split(':')[0]
     try {
-      customFacts = await storage.getCustomFacts({ scope: 'user', targetKey: k, limit: 200 })
+      customFacts = await storage.getCustomFacts({ scope: 'user', targetKey: k, limit: 1000 })
       totalFactCount = await storage.countCustomFacts({ scope: 'user', targetKey: k })
     } catch {}
   }
@@ -11387,20 +11387,23 @@ async function handleShitTestResponse(sock, from, sender, replyText, meta) {
 
     await sock.sendMessage(from, { text: `🎲 *Evaluando respuesta de ${display}...*`, mentions: [sender] }, sendOptions())
 
-    const sysPrompt = `Eres un coach de social skills y dinámicas de seducción. Te dan una situación de "shit test" (prueba social/desafío), una respuesta del usuario, y ejemplos de respuestas ideales. Tu trabajo:
+    const sysPrompt = `Eres un coach de social skills y dinámicas de seducción/situaciones sociales. Te dan una situación y la respuesta del usuario. Tu trabajo:
 
-1. Califica la respuesta del usuario del 1 al 10 según estos criterios:
+1. EXTRAE LA INTENCIÓN REAL del usuario. Si dice "yo le diría sapa", la respuesta REAL es "sapa". Si dice "le respondería que mejor se vaya", la respuesta es "mejor se vaya". Si dice "yo no diría nada y me iría", la respuesta es "irse en silencio".
+
+2. CALIFICA esa intención del 1 al 10 según:
    - Mantener el frame (no caerse en la prueba)
    - Humor / inteligencia
    - Confianza demostrada
    - Naturalidad (no sonar a libro)
    - Apropiado al contexto
 
-2. Justifica la nota brevemente
-3. Si la nota es < 8, sugiere UNA respuesta mejor (puede ser una de las ideales o tu propia versión)
-4. Sin moralizar, sin lecciones. Eres directo y un poco sarcástico.
+3. Justifica la nota brevemente
+4. Si la nota es < 8, sugiere UNA respuesta mejor (una de las ideales o tu propia versión)
+5. Sin moralizar, sin lecciones. Eres directo y un poco sarcástico.
 
 FORMATO DE RESPUESTA (estricto):
+INTENCIÓN: [extrae lo que el usuario realmente diría/haría en pocas palabras]
 NOTA: X/10
 TIPO: [una palabra: "🔥 frame fuerte" | "😏 jugado" | "🤝 valida demasiado" | "💀 te caíste" | "👑 maestro" | "😐 neutro"]
 ANÁLISIS: [2-3 oraciones máx]
