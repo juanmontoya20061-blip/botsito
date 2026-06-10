@@ -9915,8 +9915,7 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
     `/admindelete on/off — Anuncia cuando ADMIN borra mensaje de otro (default ON)\n` +
     `/gifson — Activar GIFs en este grupo\n` +
     `/gifsoff — Desactivar TODOS los GIFs en este grupo\n` +
-    `/caos [min] — Modo caos (Ache o creador del grupo)\n` +
-    `/botoffhere · /botonhere — Apagar bot solo en este grupo\n\n` +
+    `/caos [min] — Modo caos (Ache o creador del grupo)\n` 
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `🧠 *BASE DE CONOCIMIENTO IA* — Todos\n` +
@@ -9930,7 +9929,7 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `🎯 *SHIT TESTS — Juego social*\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/shitest — Empezar test (40+ situaciones)\n` +
+    `/shitest — Empezar test (150+ situaciones)\n` +
     `/shitest skip — Saltar el actual\n` +
     `/shitest stats — Tu promedio + mejores/peores notas\n` +
     `_Aliases: /shittest /sht /prueba_\n` +
@@ -9978,7 +9977,7 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `🛡️ *MODERACIÓN VISUAL CON IA* — Solo Admins\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/modnsfw [off|warn|delete|kick] — Porno/desnudez\n` +
+    `/modnsfw [off|warn|delete|kick] — Porno/desnudez\n` +s
     `/modgore [off|warn|delete|kick] — Violencia/sangre\n` +
     `/moddrogas [off|warn|delete|kick] — Drogas ilegales\n` +
     `/modarmas [off|warn|delete|kick] — Armas de fuego\n` +
@@ -9986,6 +9985,7 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
     `/modreset — Apagar todas\n` +
     `_Aliases: /modporno /modviolencia /moddroga /modarma /modstatus_\n` +
     `_Cada imagen/video se analiza con vision AI automáticamente_\n\n` +
+     `_Si se detecta material explicito se eliminara de acuerdo a la configiracion_\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `🛠 *MODERACIÓN* — Solo Admins\n` +
@@ -10002,8 +10002,6 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
     `/antiflood on/off [max] [seg] — Anti-flood\n` +
     `/antibinarios on/off — Bloquea ejecutables/.apk\n` +
     `/modolento [10s/off] — Slow mode\n` +
-    `/desactivar @user — Quitar comandos a un usuario\n` +
-    `/activar @user — Reactivar comandos a un usuario\n` +
     `/backupgrupo crear/listar/restaurar — Backup\n` +
     `/recordar @user [nota] — Guardar nota sobre alguien\n` +
     `/apuesta crear preg | op1 | op2 — Crear apuesta\n` +
@@ -10016,6 +10014,9 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
     `/autorizargrupo — Activa el bot en este grupo\n` +
     `/desautorizargrupo — Quita la autorización\n` +
     `/grupos — Lista de grupos autorizados\n\n` +
+     `/desactivar @user — Quitar comandos a un usuario\n` +
+    `/activar @user — Reactivar comandos a un usuario\n` +
+     `/botoffhere · /botonhere — Apagar bot solo en este grupo\n\n` +
     `💎 *Premium:*\n` +
     `/autorizarpremium @user [30d] — Da premium\n` +
     `/quitarpremium @user — Quita premium\n` +
