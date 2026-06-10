@@ -4627,6 +4627,19 @@ function getTargetJid(message, args) {
   if (quoted) return quoted
   const rawNumber = args.find(a => /^\+?\d{7,15}$/.test(a.replace(/\D/g, '')))
   if (rawNumber) return `${rawNumber.replace(/\D/g, '')}@s.whatsapp.net`
+  // 🆕 Buscar por NOMBRE en userMemory si los args contienen una palabra parecida a nombre
+  // Ejemplo: /abrazar juan → busca a Juan en la DB
+  for (const a of args) {
+    // Saltear args que son flags conocidos
+    if (/^(suave|normal|nuclear|on|off|10m|1h|2h|nick|grupo|completo)$/i.test(a)) continue
+    if (!/^[a-záéíóúñ]{2,30}$/i.test(a)) continue
+    try {
+      const found = (typeof findUserByName === 'function') ? findUserByName(a) : null
+      if (found?.jid) {
+        return found.jid
+      }
+    } catch {}
+  }
   return null
 }
 
@@ -6117,6 +6130,8 @@ function warningKey(groupJid, userJid) {
   return `${groupJid}:${safeNormalizeJid(userJid)}`
 }
 async function requireAdmin(sock, from, sender, isOwner, meta) {
+  // Ache siempre tiene permisos. Punto.
+  if (isAcheJid(sender)) return true
   if (isOwner) return true
   if (isParticipantAdmin(findParticipant(meta, sender))) return true
   await sendText(sock, from, 'Solo los admins pueden usar ese comando, parce 😏', [], 'permiso')

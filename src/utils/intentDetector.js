@@ -31,8 +31,56 @@ function detectCommandIntent(text, knownCommands) {
   // detectarlo como intención de comando directo
   const firstWord = t.split(/\s+/)[0]
   if (knownCommands && knownCommands instanceof Set && knownCommands.has(firstWord)) {
-    const rest = t.slice(firstWord.length).trim()
+    let rest = t.slice(firstWord.length).trim()
+    // Si es un comando de interacción (abrazar/besar/etc), limpiar prefijos
+    // tipo "a juan", "al juan", "con juan" → "juan"
+    const isInteractionCmd = /^(abrazar|besar|acariciar|morder|picar|chocar|cafecito|ignorar|duel|hack|crush|kill|bonk|yeet|patear|golpear|bailar|coger|roast|deeproast|analizar|insulto|elogio|tempban|kick)$/i.test(firstWord)
+    if (isInteractionCmd) {
+      // Quitar prefijos preposicionales y artículos al inicio
+      rest = rest.replace(/^(?:a\s+(?:la\s+|el\s+|los\s+|las\s+)?(?:maric[oó]n\s+de\s+|pendej[ao]\s+de\s+|hijueputa\s+de\s+|hp\s+de\s+|imb[eé]cil\s+de\s+|tonta?\s+de\s+|tarad[ao]\s+de\s+|idiota\s+de\s+|pendej[ao]\s+|huevon\s+(?:de\s+)?|wey\s+)?|al\s+(?:maric[oó]n\s+de\s+|pendej[ao]\s+de\s+|hijueputa\s+de\s+)?|con\s+(?:el\s+|la\s+|los\s+|las\s+)?|para\s+|de\s+|el\s+|la\s+)/i, '').trim()
+    }
     return { command: firstWord, args: rest.slice(0, 200) }
+  }
+
+  // ── COMANDOS DE INTERACCIÓN con nombre ──
+  // Reconoce: "quiero abrazar a juan", "abraza a juan", "besar a maria", etc.
+  // El nombre se pasa como args; getTargetJid en index.js lo busca en userMemory.
+  const INTERACTION_VERBS = {
+    'abrazar': 'abrazar', 'abraza': 'abrazar', 'abrazo': 'abrazar',
+    'besar': 'besar', 'besa': 'besar', 'beso': 'besar',
+    'acariciar': 'acariciar', 'acaricia': 'acariciar', 'mimos': 'acariciar',
+    'morder': 'morder', 'muerde': 'morder', 'mordisco': 'morder',
+    'cosquillas': 'picar', 'picar': 'picar', 'pica': 'picar', 'picarme': 'picar',
+    'chocar': 'chocar', 'choca': 'chocar', 'choque': 'chocar',
+    'cafecito': 'cafecito', 'cafe': 'cafecito',
+    'ignorar': 'ignorar', 'ignora': 'ignorar',
+    'duelo': 'duel', 'duel': 'duel', 'reto': 'duel',
+    'hackear': 'hack', 'hack': 'hack',
+    'crush': 'crush', 'enamorarse': 'crush',
+    'matar': 'kill', 'kill': 'kill',
+    'bonk': 'bonk', 'yeet': 'yeet',
+    'patear': 'patear', 'patea': 'patear', 'patada': 'patear',
+    'golpear': 'golpear', 'golpea': 'golpear', 'golpe': 'golpear',
+    'bailar': 'bailar', 'baila': 'bailar',
+    'follar': 'coger', 'coger': 'coger',
+  }
+  // Patrón: "(quiero/me da ganas de/) VERBO (a/al) NOMBRE"
+  const interactRe = /\b(?:quiero|necesito|me\s+dan?\s+ganas\s+de|deseo|me\s+provoca)?\s*([a-zñáéíóú]{3,15})(?:\s+(?:a|al))?\s+([a-zñáéíóú][\w]{1,30})\b/i
+  const interactM = t.match(interactRe)
+  if (interactM && interactM[1]) {
+    const verbo = interactM[1].toLowerCase()
+    const mappedCmd = INTERACTION_VERBS[verbo]
+    if (mappedCmd && knownCommands?.has?.(mappedCmd)) {
+      // Re-extraer el nombre usando regex específica que salta prepositions
+      const nameMatch = t.match(new RegExp(`\\b${verbo}\\b\\s+(?:a\\s+|al\\s+|con\\s+|para\\s+|de\\s+|el\\s+|la\\s+|al?\\s+(?:maric[oó]n\\s+de|pendej[ao]\\s+de|hijueputa\\s+de)\\s+)?([a-zñáéíóúA-ZÑÁÉÍÓÚ][\\w]{1,30})`, 'i'))
+      if (nameMatch && nameMatch[1]) {
+        const nombre = nameMatch[1].toLowerCase()
+        const stopWords = new Set(['te','le','me','se','el','la','los','las','un','una','este','esa','esto','eso','aqui','ahi','ya','algo','nada','que','del','dela','dele','para','con','a','al','de'])
+        if (!stopWords.has(nombre) && nombre.length >= 2) {
+          return { command: mappedCmd, args: nombre }
+        }
+      }
+    }
   }
 
   // ── MÚSICA / PLAY ──
