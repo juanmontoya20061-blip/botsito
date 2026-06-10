@@ -550,6 +550,9 @@ async function pgDeleteDocument(docId) {
 
 // ── CUSTOM FACTS (saveinfo) ──
 
+// Límite suave por target: si pasa de N facts, borra los más viejos
+const CUSTOM_FACTS_CAP_PER_TARGET = 300
+
 async function pgInsertCustomFact({ scope, targetKey, content, addedBy }) {
   if (!isEnabled() || !targetKey || !content) return null
   try {
@@ -557,8 +560,32 @@ async function pgInsertCustomFact({ scope, targetKey, content, addedBy }) {
       `INSERT INTO custom_facts (scope, target_key, content, added_by) VALUES ($1,$2,$3,$4) RETURNING id`,
       [scope, targetKey, String(content).slice(0, 2000), addedBy || null]
     )
+    // Auto-cleanup: si pasa del cap, borrar los más viejos para mantener calidad
+    try {
+      await query(
+        `DELETE FROM custom_facts
+         WHERE id IN (
+           SELECT id FROM custom_facts
+           WHERE scope = $1 AND target_key = $2
+           ORDER BY created_at DESC
+           OFFSET $3
+         )`,
+        [scope, targetKey, CUSTOM_FACTS_CAP_PER_TARGET]
+      )
+    } catch {}
     return res?.rows?.[0]?.id || null
   } catch (e) { console.log('pgInsertCustomFact error:', e.message); return null }
+}
+
+async function pgCountCustomFacts({ scope, targetKey }) {
+  if (!isEnabled() || !targetKey) return 0
+  try {
+    const res = await query(
+      `SELECT COUNT(*)::int AS c FROM custom_facts WHERE scope = $1 AND target_key = $2`,
+      [scope, targetKey]
+    )
+    return Number(res?.rows?.[0]?.c || 0)
+  } catch { return 0 }
 }
 
 async function pgGetCustomFacts({ scope, targetKey, limit = 50 }) {
@@ -603,5 +630,6 @@ module.exports = {
   pgLoadChatMemory, pgSaveChatMemory,
   pgAppendUserMessage, pgLoadUserMessages, pgSearchUserMessages, pgCountUserMessages,
   pgInsertDocument, pgGetLatestDocument, pgGetDocumentChunks, pgDeleteDocument,
-  pgInsertCustomFact, pgGetCustomFacts, pgDeleteCustomFactsForTarget, pgDeleteCustomFactById,
+  pgInsertCustomFact, pgGetCustomFacts, pgDeleteCustomFactsForTarget, pgDeleteCustomFactById, pgCountCustomFacts,
+  CUSTOM_FACTS_CAP_PER_TARGET,
 }

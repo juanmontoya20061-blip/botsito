@@ -242,6 +242,14 @@ async function getCustomFacts({ scope, targetKey, limit = 50 }) {
   } catch { return [] }
 }
 
+async function countCustomFacts({ scope, targetKey }) {
+  if (usingPg()) return pg.pgCountCustomFacts({ scope, targetKey })
+  try {
+    const all = await loadJson(FILES.userMessages.replace('user_messages', 'custom_facts'), {})
+    return (all[`${scope}:${targetKey}`] || []).length
+  } catch { return 0 }
+}
+
 async function deleteCustomFactsForTarget({ scope, targetKey }) {
   if (usingPg()) return pg.pgDeleteCustomFactsForTarget({ scope, targetKey })
   try {
@@ -268,6 +276,6 @@ module.exports = {
   loadChatMemory, saveChatMemory,
   appendUserMessage, loadUserMessages, searchUserMessages, countUserMessages,
   insertDocument, getLatestDocument, getDocumentChunks, deleteDocument,
-  insertCustomFact, getCustomFacts, deleteCustomFactsForTarget,
+  insertCustomFact, getCustomFacts, deleteCustomFactsForTarget, countCustomFacts,
   usingPg,
 }

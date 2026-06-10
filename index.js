@@ -2652,14 +2652,19 @@ async function userKnowledgeBlock(query, opts = {}) {
   if (p.dislikes?.length) lines.push(`- No le gusta: ${p.dislikes.slice(-5).join(', ')}`)
   if (p.notes?.length) lines.push(`- Notas: ${p.notes.slice(-5).join(' | ')}`)
   if (p.previousNames?.length) lines.push(`- También se ha llamado: ${p.previousNames.slice(-3).join(', ')}`)
-  // Custom facts desde la DB nueva
+  // Custom facts desde la DB — cap configurable
+  // 20 para display/AI inject (suficiente para contexto sin saturar prompt)
+  // 100+ para vista profunda (/quien completo)
+  const factsLimit = opts.factsLimit || 20
   if (found.jid) {
     const k = found.jid.split('@')[0].split(':')[0]
     try {
-      const facts = await storage.getCustomFacts({ scope: 'user', targetKey: k, limit: 20 })
+      const facts = await storage.getCustomFacts({ scope: 'user', targetKey: k, limit: factsLimit })
+      const totalFacts = await storage.countCustomFacts({ scope: 'user', targetKey: k }).catch(() => facts.length)
       if (facts.length > 0) {
         const factsText = facts.map(f => `  • ${f.content}`).join('\n')
-        lines.push(`- 🔒 *Info especial guardada:*\n${factsText}`)
+        const moreNote = totalFacts > facts.length ? `\n  _(...y ${totalFacts - facts.length} facts más en la DB — usa /quien ${displayName} completo para verlos todos)_` : ''
+        lines.push(`- 🔒 *Info especial guardada (${facts.length}/${totalFacts}):*\n${factsText}${moreNote}`)
       }
     } catch {}
   }
@@ -2684,11 +2689,15 @@ async function userKnowledgeBlockDeep(query, opts = {}) {
   const nick = p.nickname || p.name || (found.jid ? `@${found.jid.split('@')[0].split(':')[0]}` : query)
   const totalCount = await storage.countUserMessages(found.jid).catch(() => 0)
   const msgs = await storage.loadUserMessages(found.jid, limit).catch(() => [])
-  // Custom facts desde la DB
+  // Custom facts desde la DB (completos — deep)
   let customFacts = []
+  let totalFactCount = 0
   if (found.jid) {
     const k = found.jid.split('@')[0].split(':')[0]
-    try { customFacts = await storage.getCustomFacts({ scope: 'user', targetKey: k, limit: 50 }) } catch {}
+    try {
+      customFacts = await storage.getCustomFacts({ scope: 'user', targetKey: k, limit: 200 })
+      totalFactCount = await storage.countCustomFacts({ scope: 'user', targetKey: k })
+    } catch {}
   }
   const lines = [`📋 Información profunda sobre *${nick}*:`]
   if (found.jid) lines.push(`- Número: ${found.jid.split('@')[0]}`)
@@ -2704,7 +2713,7 @@ async function userKnowledgeBlockDeep(query, opts = {}) {
   if (p.previousNames?.length) lines.push(`- También se ha llamado: ${p.previousNames.slice(-3).join(', ')}`)
   if (customFacts.length > 0) {
     const factsText = customFacts.map(f => `  • ${f.content}`).join('\n')
-    lines.push(`- 🔒 *Info especial guardada (DB):*\n${factsText}`)
+    lines.push(`- 🔒 *Info especial guardada (${customFacts.length}/${totalFactCount} en DB):*\n${factsText}`)
   }
   if (p.customInfo?.length) lines.push(`- 🔒 Info personalizada (legacy): ${p.customInfo.slice(-10).join(' | ')}`)
   if (msgs.length > 0) {
@@ -8887,7 +8896,9 @@ if (comando === 'saveinfo' || comando === 'guardarinfo' || comando === 'inyectar
       scope: 'group', targetKey: from, content: info, addedBy: safeNormalizeJid(sender),
     })
     if (!id) { await sock.sendMessage(from, { text: '😔 No pude guardar (¿Postgres apagado?).' }, sendOptions()); return }
-    await sock.sendMessage(from, { text: `✅ Guardé info sobre el grupo en la DB (id ${id}).\n_Lo recordaré como conocimiento propio._` }, sendOptions())
+    const total = await storage.countCustomFacts({ scope: 'group', targetKey: from })
+    const capInfo = total >= 290 ? `\n_⚠️ Cerca del límite de 300 facts. Los más viejos se borrarán automáticamente._` : ''
+    await sock.sendMessage(from, { text: `✅ Guardé info sobre el grupo en la DB (id ${id}, total ${total}).\n_Lo recordaré como conocimiento propio._${capInfo}` }, sendOptions())
     return
   }
 
@@ -8900,8 +8911,10 @@ if (comando === 'saveinfo' || comando === 'guardarinfo' || comando === 'inyectar
       scope: 'user', targetKey: k, content: info, addedBy: safeNormalizeJid(sender),
     })
     if (!id) { await sock.sendMessage(from, { text: '😔 No pude guardar (¿Postgres apagado?).' }, sendOptions()); return }
+    const total = await storage.countCustomFacts({ scope: 'user', targetKey: k })
     const display = getBestDisplayName(target, { meta })
-    await sock.sendMessage(from, { text: `✅ Guardé info sobre *${display}* en la DB (id ${id}).\n_La recordaré como conocimiento propio._`, mentions: [target] }, sendOptions())
+    const capInfo = total >= 290 ? `\n_⚠️ Cerca del límite de 300 facts. Los más viejos se borrarán automáticamente._` : ''
+    await sock.sendMessage(from, { text: `✅ Guardé info sobre *${display}* en la DB (id ${id}, total ${total}).\n_La recordaré como conocimiento propio._${capInfo}`, mentions: [target] }, sendOptions())
     return
   }
 
