@@ -7217,6 +7217,44 @@ Sé fiel al contenido. Si es técnico, explícalo simple. Si es ridículo, comen
       }
     }
 
+    // 🆕 PEDIDO DE FOTO DEL BOT
+    // Exige referencia EXPLÍCITA al bot: "tu foto", "foto tuya", "foto de perfil",
+    // "de ti", etc. Foto genérica ("mandame una foto") NO matchea para no robar
+    // semántica a otros comandos (/sticker, /imagen, etc.).
+    const hasRequestVerb = /\b(?:m[aá]nda(?:me)?|p[aá]sa(?:me)?|env[ií]a(?:me)?|mu[eé]stra(?:me)?|ens[eé][ñn]a(?:me)?|dame|comparte(?:me)?|tira(?:me)?|quiero\s+ver|ver|tienes|me\s+mandas|me\s+pasas|me\s+ense[ñn]as)\b/i.test(chatMsg)
+    const hasOwnPhotoRef = /\b(?:tu\s+(?:foto|fotito|fotico|imagen|selfie|retrato|pic)|(?:foto|fotito|fotico|imagen|selfie|retrato|pic)\s+(?:tuya?|de\s+ti|de\s+perfil)|tu\s+(?:perfil|profile)|c[oó]mo\s+(?:eres|te\s+ves)|tu\s+aspecto)\b/i.test(chatMsg)
+    const wantsBotPhoto = hasRequestVerb && hasOwnPhotoRef
+    if (wantsBotPhoto) {
+      try {
+        const me = sock.user || {}
+        const myJid = me.id || ''
+        const url = await sock.profilePictureUrl(myJid, 'image').catch(() => null)
+        if (url) {
+          const res = await fetch(url)
+          if (res.ok) {
+            const buf = Buffer.from(await res.arrayBuffer())
+            const respuestas = [
+              '📸 Aquí tienes mi única foto. No tengo más, solo me dejaron esta 😏',
+              '📸 Esta es la única que tengo guardada. Me limitaron a esta nomás 😌',
+              '📸 Mi foto. No tengo más en mi galería — solo me autorizaron esta 🤷',
+              '📸 Toma. Es la única que me permiten mostrar. Sin galería extra 😏',
+            ]
+            await sock.sendMessage(from, {
+              image: buf,
+              caption: respuestas[Math.floor(Math.random() * respuestas.length)],
+              mentions: [sender],
+            }, sendOptions())
+            console.log(`📸 Foto del bot enviada (pedida por ${dn(sender)})`)
+            return
+          }
+        }
+        await sock.sendMessage(from, { text: '📸 Ni siquiera tengo foto de perfil 🥲', mentions: [sender] }, sendOptions())
+        return
+      } catch (e) {
+        console.log('Error mandando foto del bot:', e.message)
+      }
+    }
+
     // 🆕 ANÁLISIS DE IMAGEN/VIDEO/STICKER en REPLY
     // Si el usuario hizo reply a una foto/video/sticker/estado/view-once y dice
     // CUALQUIER palabra sugerente, el bot opina/analiza con visión IA.
@@ -8897,7 +8935,7 @@ if (comando === 'saveinfo' || comando === 'guardarinfo' || comando === 'inyectar
     })
     if (!id) { await sock.sendMessage(from, { text: '😔 No pude guardar (¿Postgres apagado?).' }, sendOptions()); return }
     const total = await storage.countCustomFacts({ scope: 'group', targetKey: from })
-    const capInfo = total >= 290 ? `\n_⚠️ Cerca del límite de 300 facts. Los más viejos se borrarán automáticamente._` : ''
+    const capInfo = total >= 1950 ? `\n_⚠️ Cerca del límite de 2000 facts. Los más viejos se borrarán automáticamente._` : ''
     await sock.sendMessage(from, { text: `✅ Guardé info sobre el grupo en la DB (id ${id}, total ${total}).\n_Lo recordaré como conocimiento propio._${capInfo}` }, sendOptions())
     return
   }
@@ -8913,7 +8951,7 @@ if (comando === 'saveinfo' || comando === 'guardarinfo' || comando === 'inyectar
     if (!id) { await sock.sendMessage(from, { text: '😔 No pude guardar (¿Postgres apagado?).' }, sendOptions()); return }
     const total = await storage.countCustomFacts({ scope: 'user', targetKey: k })
     const display = getBestDisplayName(target, { meta })
-    const capInfo = total >= 290 ? `\n_⚠️ Cerca del límite de 300 facts. Los más viejos se borrarán automáticamente._` : ''
+    const capInfo = total >= 1950 ? `\n_⚠️ Cerca del límite de 2000 facts. Los más viejos se borrarán automáticamente._` : ''
     await sock.sendMessage(from, { text: `✅ Guardé info sobre *${display}* en la DB (id ${id}, total ${total}).\n_La recordaré como conocimiento propio._${capInfo}`, mentions: [target] }, sendOptions())
     return
   }

@@ -550,8 +550,10 @@ async function pgDeleteDocument(docId) {
 
 // ── CUSTOM FACTS (saveinfo) ──
 
-// Límite suave por target: si pasa de N facts, borra los más viejos
-const CUSTOM_FACTS_CAP_PER_TARGET = 300
+// Límite suave por target: si pasa de N facts, borra los más viejos.
+// 2000 es un balance entre 'mucha info' y mantener performance + claridad.
+// Postgres aguanta sin problema, pero los facts viejos pierden relevancia.
+const CUSTOM_FACTS_CAP_PER_TARGET = 2000
 
 async function pgInsertCustomFact({ scope, targetKey, content, addedBy }) {
   if (!isEnabled() || !targetKey || !content) return null
