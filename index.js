@@ -8154,27 +8154,49 @@ if (comando === 'roast') {
     await sock.sendMessage(from, { text: `🛡️ @${dn(target)} tiene escudo activo (${mins} min). Intocable por ahora.`, mentions: [target] }, sendOptions())
     return
   }
+  // Resolver el nombre PREFERIDO: nickname → name → pushName del último mensaje → @número.
+  // El nombre se pasa al LLM, NUNCA el número, para que la IA no lo escupa en el roast.
+  const targetResolved = resolvePhoneJid(target) || target
+  const targetKey = targetResolved.split('@')[0].split(':')[0]
+  const targetProfile = userMemory[targetKey] || {}
   const targetNum = dn(target)
   const targetRaw = displayNumber(target)
+  const targetDisplay = targetProfile.nickname || targetProfile.name || `usuario sin nombre conocido`
+  const hasKnownName = !!(targetProfile.nickname || targetProfile.name)
+
   const msgs = (chatMemory[from]?.messages || []).filter(m => m.sender === targetRaw).slice(-20)
-  const contexto = msgs.length ? msgs.map(m => m.text).join('\n') : 'No hay mensajes de este usuario'
+  const contexto = msgs.length
+    ? sanitizeForAI(msgs.map(m => m.text).join('\n'))
+    : 'No hay mensajes de este usuario'
+
   await sock.sendMessage(from, { text: `🔥 Preparando el roast de @${targetNum}...`, mentions: [target] }, sendOptions())
   try {
+    const systemPrompt = `Eres Botsito, bot sarcástico colombiano con humor negro. Destrózalo mentalmente basándote en sus mensajes. Sin piedad. En español colombiano.
+
+⚠️ REGLAS CRÍTICAS:
+- El usuario se llama: *${targetDisplay}*
+- USA SOLO ese nombre (o "vos"/"vo"/"tu", "esa persona", "el/la nene/nena", etc.). NUNCA escribas números de teléfono, JIDs ni IDs.
+- NUNCA escribas cosas como "tu número", "51936...", "para ti, 5193...", "Hey 573..." ni similares.
+- Si NO sabes el nombre real, usa "esa rata", "ese ser", "esa entidad" — NUNCA un número.
+- Termina con golpe final fuerte. No dejes el roast a la mitad.`
+
     const res = await groq.chat.completions.create({
-      model: 'llama-3.3-70b-versatile',
+      model: 'meta-llama/llama-4-maverick-17b-128e-instruct',
       max_tokens: 600,
       messages: [
-        { role: 'system', content: 'Eres Botsito, bot sarcástico colombiano con humor negro. Destrózalo mentalmente basándote en sus mensajes. Sin piedad. En español colombiano. IMPORTANTE: termina tu roast de forma completa, no lo dejes a la mitad. Cierra con un golpe final fuerte.' },
-        { role: 'user', content: `Haz un roast brutal de ${targetNum} basado en estos mensajes suyos:\n${contexto}\n\nQue sea un párrafo cerrado, con golpe final.` }
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: `Haz un roast brutal de *${targetDisplay}*${hasKnownName ? '' : ' (no sé su nombre real, usa "esa persona" o similar)'} basado en estos mensajes suyos:\n${contexto}\n\nQue sea un párrafo cerrado, con golpe final. RECUERDA: no menciones números.` }
       ]
     })
     let reply = sanitizeForAI(res.choices[0]?.message?.content) || 'No pude destruirlo 😭'
+    // Defensa final: si la IA escupió un número largo, lo borramos del output
+    reply = reply.replace(/\b\d{7,}\b/g, hasKnownName ? targetDisplay : 'esa persona')
 
-    // Si el usuario pidió audio, convertir a voz (solo el roast, sin header)
     if (await maybeSendAsAudio(sock, from, sender, reply, { mentions: [target] })) return
 
     await sock.sendMessage(from, { text: `🔥 *ROAST DE @${targetNum}*\n\n${reply}`, mentions: [target] }, sendOptions())
   } catch (e) {
+    console.log('Error roast:', e.message)
     await sock.sendMessage(from, { text: 'Error en el roast 😭' }, sendOptions())
   }
   return
@@ -8212,22 +8234,35 @@ if (comando === 'deeproast') {
   }
   const targetNum = dn(target)
   const targetRaw = displayNumber(target)
+  const targetResolved = resolvePhoneJid(target) || target
+  const targetKey = targetResolved.split('@')[0].split(':')[0]
+  const targetProfileGlobal = userMemory[targetKey] || {}
+  const targetDisplay = targetProfileGlobal.nickname || targetProfileGlobal.name || `usuario sin nombre conocido`
+  const hasKnownName = !!(targetProfileGlobal.nickname || targetProfileGlobal.name)
+
   // Historial extendido: hasta 60 mensajes para más material
   const msgs = (chatMemory[from]?.messages || []).filter(m => m.sender === targetRaw).slice(-60)
   if (msgs.length < 3) {
     await sock.sendMessage(from, { text: `🔥 No tengo suficientes mensajes de @${targetNum} para hacer un deeproast. Que escriba más en el grupo y volvemos.`, mentions: [target] }, sendOptions())
     return
   }
-  const contexto = msgs.map(m => m.text).join('\n')
+  const contexto = sanitizeForAI(msgs.map(m => m.text).join('\n'))
   const targetProfile = getUserProfile(target)
   const ageHints = []
   if (targetProfile?.interactions) ageHints.push(`tiene ${targetProfile.interactions} interacciones con el bot`)
   if (targetProfile?.karma != null) ageHints.push(`karma ${targetProfile.karma}`)
 
+  const NO_NUMBER_RULES = `
+
+⚠️ REGLAS CRÍTICAS:
+- El usuario se llama: *${targetDisplay}*
+- USA SOLO ese nombre (o "vos"/"tú"/"esa persona"). NUNCA escribas su número de teléfono, JID, ID ni "5193..." ni nada similar.
+- Si no sabes el nombre real, usa "esa rata", "ese ser", "esa entidad" — JAMÁS un número.`
+
   const sysPrompts = {
-    suave: 'Eres Botsito, bot colombiano sarcástico pero con humor LIGERO. Roast cariñoso, picante pero no cruel. Termina con un cierre cómico que no hiera de verdad. Sin groserías fuertes. Español colombiano informal. Máximo 3 párrafos.',
-    normal: 'Eres Botsito, bot colombiano con humor negro fuerte. Destruye al usuario basado en sus mensajes reales. Usa groserías colombianas. Sin piedad pero termina con un golpe final. Español colombiano. Máximo 3 párrafos.',
-    nuclear: 'Eres Botsito en MODO NUCLEAR. Humor negro extremo, sin filtros, máxima destrucción verbal. Basado 100% en sus mensajes reales — explota patrones, contradicciones, errores. Lenguaje crudo, colombiano. NO contengas. Termina con golpe final lapidario. Máximo 4 párrafos.',
+    suave: 'Eres Botsito, bot colombiano sarcástico pero con humor LIGERO. Roast cariñoso, picante pero no cruel. Termina con un cierre cómico que no hiera de verdad. Sin groserías fuertes. Español colombiano informal. Máximo 3 párrafos.' + NO_NUMBER_RULES,
+    normal: 'Eres Botsito, bot colombiano con humor negro fuerte. Destruye al usuario basado en sus mensajes reales. Usa groserías colombianas. Sin piedad pero termina con un golpe final. Español colombiano. Máximo 3 párrafos.' + NO_NUMBER_RULES,
+    nuclear: 'Eres Botsito en MODO NUCLEAR. Humor negro extremo, sin filtros, máxima destrucción verbal. Basado 100% en sus mensajes reales — explota patrones, contradicciones, errores. Lenguaje crudo, colombiano. NO contengas. Termina con golpe final lapidario. Máximo 4 párrafos.' + NO_NUMBER_RULES,
   }
 
   const intros = {
@@ -8240,19 +8275,21 @@ if (comando === 'deeproast') {
 
   try {
     const res = await groq.chat.completions.create({
-      model: 'llama-3.3-70b-versatile',
+      model: 'meta-llama/llama-4-maverick-17b-128e-instruct',
       max_tokens: nivelArg === 'nuclear' ? 800 : 600,
       temperature: nivelArg === 'nuclear' ? 1.0 : 0.85,
       messages: [
         { role: 'system', content: sysPrompts[nivelArg] },
-        { role: 'user', content: `Haz un deeproast nivel ${nivelArg.toUpperCase()} de ${targetNum}.\nContexto del usuario: ${ageHints.join(', ') || 'sin datos'}.\nMensajes reales del usuario:\n${contexto}\n\nQue sea contundente y CIERRA el roast con un golpe final.` }
+        { role: 'user', content: `Haz un deeproast nivel ${nivelArg.toUpperCase()} de *${targetDisplay}*${hasKnownName ? '' : ' (no sé su nombre real, usa "esa persona" o similar)'}.\nContexto: ${ageHints.join(', ') || 'sin datos'}.\nMensajes reales del usuario:\n${contexto}\n\nQue sea contundente y CIERRA el roast con un golpe final. RECUERDA: NO menciones números.` }
       ]
     })
-    const reply = (res.choices[0]?.message?.content || '').trim()
+    let reply = sanitizeForAI((res.choices[0]?.message?.content || '').trim())
     if (!reply) {
       await sock.sendMessage(from, { text: `Ni siquiera tengo ganas de roastearte hoy @${targetNum} 😴`, mentions: [target] }, sendOptions())
       return
     }
+    // Defensa final: borrar cualquier número de 7+ dígitos
+    reply = reply.replace(/\b\d{7,}\b/g, hasKnownName ? targetDisplay : 'esa persona')
     const headerEmoji = { suave: '🌶️', normal: '🔥', nuclear: '☢️' }[nivelArg]
     await sock.sendMessage(from, {
       text: `${headerEmoji} *DEEPROAST · ${nivelArg.toUpperCase()}* — @${targetNum}\n\n${reply}`,
@@ -8371,25 +8408,35 @@ if (comando === 'analizar') {
     await sock.sendMessage(from, { text: 'Ejemplo: /analizar @usuario 😏' }, sendOptions())
     return
   }
-  // Resolver LID a teléfono real para que la mención muestre el número correcto
-  // (evita "@+20 2327453638709" cuando es LID interpretado como Egipto)
   const targetResolved = resolvePhoneJid(target) || target
   const targetMention = targetResolved
   const targetNum = dn(targetResolved)
   const targetRaw = displayNumber(targetResolved)
+  const targetKey = targetResolved.split('@')[0].split(':')[0]
+  const targetProfileGlobal = userMemory[targetKey] || {}
+  const targetDisplay = targetProfileGlobal.nickname || targetProfileGlobal.name || 'esa persona'
+  const hasKnownName = !!(targetProfileGlobal.nickname || targetProfileGlobal.name)
   const msgs = (chatMemory[from]?.messages || []).filter(m => m.sender === targetRaw).slice(-30)
   const contexto = sanitizeForAI(msgs.length ? msgs.map(m => m.text).join('\n') : 'No hay mensajes de este usuario')
   await sock.sendMessage(from, { text: `🧠 Analizando a @${targetNum}...`, mentions: [targetMention] }, sendOptions())
   try {
     const res = await groq.chat.completions.create({
-      model: 'llama-3.3-70b-versatile',
+      model: 'meta-llama/llama-4-maverick-17b-128e-instruct',
       max_tokens: 600,
       messages: [
-        { role: 'system', content: 'Eres Botsito, psicólogo sarcástico colombiano. Analiza la personalidad del usuario en 3-4 párrafos cortos basándote en sus mensajes. Con humor negro pero con algo de verdad. En español colombiano. NUNCA menciones IDs, JIDs ni números de teléfono. Usa solo nombres/apodos. IMPORTANTE: cierra el análisis con una conclusión completa, no lo dejes a la mitad.' },
-        { role: 'user', content: `Analiza la personalidad de ${targetNum} basándote en estos mensajes:\n${contexto}\n\nDa un análisis estructurado y cerrado.` }
+        { role: 'system', content: `Eres Botsito, psicólogo sarcástico colombiano. Analiza la personalidad del usuario en 3-4 párrafos cortos basándote en sus mensajes. Con humor negro pero con algo de verdad. En español colombiano.
+
+⚠️ REGLAS CRÍTICAS:
+- El usuario se llama: *${targetDisplay}*
+- USA SOLO ese nombre. NUNCA escribas números de teléfono, JIDs, IDs ni nada parecido a un número largo.
+- Si NO sabes el nombre real, di "esa persona" o "este individuo".
+
+IMPORTANTE: cierra el análisis con una conclusión completa, no lo dejes a la mitad.` },
+        { role: 'user', content: `Analiza la personalidad de *${targetDisplay}*${hasKnownName ? '' : ' (no sé su nombre real)'} basándote en estos mensajes:\n${contexto}\n\nDa un análisis estructurado y cerrado. RECUERDA: no menciones números.` }
       ]
     })
-    const reply = sanitizeForAI(res.choices[0]?.message?.content) || 'No pude analizarlo 😭'
+    let reply = sanitizeForAI(res.choices[0]?.message?.content) || 'No pude analizarlo 😭'
+    reply = reply.replace(/\b\d{7,}\b/g, hasKnownName ? targetDisplay : 'esa persona')
     await sock.sendMessage(from, { text: `🧠 *ANÁLISIS DE @${targetNum}*\n\n${reply}`, mentions: [targetMention] }, sendOptions())
   } catch (e) {
     await sock.sendMessage(from, { text: 'Error en el análisis 😭' }, sendOptions())
@@ -8401,18 +8448,25 @@ if (comando === 'analizar') {
 if (comando === 'prediccion') {
   if (!isGroup) return
   const msgs = (chatMemory[from]?.messages || []).slice(-40)
-  const contexto = sanitizeForAI(msgs.map(m => `${dn(m.sender)}: ${m.text}`).join('\n'))
+  // Reemplazar senders por nick/nombre en vez de número
+  const contexto = sanitizeForAI(msgs.map(m => {
+    const k = String(m.sender || '').split('@')[0].split(':')[0]
+    const p = userMemory[k] || {}
+    const name = p.nickname || p.name || (m.sender === 'Botsito' ? 'Botsito' : 'usuario_anónimo')
+    return `${name}: ${m.text}`
+  }).join('\n'))
   await sock.sendMessage(from, { text: '🔮 Consultando el futuro del grupo...' }, sendOptions())
   try {
     const res = await groq.chat.completions.create({
-      model: 'llama-3.3-70b-versatile',
+      model: 'meta-llama/llama-4-maverick-17b-128e-instruct',
       max_tokens: 500,
       messages: [
-        { role: 'system', content: 'Eres Botsito, adivino sarcástico colombiano. Predice qué va a pasar en el grupo en 4-5 puntos concretos. Con humor negro y drama. Español colombiano. NUNCA menciones IDs, JIDs ni números de teléfono. Usa solo nombres/apodos. IMPORTANTE: cierra con un veredicto final, no dejes la predicción a medias.' },
-        { role: 'user', content: `Predice el futuro de este grupo basándote en:\n${contexto}\n\nDa una predicción completa con cierre.` }
+        { role: 'system', content: 'Eres Botsito, adivino sarcástico colombiano. Predice qué va a pasar en el grupo en 4-5 puntos concretos. Con humor negro y drama. Español colombiano.\n\n⚠️ REGLAS CRÍTICAS:\n- NUNCA menciones números de teléfono, JIDs, IDs ni nada parecido a un número largo (7+ dígitos).\n- Usa SOLO nombres/apodos. Si no hay nombre, usa "alguien del grupo".\n\nIMPORTANTE: cierra con un veredicto final, no dejes la predicción a medias.' },
+        { role: 'user', content: `Predice el futuro de este grupo basándote en:\n${contexto}\n\nDa una predicción completa con cierre. NO menciones números.` }
       ]
     })
-    const reply = sanitizeForAI(res.choices[0]?.message?.content) || 'El futuro está muy oscuro para verlo 😭'
+    let reply = sanitizeForAI(res.choices[0]?.message?.content) || 'El futuro está muy oscuro para verlo 😭'
+    reply = reply.replace(/\b\d{7,}\b/g, 'alguien del grupo')
     await sock.sendMessage(from, { text: `🔮 *PREDICCIÓN DEL GRUPO*\n\n${reply}` }, sendOptions())
   } catch (e) {
     await sock.sendMessage(from, { text: 'No pude ver el futuro 😭' }, sendOptions())
