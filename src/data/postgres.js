@@ -20,26 +20,48 @@ function getPool() {
   if (pool) return pool
   pool = new Pool({
     connectionString: DATABASE_URL,
-    // Railway externa requiere SSL pero sin verificación estricta del cert.
     ssl: { rejectUnauthorized: false },
-    max: 10,
-    idleTimeoutMillis: 30_000,
-    connectionTimeoutMillis: 10_000,
+    // Más conexiones para soportar concurrencia + lifetime corto para evitar
+    // que Railway corte conexiones idle largas
+    max: 20,
+    min: 2,                         // mantener 2 conexiones siempre vivas
+    idleTimeoutMillis: 10_000,      // bajar idle: cierra y reabre rápido
+    connectionTimeoutMillis: 20_000, // 20s para conectar (era 10s)
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 5_000,
+    allowExitOnIdle: false,
   })
   pool.on('error', (err) => {
     console.log('Postgres pool error:', err.message)
+    // Si el pool se daña, lo invalidamos para que el siguiente getPool() lo recree
+    if (/connection terminated|timeout|ECONNRESET|EPIPE/i.test(err.message || '')) {
+      try { pool.end().catch(() => {}) } catch {}
+      pool = null
+      console.log('🔄 Pool Postgres invalidado — se recreará en el próximo query')
+    }
   })
   return pool
 }
 
-async function query(text, params = []) {
+async function query(text, params = [], _retries = 1) {
   const p = getPool()
   if (!p) return null
   try {
     const res = await p.query(text, params)
     return res
   } catch (e) {
-    console.log('Postgres query error:', e.message, '\nSQL:', text.slice(0, 120))
+    const msg = String(e?.message || '')
+    // Retry una vez si fue timeout/conexión rota — pool se recrea automáticamente
+    const retryable = /timeout|connection terminated|ECONNRESET|EPIPE|server closed/i.test(msg)
+    if (retryable && _retries > 0) {
+      console.log(`🔄 Postgres reintento (${msg.slice(0,60)})`)
+      // Invalidar pool y esperar 500ms antes de reintentar
+      try { await p.end().catch(() => {}) } catch {}
+      pool = null
+      await new Promise(r => setTimeout(r, 500))
+      return query(text, params, _retries - 1)
+    }
+    console.log('Postgres query error:', msg, '\nSQL:', text.slice(0, 120))
     throw e
   }
 }
@@ -673,7 +695,7 @@ async function pgSeedShitTests(scenarios) {
   } catch (e) { console.log('pgSeedShitTests error:', e.message); return 0 }
 }
 
-async function pgGetRandomShitTest(excludeIds = [], targetDifficulty = null) {
+async function pgGetRandomShitTest(excludeIds = [], targetDifficulty = null, requiredCategory = null) {
   if (!isEnabled()) return null
   try {
     const params = [...(excludeIds || [])]
@@ -681,12 +703,15 @@ async function pgGetRandomShitTest(excludeIds = [], targetDifficulty = null) {
     if (excludeIds?.length) {
       where += ` AND id NOT IN (${excludeIds.map((_,i) => '$'+(i+1)).join(',')})`
     }
-    // Si hay dificultad target, filtramos por ±1 alrededor de ella
     if (targetDifficulty != null && targetDifficulty >= 1 && targetDifficulty <= 5) {
       const minDiff = Math.max(1, targetDifficulty - 1)
       const maxDiff = Math.min(5, targetDifficulty + 1)
       params.push(minDiff, maxDiff)
       where += ` AND difficulty BETWEEN $${params.length - 1} AND $${params.length}`
+    }
+    if (requiredCategory) {
+      params.push(requiredCategory)
+      where += ` AND category = $${params.length}`
     }
     const res = await query(
       `SELECT id, scenario, category, ideal_examples, difficulty FROM shit_tests
@@ -694,9 +719,10 @@ async function pgGetRandomShitTest(excludeIds = [], targetDifficulty = null) {
        ORDER BY RANDOM() LIMIT 1`,
       params
     )
-    // Fallback: si no encontró con esa dificultad, traer cualquiera
-    if (!res?.rows?.[0] && targetDifficulty) {
-      return pgGetRandomShitTest(excludeIds, null)
+    // Fallbacks: si la combinación es demasiado restrictiva
+    if (!res?.rows?.[0]) {
+      if (requiredCategory) return pgGetRandomShitTest(excludeIds, targetDifficulty, null)
+      if (targetDifficulty) return pgGetRandomShitTest(excludeIds, null, null)
     }
     return res?.rows?.[0] || null
   } catch (e) { console.log('pgGetRandomShitTest:', e.message); return null }

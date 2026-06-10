@@ -232,9 +232,16 @@ const sentPlaySongs = new Map()
 const audioPendingPerSender = new Map()
 
 // Timers de shit test (userJid → setTimeout reference)
-// Si el usuario no responde en 2 min, el timer dispara un mensaje y cierra sesión.
 const shitTestTimers = new Map()
 const SHIT_TEST_TIMEOUT_MS = 2 * 60 * 1000 // 2 minutos
+
+// Metadata de sesiones de shit test en memoria.
+// userJid → { testMsgId, groupJid, interrupted (bool) }
+// Necesario para saber si:
+//   - La respuesta es un reply a la pregunta del bot → SIEMPRE evaluar
+//   - Nadie habló entre la pregunta y la respuesta → evaluar
+//   - Otro user habló o ejecutó comando → marcar como interrupted, requerir reply
+const shitTestMeta = new Map()
 function markAudioPending(senderJid) {
   if (!senderJid) return
   audioPendingPerSender.set(senderJid, Date.now())
@@ -6637,12 +6644,16 @@ if (!ownMessage && text) {
   recordUserMessage(sender, senderName, text, isGroup ? from : '', 'text')
 
   // ── ¿Está respondiendo a un shit test activo? ──
-  // (Si dispara, devuelve true y procesamos como handled)
   if (!parsedEarly && !chatMsg && text.length >= 5 && isGroup) {
     try {
-      const handled = await handleShitTestResponse(sock, from, sender, text, meta)
+      const ctxInfo = content.extendedTextMessage?.contextInfo
+      const handled = await handleShitTestResponse(sock, from, sender, text, meta, ctxInfo)
       if (handled) return
     } catch (e) { console.log('Error shit test interceptor (texto):', e.message) }
+  }
+  // Si NO es respuesta a su propio shit test, marca como interrupted otras sesiones activas
+  if (!ownMessage && isGroup) {
+    try { markShitTestInterrupted(from, safeNormalizeJid(sender)) } catch {}
   }
 }
 
@@ -6678,7 +6689,16 @@ if (botDisabled && !isAcheSender) {
 }
 
 if (parsedEarly || isPriorityGroup || type === 'notify') {
-  console.log(`[${isGroup?'GRUPO':'PRIVADO'}${isPriorityGroup?' PRIO':''} ${from}] ${senderName}: ${text}`)
+  // Si el msg no tiene texto pero tiene media (sticker/imagen/audio), mostrar el tipo en lugar de vacío
+  let logText = text
+  if (!text) {
+    if (content.stickerMessage) logText = '<sticker>'
+    else if (content.imageMessage) logText = '<imagen>'
+    else if (content.videoMessage) logText = '<video>'
+    else if (content.audioMessage || content.pttMessage) logText = '<audio>'
+    else if (content.documentMessage) logText = '<documento>'
+  }
+  console.log(`[${isGroup?'GRUPO':'PRIVADO'}${isPriorityGroup?' PRIO':''} ${from}] ${senderName}: ${logText}`)
 }
 
 // Bot apagado en este grupo específico (excepto para el owner o Ache)
@@ -6837,7 +6857,8 @@ if (chatMsg && !ownMessage) {
   console.log(`💬 Chat !: tipo=${type} from=${from.slice(0,20)} prio=${isPriorityGroup} msg="${chatMsg.slice(0,40)}"`)
   // ── ¿Está respondiendo a un shit test activo? ──
   try {
-    const handled = await handleShitTestResponse(sock, from, sender, chatMsg, meta)
+    const ctxInfo = content.extendedTextMessage?.contextInfo
+    const handled = await handleShitTestResponse(sock, from, sender, chatMsg, meta, ctxInfo)
     if (handled) return
   } catch (e) { console.log('Error shit test interceptor:', e.message) }
   try {
@@ -9977,7 +9998,7 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `🛡️ *MODERACIÓN VISUAL CON IA* — Solo Admins\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `/modnsfw [off|warn|delete|kick] — Porno/desnudez\n` +s
+    `/modnsfw [off|warn|delete|kick] — Porno/desnudez\n` +
     `/modgore [off|warn|delete|kick] — Violencia/sangre\n` +
     `/moddrogas [off|warn|delete|kick] — Drogas ilegales\n` +
     `/modarmas [off|warn|delete|kick] — Armas de fuego\n` +
@@ -11374,7 +11395,9 @@ if (comando === 'shitest' || comando === 'shittest' || comando === 'sht' || coma
 
     // Excluir los últimos 20 que ya respondió (para no repetir)
     const pastIds = await storage.getUserPastTestIds(userKey, 20)
-    const test = await storage.getRandomShitTest(pastIds, currentLevel)
+    // Si tiene una categoría pendiente (falló <8), forzarla
+    const requiredCategory = profile.shitTestLastFailedCategory || null
+    const test = await storage.getRandomShitTest(pastIds, currentLevel, requiredCategory)
     if (!test) {
       await sock.sendMessage(from, { text: '😔 No hay tests disponibles. ¿Postgres no tiene la tabla seedeada?' }, sendOptions())
       return
@@ -11413,10 +11436,20 @@ if (comando === 'shitest' || comando === 'shittest' || comando === 'sht' || coma
     const display = getBestDisplayName(sender, { meta })
     const diffEmoji = test.difficulty >= 5 ? '💀' : test.difficulty >= 4 ? '🔴' : test.difficulty >= 3 ? '🟠' : test.difficulty >= 2 ? '🟡' : '🟢'
     const levelInfo = currentLevel < 5 ? `\n_📈 Tu nivel actual: ${currentLevel}/5 — responde bien y sube_` : `\n_👑 Estás en el nivel MÁXIMO (5/5). Ya eres maestro._`
-    await sock.sendMessage(from, {
-      text: `🎯 *SHIT TEST PARA ${display.toUpperCase()}*\n\n${diffEmoji} *Categoría:* ${test.category} · *Dificultad:* ${test.difficulty}/5${levelInfo}\n\n💬 *Situación:*\n_"${test.scenario}"_\n\n👉 *Responde con lo que dirías o harías en esa situación.*\n⏱️ *Tienes 2 minutos.*\n\n_(usa /shitest skip para saltarlo)_`,
+    const testText = `🎯 *SHIT TEST PARA ${display.toUpperCase()}*\n\n${diffEmoji} *Categoría:* ${test.category} · *Dificultad:* ${test.difficulty}/5${levelInfo}\n\n💬 *Situación:*\n_"${test.scenario}"_\n\n👉 *Responde con lo que dirías o harías en esa situación.*\n⏱️ *Tienes 2 minutos.*\n_Tip: si alguien más escribe, haz reply a este mensaje para responder._\n\n_(usa /shitest skip para saltarlo)_`
+    const sentMsg = await sock.sendMessage(from, {
+      text: testText,
       mentions: [sender]
     }, sendOptions())
+    // Guardar metadata para attribution
+    const testMsgId = sentMsg?.key?.id || sentMsg?.message?.key?.id
+    shitTestMeta.set(userKey, {
+      testMsgId,
+      groupJid: from,
+      interrupted: false,
+      category: test.category,
+    })
+    console.log(`🎯 Shit test enviado a ${display} (testMsgId=${testMsgId?.slice(-8)}, cat=${test.category})`)
   } catch (e) {
     console.log('Error /shitest:', e.message)
     await sock.sendMessage(from, { text: '❌ Error iniciando el test.' }, sendOptions())
@@ -11426,15 +11459,38 @@ if (comando === 'shitest' || comando === 'shittest' || comando === 'sht' || coma
 
 // Detector de respuestas a sesiones activas. Se ejecuta ANTES del chat con !
 // porque la sesión puede captar respuestas en mensaje normal (sin !).
-async function handleShitTestResponse(sock, from, sender, replyText, meta) {
+// Marca como interrupted cualquier sesión activa en el grupo que NO sea de este sender.
+// Llamar cuando otro user habla o ejecuta comando en el mismo grupo.
+function markShitTestInterrupted(groupJid, senderKey) {
+  for (const [otherKey, meta] of shitTestMeta.entries()) {
+    if (otherKey === senderKey) continue
+    if (meta.groupJid === groupJid) {
+      meta.interrupted = true
+    }
+  }
+}
+
+async function handleShitTestResponse(sock, from, sender, replyText, meta, contextInfo) {
   if (!storage.usingPg() || !replyText || replyText.length < 3) return false
   const userKey = safeNormalizeJid(sender)
-  const session = await storage.getActiveShitTestSession(userKey)
+  const session = await storage.getActiveShitTestSession(userKey).catch(() => null)
   if (!session) return false
-  // Solo respuesta en el mismo grupo
   if (session.group_jid !== from) return false
-  // Ignorar si el reply parece un comando
+  // Ignorar si parece un comando
   if (/^[/.!]/.test(replyText.trim())) return false
+
+  // ── ATTRIBUTION: verificar que sea realmente la respuesta al test ──
+  const sessionMeta = shitTestMeta.get(userKey)
+  if (sessionMeta?.interrupted) {
+    // Hubo actividad de otro user entre el test y esta respuesta.
+    // Solo aceptar si hace reply explícito al mensaje del test.
+    const replyToId = contextInfo?.stanzaId
+    if (!replyToId || replyToId !== sessionMeta.testMsgId) {
+      console.log(`🎯 Shit test: respuesta de ${dn(sender)} ignorada (hubo interrupción y no es reply al test)`)
+      return false
+    }
+    console.log(`🎯 Shit test: respuesta aceptada por reply al testMsgId`)
+  }
 
   try {
     const display = getBestDisplayName(sender, { meta })
@@ -11500,6 +11556,8 @@ Califica.`
       clearTimeout(shitTestTimers.get(userKey))
       shitTestTimers.delete(userKey)
     }
+    // Limpiar la metadata de attribution
+    shitTestMeta.delete(userKey)
     // Guardar histórico y cerrar sesión
     await storage.saveShitTestResponse({
       userJid: userKey, testId: session.test_id, response: replyText, score, feedback: raw,
@@ -11507,21 +11565,30 @@ Califica.`
     await storage.endShitTestSession(userKey)
 
     // ── Ajustar dificultad adaptativa ──
-    // nota >= 7 → sube 1 nivel (max 5)
+    // nota >= 8 → sube 1 nivel (max 5)
     // nota <= 4 → baja 1 nivel (min 1)
-    // 5-6 → se mantiene
+    // 5-7 → se mantiene, y si <8 sugiere reintentar misma categoría
     const profile = getUserProfile(sender)
     const oldLevel = typeof profile.shitTestLevel === 'number' ? profile.shitTestLevel : 1
     let newLevel = oldLevel
     let levelChange = ''
-    if (score >= 7 && oldLevel < 5) {
+    // Guardar la última categoría fallida para que el próximo test sea de la misma
+    if (score < 8) {
+      profile.shitTestLastFailedCategory = session.category
+    } else {
+      profile.shitTestLastFailedCategory = null
+    }
+    if (score >= 8 && oldLevel < 5) {
       newLevel = oldLevel + 1
       levelChange = `\n\n📈 *Subes al nivel ${newLevel}/5* — los próximos tests serán más difíciles`
     } else if (score <= 4 && oldLevel > 1) {
       newLevel = oldLevel - 1
       levelChange = `\n\n📉 *Bajas al nivel ${newLevel}/5* — los próximos tests serán más suaves`
-    } else if (newLevel === 5 && score >= 7) {
+    } else if (score >= 8 && newLevel === 5) {
       levelChange = `\n\n👑 *Mantienes el nivel máximo (5/5)*`
+    } else if (score < 8) {
+      // No sube — sugiere reintentar misma categoría
+      levelChange = `\n\n🔁 *No alcanzaste 8/10.* Te toca otro test de *${session.category}* para subir al nivel ${oldLevel + 1}. Usa */shitest* otra vez.`
     }
     profile.shitTestLevel = newLevel
     await saveUserMemory()
