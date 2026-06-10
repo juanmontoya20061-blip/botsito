@@ -5915,23 +5915,34 @@ const ensureGroupMeta = async () => {
               // Cualquier otra cosa (incluso de Ache) queda bloqueada hasta autorizar el grupo.
               const acheBypass = _isAcheEarly && _isAutorizarCmd
               if (!acheBypass) {
-                // Verificar también si el grupo está autorizado dinámicamente
-                // (groupStateData puede tener authorized=true aunque no esté en allowedGroupJids ni priorityGroupNames)
                 const isAuthDynamically = !!groupStateData?.[from]?.authorized
                 const isInAllowed = CONFIG.allowedGroupJids.includes(from)
-                const isInPriorityNames = CONFIG.priorityGroupNames.some(n => {
-                  const cached = groupMetaCache.get(from)?.meta
-                  return cached && normalizeGroupName(cached.subject||'') === normalizeGroupName(n)
-                })
+                // Si el cache de meta no tiene este grupo, refrescar AHORA antes
+                // de chequear nombres. Sin esto, el PRIMER mensaje después de
+                // arrancar se descartaba porque el cache estaba vacío y por ende
+                // isInPriorityNames daba false aunque el grupo SÍ esté en
+                // priorityGroupNames. Esto causaba "tocó escribir el comando 2 veces".
+                let cached = groupMetaCache.get(from)?.meta
+                if (!cached) {
+                  try {
+                    const freshMeta = await sock.groupMetadata(from)
+                    if (freshMeta) {
+                      cacheGroupMeta(freshMeta)
+                      cached = freshMeta
+                    }
+                  } catch (e) {
+                    if (_preParsed) console.log(`⚠️ No pude obtener meta de ${from}: ${e.message?.slice(0,80)}`)
+                  }
+                }
+                const isInPriorityNames = !!cached && CONFIG.priorityGroupNames.some(n =>
+                  normalizeGroupName(cached.subject || '') === normalizeGroupName(n)
+                )
                 if (!isAuthDynamically && !isInAllowed && !isInPriorityNames) {
-                  if (_preParsed) console.log(`🚫 Comando descartado (grupo no autorizado): ${_preText.slice(0,40)}`)
+                  if (_preParsed) console.log(`🚫 Comando descartado (grupo no autorizado): ${_preText.slice(0,40)} | subject="${cached?.subject || 'sin cache'}"`)
                   return
                 }
-                // Refrescar metadata si no la tenemos para evaluar correctamente
-                const freshMeta = await getGroupMeta(sock, from)
-                if (freshMeta) { cacheGroupMeta(freshMeta); isPriorityGroup = isPriorityGroupJid(from) }
-                // Si está autorizado dinámicamente pero isPriorityGroup todavía es false, forzar true
-                if (isAuthDynamically) isPriorityGroup = true
+                // Reevaluar isPriorityGroup ahora que ya tenemos el meta cacheado
+                isPriorityGroup = isPriorityGroupJid(from) || isAuthDynamically || isInPriorityNames
                 if (!isPriorityGroup) {
                   if (_preParsed) console.log(`🚫 Sin prio tras refresh: ${_preText.slice(0,40)}`)
                   return
