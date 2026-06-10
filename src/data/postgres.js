@@ -113,6 +113,30 @@ CREATE TABLE IF NOT EXISTS user_messages (
   mtype TEXT DEFAULT 'text'
 );
 CREATE INDEX IF NOT EXISTS user_messages_jid_ts_idx ON user_messages(user_jid, ts DESC);
+
+-- Documentos (PDFs / páginas web largas) indexados por grupo.
+-- Cada documento se trocea en chunks para Q&A.
+CREATE TABLE IF NOT EXISTS documents (
+  id BIGSERIAL PRIMARY KEY,
+  group_jid TEXT NOT NULL,
+  user_jid TEXT,
+  title TEXT,
+  source TEXT,        -- 'pdf' | 'web' | 'youtube'
+  url TEXT,           -- url original si aplica
+  total_pages INTEGER,
+  total_chunks INTEGER,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS documents_group_idx ON documents(group_jid, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS document_chunks (
+  id BIGSERIAL PRIMARY KEY,
+  doc_id BIGINT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  chunk_idx INTEGER NOT NULL,
+  page_num INTEGER,
+  text TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS document_chunks_doc_idx ON document_chunks(doc_id, chunk_idx);
 `
 
 async function ensureSchema() {
@@ -450,6 +474,68 @@ async function pgCountUserMessages(userJid) {
   }
 }
 
+// ── DOCUMENTS Q&A ──
+
+async function pgInsertDocument({ groupJid, userJid, title, source, url, totalPages, totalChunks, chunks }) {
+  if (!isEnabled()) return null
+  const client = await getPool().connect()
+  try {
+    await client.query('BEGIN')
+    const docRes = await client.query(
+      `INSERT INTO documents (group_jid, user_jid, title, source, url, total_pages, total_chunks)
+       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+      [groupJid, userJid || null, title || null, source, url || null, totalPages || null, totalChunks || chunks.length]
+    )
+    const docId = docRes.rows[0].id
+    for (let i = 0; i < chunks.length; i++) {
+      const c = chunks[i]
+      await client.query(
+        `INSERT INTO document_chunks (doc_id, chunk_idx, page_num, text) VALUES ($1, $2, $3, $4)`,
+        [docId, i, c.pageNum || null, c.text]
+      )
+    }
+    await client.query('COMMIT')
+    return docId
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {})
+    console.log('pgInsertDocument error:', e.message)
+    return null
+  } finally {
+    client.release()
+  }
+}
+
+async function pgGetLatestDocument(groupJid) {
+  if (!isEnabled() || !groupJid) return null
+  try {
+    const res = await query(
+      `SELECT id, title, source, url, total_pages, total_chunks, created_at
+       FROM documents WHERE group_jid = $1 ORDER BY created_at DESC LIMIT 1`,
+      [groupJid]
+    )
+    return res?.rows?.[0] || null
+  } catch { return null }
+}
+
+async function pgGetDocumentChunks(docId) {
+  if (!isEnabled() || !docId) return []
+  try {
+    const res = await query(
+      `SELECT chunk_idx, page_num, text FROM document_chunks WHERE doc_id = $1 ORDER BY chunk_idx`,
+      [docId]
+    )
+    return res?.rows || []
+  } catch { return [] }
+}
+
+async function pgDeleteDocument(docId) {
+  if (!isEnabled() || !docId) return false
+  try {
+    await query(`DELETE FROM documents WHERE id = $1`, [docId])
+    return true
+  } catch { return false }
+}
+
 module.exports = {
   isEnabled,
   getPool,
@@ -462,4 +548,5 @@ module.exports = {
   pgLoadGroupState, pgSaveGroupState,
   pgLoadChatMemory, pgSaveChatMemory,
   pgAppendUserMessage, pgLoadUserMessages, pgSearchUserMessages, pgCountUserMessages,
+  pgInsertDocument, pgGetLatestDocument, pgGetDocumentChunks, pgDeleteDocument,
 }

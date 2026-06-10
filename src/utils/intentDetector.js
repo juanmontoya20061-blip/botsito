@@ -142,6 +142,25 @@ function detectCommandIntent(text, knownCommands) {
   m = t.match(/(haz|genera|crea|convi[ée]rteme|quiero)\s+(un\s+)?sticker\s+(de\s+)?(la\s+)?(foto|perfil|pp|imagen)\s+de\s+(.+)/i)
   if (m) return { command: 'sticker', args: '' }
 
+  // ── PREGUNTAR AL PDF / DOCUMENTO ──
+  // "pregúntale al pdf cuándo vence", "preguntale al documento qué dice del artículo 5"
+  m = t.match(/\b(?:preg[uú]ntale|preg[uú]nta|consulta|cons[uú]ltale|qu[eé]\s+dice|d[ií]me)\s+(?:al?\s+(?:pdf|documento|doc|texto|archivo|libro|paper|articulo|artículo|web|pagina|página))?\s+(.+)$/i)
+  if (m && m[1] && m[1].trim().length >= 3 && /\b(?:pdf|documento|doc|archivo|libro|paper|web|pagina|página)\b/i.test(t)) {
+    return { command: 'preguntar', args: m[1].trim().slice(0, 300) }
+  }
+  // Más permisivo: "pdf, cuándo vence" o "del pdf cuándo vence" o "qué dice el pdf sobre X"
+  m = t.match(/\b(?:del?\s+|el\s+)?(?:pdf|documento|doc|archivo|libro|paper)\b[,:]?\s*(.+)$/i)
+  if (m && m[1] && m[1].trim().length >= 5 && /\?$|qu[eé]|c[oó]mo|cu[aá]ndo|cu[aá]l|d[oó]nde|qui[eé]n|por\s*qu[eé]/i.test(m[1])) {
+    return { command: 'preguntar', args: m[1].trim().slice(0, 300) }
+  }
+
+  // ── GENERAR LANDING / WEB ──
+  // "hazme una landing de X", "genera web para Y", "hazme una pagina de mi pizzería"
+  m = t.match(/\b(?:hazme|genera(?:me)?|crea(?:me)?|dise[ñn]a(?:me)?|quiero|necesito)\s+(?:una?\s+)?(?:landing(?:\s+page)?|p[aá]gina(?:\s+web)?|web(?:site)?|sitio(?:\s+web)?)\s+(?:para|de|sobre)\s+(.+)$/i)
+  if (m && m[1] && m[1].trim().length >= 5) {
+    return { command: 'landing', args: m[1].trim().slice(0, 300) }
+  }
+
   // ── TEMPBAN / KICK ── conjugaciones de sacar/expulsar/kickear/etc.
   //
   // ⚠️ IMPORTANTE: las raíces como 'sac', 'saqu', 'pate', 'ech', 'bot' NO deben

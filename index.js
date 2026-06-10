@@ -2161,6 +2161,7 @@ const { applyStealth, alreadyProcessed, STEALTH } = require('./src/stealth')
 const { indexParticipants: indexLidParticipants, addMapping: addLidMapping, resolvePhoneJid } = require('./src/utils/lidResolver')
 const elevenlabs = require('./src/voice/elevenlabs')
 const storage = require('./src/data/storage')
+const rag = require('./src/rag')
 const { ACHE_NUMBER, ACHE_NUMBERS, isAcheJid, ACHE_HOSTILE_COMMANDS } = require('./src/constants/ache')
 const { PERSONALITY_PRESETS } = require('./src/constants/personalities')
 const { PICANTE_RETOS, PICANTE_VERDADES } = require('./src/constants/picante')
@@ -3135,6 +3136,10 @@ const KNOWN_COMMANDS = new Set([
   // moderación visual con IA
   'modnsfw','modporno','modporn','modgore','modviolencia','moddrogas','moddroga','modarmas','modarma',
   'modlist','modstatus','modestado','modreset','modclear',
+  // RAG Q&A sobre PDFs
+  'indexar','indexarpdf','estudiar','preguntar','pregunta','ask','pregunto','docs','documentos','olvidardoc','borrardoc',
+  // generador de landing pages
+  'landing','web','pagina','webify','landingmod','landingiterar',
   // OCULTO del menú a propósito:
   'removeme','sacame','salirme',
 ])
@@ -10786,6 +10791,271 @@ if (comando === 'antidelete') {
   settings.antiDelete = val === 'on'
   saveGroupState()
   await sendText(sock, from, val === 'on' ? '🚨 Anti-delete ACTIVADO. Voy a chivatear cuando alguien borre su propio mensaje.' : '🚨 Anti-delete DESACTIVADO.', [], 'menu')
+  return
+}
+
+// ════════════════════════════════════════════════════════════
+// PDF / DOC Q&A CON RAG
+// ════════════════════════════════════════════════════════════
+// /indexar (reply a PDF) → trocea + guarda en DB
+// /preguntar <pregunta> → busca en el último doc indexado y responde
+// /docs → lista docs del grupo
+// /olvidardoc → borra el último doc indexado
+
+if (comando === 'indexar' || comando === 'indexarpdf' || comando === 'estudiar') {
+  if (!storage.usingPg()) {
+    await sock.sendMessage(from, { text: '⚠️ Q&A de documentos requiere Postgres activado. Pídele a Ache que configure DATABASE_URL.' }, sendOptions())
+    return
+  }
+  // Buscar PDF en quoted
+  const quotedDoc = content.extendedTextMessage?.contextInfo?.quotedMessage?.documentMessage ||
+                    content.extendedTextMessage?.contextInfo?.quotedMessage?.documentWithCaptionMessage?.message?.documentMessage
+  if (!quotedDoc) {
+    await sock.sendMessage(from, { text: 'Responde a un PDF con /indexar para que lo pueda analizar.\n\n_Luego usa /preguntar <tu pregunta>_' }, sendOptions())
+    return
+  }
+  if (!/\.pdf$/i.test(quotedDoc.fileName || '')) {
+    await sock.sendMessage(from, { text: 'Solo PDFs por ahora. (otros formatos llegarán pronto)' }, sendOptions())
+    return
+  }
+  try {
+    await sock.sendMessage(from, { text: '📚 Descargando y troceando el PDF...' }, sendOptions())
+    const stream = await downloadContentFromMessage(quotedDoc, 'document')
+    const chunks = []
+    for await (const c of stream) chunks.push(c)
+    const buf = Buffer.concat(chunks)
+    const pdf = await extractPdfText(buf)
+    if (!pdf?.text || pdf.text.length < 200) {
+      await sock.sendMessage(from, { text: '😔 No pude extraer texto suficiente del PDF (¿es escaneado?).' }, sendOptions())
+      return
+    }
+    // Chunking — preferimos por página si tenemos pages array
+    const allChunks = []
+    if (pdf.pages && Array.isArray(pdf.pages)) {
+      // pdf.pages = ['página 1 texto', 'página 2 texto', ...]
+      pdf.pages.forEach((pageText, idx) => {
+        const pageChunks = rag.chunkText(pageText, { maxWords: 350, overlapWords: 50, pageNum: idx + 1 })
+        allChunks.push(...pageChunks)
+      })
+    } else {
+      allChunks.push(...rag.chunkText(pdf.text, { maxWords: 350, overlapWords: 50 }))
+    }
+    const docId = await storage.insertDocument({
+      groupJid: from,
+      userJid: sender,
+      title: quotedDoc.fileName || 'PDF sin título',
+      source: 'pdf',
+      url: null,
+      totalPages: pdf.pages,
+      totalChunks: allChunks.length,
+      chunks: allChunks,
+    })
+    if (!docId) {
+      await sock.sendMessage(from, { text: '😔 No pude guardar el documento. Reintenta.' }, sendOptions())
+      return
+    }
+    await sock.sendMessage(from, {
+      text: `✅ *PDF indexado*\n\n📄 *${quotedDoc.fileName || 'sin título'}*\n📑 ${pdf.pages || '?'} páginas · ${allChunks.length} chunks\n\nAhora pregúntame lo que quieras:\n*/preguntar cuándo vence la garantía*\n*/preguntar resume el capítulo 3*\n\n_También funciona en ! y audio: "! pregúntale al pdf cuándo vence la garantía"_`
+    }, sendOptions())
+  } catch (e) {
+    console.log('Error indexar PDF:', e.message)
+    await sock.sendMessage(from, { text: `❌ Error indexando: ${e.message.slice(0, 100)}` }, sendOptions())
+  }
+  return
+}
+
+if (comando === 'preguntar' || comando === 'pregunta' || comando === 'ask' || comando === 'pregunto') {
+  if (!storage.usingPg()) {
+    await sock.sendMessage(from, { text: '⚠️ Q&A requiere Postgres activado.' }, sendOptions())
+    return
+  }
+  const query = argText?.trim()
+  if (!query || query.length < 3) {
+    await sock.sendMessage(from, { text: 'Uso: /preguntar <tu pregunta>\n\nEjemplo: /preguntar cuándo vence la garantía' }, sendOptions())
+    return
+  }
+  try {
+    const doc = await storage.getLatestDocument(from)
+    if (!doc) {
+      await sock.sendMessage(from, { text: '😔 No tengo ningún documento indexado en este grupo.\n\n_Primero usa /indexar respondiendo a un PDF._' }, sendOptions())
+      return
+    }
+    await sock.sendMessage(from, { text: `🔎 Buscando "${query.slice(0, 50)}..." en *${doc.title}*...` }, sendOptions())
+    const chunks = await storage.getDocumentChunks(doc.id)
+    if (!chunks?.length) {
+      await sock.sendMessage(from, { text: '😔 El documento está vacío.' }, sendOptions())
+      return
+    }
+    // Adaptar formato {chunk_idx,page_num,text} → {pageNum,text}
+    const adapted = chunks.map(c => ({ text: c.text, pageNum: c.page_num }))
+    const topChunks = rag.bm25Search(adapted, query, 5)
+    if (!topChunks.length) {
+      await sock.sendMessage(from, { text: `😔 No encontré nada relevante en *${doc.title}* sobre "${query}".\n\n_Intenta reformular o usar palabras del documento._` }, sendOptions())
+      return
+    }
+    const { system, user } = rag.buildRagPrompt(query, topChunks, doc.title)
+    const completion = await groqChatWithFallback({
+      messages: [
+        { role: 'system', content: system },
+        { role: 'user', content: user },
+      ],
+      max_tokens: 800,
+      temperature: 0.4,
+    })
+    let reply = sanitizeForAI(completion.choices?.[0]?.message?.content || '').trim()
+    if (!reply || reply.length < 5) reply = 'No pude generar una respuesta clara con esos fragmentos. Reformula la pregunta.'
+    const pagesShown = [...new Set(topChunks.map(c => c.pageNum).filter(Boolean))].sort((a, b) => a - b).slice(0, 5).join(', ')
+    const header = `📖 *${doc.title}*${pagesShown ? `\n_Páginas consultadas: ${pagesShown}_` : ''}\n\n`
+    // Si pidió en audio, mandar TTS
+    if (await maybeSendAsAudio(sock, from, sender, reply)) return
+    await sock.sendMessage(from, { text: header + reply }, sendOptions())
+  } catch (e) {
+    console.log('Error preguntar:', e.message)
+    await sock.sendMessage(from, { text: `❌ Error: ${e.message.slice(0, 100)}` }, sendOptions())
+  }
+  return
+}
+
+if (comando === 'docs' || comando === 'documentos') {
+  if (!storage.usingPg()) {
+    await sock.sendMessage(from, { text: '⚠️ Requiere Postgres.' }, sendOptions())
+    return
+  }
+  try {
+    const doc = await storage.getLatestDocument(from)
+    if (!doc) {
+      await sock.sendMessage(from, { text: '😔 No hay documentos indexados en este grupo.\n\n_Usa /indexar respondiendo a un PDF._' }, sendOptions())
+      return
+    }
+    const created = new Date(doc.created_at).toLocaleString('es-CO', { timeZone: 'America/Bogota' })
+    await sock.sendMessage(from, {
+      text: `📚 *Documento activo:*\n\n📄 *${doc.title}*\n📑 ${doc.total_pages || '?'} páginas · ${doc.total_chunks} chunks\n📅 Indexado: ${created}\n\n_Usa /preguntar para hacerle preguntas._\n_Usa /olvidardoc para eliminarlo._`,
+    }, sendOptions())
+  } catch (e) {
+    console.log('Error docs:', e.message)
+  }
+  return
+}
+
+if (comando === 'olvidardoc' || comando === 'borrardoc') {
+  if (!storage.usingPg()) { await sock.sendMessage(from, { text: '⚠️ Requiere Postgres.' }, sendOptions()); return }
+  if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
+  try {
+    const doc = await storage.getLatestDocument(from)
+    if (!doc) { await sock.sendMessage(from, { text: 'No hay documentos para borrar.' }, sendOptions()); return }
+    await storage.deleteDocument(doc.id)
+    await sock.sendMessage(from, { text: `🗑️ Documento *${doc.title}* eliminado del índice.` }, sendOptions())
+  } catch (e) { console.log('Error olvidardoc:', e.message) }
+  return
+}
+
+// ════════════════════════════════════════════════════════════
+// GENERADOR DE LANDING PAGES / WEBS SIMPLES
+// ════════════════════════════════════════════════════════════
+// /landing <descripción del negocio> → genera HTML/CSS/JS + manda como ZIP
+
+if (comando === 'landing' || comando === 'web' || comando === 'pagina' || comando === 'pagina' || comando === 'webify') {
+  const description = argText?.trim()
+  if (!description || description.length < 10) {
+    await sock.sendMessage(from, {
+      text: '🎨 *Generador de Landing Page*\n\nUso: /landing <descripción de tu negocio o proyecto>\n\nEjemplos:\n• /landing peluquería para hombres en Cali, estilo moderno, colores azul y blanco\n• /landing pizzería artesanal italiana con menú y reservas\n• /landing fotógrafo de bodas, portfolio elegante\n• /landing app de fitness, dark mode, llamativa\n\n_El bot genera HTML+CSS+JS completo y te lo manda como ZIP descargable._'
+    }, sendOptions())
+    return
+  }
+  try {
+    await sock.sendMessage(from, { text: `🎨 *Diseñando tu landing page...*\n\n_Descripción: "${description.slice(0, 100)}"_\n\n_Esto toma 20-40 segundos..._` }, sendOptions())
+    const systemPrompt = `Eres un experto frontend developer especializado en landing pages modernas. Vas a generar 3 archivos: index.html, style.css y script.js para un negocio. REGLAS:
+
+1. SOLO devuelve los 3 archivos en formato:
+\`\`\`html FILE: index.html
+<contenido>
+\`\`\`
+\`\`\`css FILE: style.css
+<contenido>
+\`\`\`
+\`\`\`js FILE: script.js
+<contenido>
+\`\`\`
+
+2. SIN explicaciones extra, SIN intro, SIN cierre.
+
+3. Diseño:
+   - Mobile-first y responsivo (media queries)
+   - CSS moderno (variables, flexbox/grid, gradientes, sombras, animaciones suaves)
+   - Hero section con CTA llamativo
+   - Sección de servicios/productos
+   - Sección "Sobre nosotros" o "Por qué elegirnos"
+   - Sección de contacto con form
+   - Footer con redes sociales (links #)
+   - Tipografía Google Fonts (link en HTML)
+   - Emojis o iconos Unicode para visual
+
+4. JS:
+   - Smooth scroll en navegación
+   - Mobile menu toggle
+   - Form validation simple
+   - Animaciones on scroll (Intersection Observer)
+
+5. SIN librerías externas (puro HTML/CSS/JS vanilla)
+6. Código LIMPIO, comentado, listo para producción.
+7. Texto en ESPAÑOL.`
+
+    const completion = await groqChatWithFallback({
+      model: 'meta-llama/llama-4-maverick-17b-128e-instruct',
+      max_tokens: 8000,
+      temperature: 0.7,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: `Genera la landing page completa para: ${description}` }
+      ]
+    })
+    const raw = completion.choices?.[0]?.message?.content || ''
+    // Parsear los 3 archivos del output
+    const files = {}
+    const fileRegex = /```(?:html|css|js|javascript)?\s+FILE:\s*([^\n]+)\n([\s\S]*?)```/gi
+    let match
+    while ((match = fileRegex.exec(raw)) !== null) {
+      const fname = match[1].trim()
+      files[fname] = match[2].trim()
+    }
+    if (Object.keys(files).length < 2) {
+      // Fallback: si la IA no formateó bien, intentar parsear codeblocks sueltos
+      const blocks = [...raw.matchAll(/```(html|css|js|javascript)\s*\n([\s\S]*?)```/g)]
+      const tagToFile = { html: 'index.html', css: 'style.css', js: 'script.js', javascript: 'script.js' }
+      for (const b of blocks) {
+        const fname = tagToFile[b[1].toLowerCase()]
+        if (fname && !files[fname]) files[fname] = b[2].trim()
+      }
+    }
+    if (!files['index.html']) {
+      await sock.sendMessage(from, { text: '😔 La IA no devolvió un HTML válido. Reintenta con descripción más clara.' }, sendOptions())
+      return
+    }
+    // Crear ZIP con JSZip
+    let JSZip
+    try { JSZip = require('jszip') } catch {
+      await sock.sendMessage(from, { text: '⚠️ Falta instalar jszip. Pídele a Ache que corra: npm install jszip' }, sendOptions())
+      return
+    }
+    const zip = new JSZip()
+    for (const [name, content] of Object.entries(files)) {
+      zip.file(name, content)
+    }
+    // README con instrucciones
+    zip.file('README.md', `# Landing Page generada por Botsito\n\nDescripción: ${description}\n\n## Cómo usar\n\n1. Descomprime el ZIP\n2. Abre \`index.html\` en tu navegador\n3. Para deploy gratis: sube los 3 archivos a Vercel, Netlify, o GitHub Pages\n\nGenerado: ${new Date().toLocaleString('es-CO', { timeZone: 'America/Bogota' })}\n`)
+    const zipBuf = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' })
+    const safeFileName = description.slice(0, 30).replace(/[^a-z0-9]/gi, '_').toLowerCase() + '_landing.zip'
+    await sock.sendMessage(from, {
+      document: zipBuf,
+      mimetype: 'application/zip',
+      fileName: safeFileName,
+      caption: `🎨 *Tu landing page está lista*\n\n📁 *${safeFileName}* — ${Object.keys(files).length} archivos\n\n_Descomprime y abre index.html en tu navegador._\n\n*Cómo iterar:* responde este zip con */landing-mod <qué cambiar>* para que ajuste algo._\n\n*Deploy gratis:* sube los archivos a vercel.com o netlify.com (drag & drop) y tendrás URL pública._`,
+    }, sendOptions())
+    console.log(`🎨 Landing generada: ${safeFileName} (${(zipBuf.length / 1024).toFixed(1)} KB, ${Object.keys(files).length} archivos)`)
+  } catch (e) {
+    console.log('Error landing:', e.message)
+    await sock.sendMessage(from, { text: `❌ Error generando: ${e.message.slice(0, 150)}` }, sendOptions())
+  }
   return
 }
 

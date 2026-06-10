@@ -193,6 +193,31 @@ async function countUserMessages(userJid) {
   }
 }
 
+// ── DOCUMENTS (RAG Q&A) ──
+// Sin Postgres no funciona — requiere persistencia robusta
+async function insertDocument(doc) {
+  if (!usingPg()) {
+    console.log('insertDocument: requiere Postgres')
+    return null
+  }
+  return pg.pgInsertDocument(doc)
+}
+
+async function getLatestDocument(groupJid) {
+  if (!usingPg()) return null
+  return pg.pgGetLatestDocument(groupJid)
+}
+
+async function getDocumentChunks(docId) {
+  if (!usingPg()) return []
+  return pg.pgGetDocumentChunks(docId)
+}
+
+async function deleteDocument(docId) {
+  if (!usingPg()) return false
+  return pg.pgDeleteDocument(docId)
+}
+
 module.exports = {
   DATA_DIR,
   FILES,
@@ -205,5 +230,6 @@ module.exports = {
   loadGroupState, saveGroupState,
   loadChatMemory, saveChatMemory,
   appendUserMessage, loadUserMessages, searchUserMessages, countUserMessages,
+  insertDocument, getLatestDocument, getDocumentChunks, deleteDocument,
   usingPg,
 }
