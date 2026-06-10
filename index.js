@@ -1901,16 +1901,29 @@ async function announceDeletedMessage(sock, groupJid, originalMsg, deleterJid) {
   const authorJid = originalMsg.key?.participant || originalMsg.key?.remoteJid || ''
   const authorNum = dn(authorJid)
   const deleterNum = dn(deleterJid)
-  const content = unwrapMessage(originalMsg.message || {})
-  const text = getText(originalMsg.message) || ''
+
+  // Unwrap incluyendo view-once
+  const rawMessage = originalMsg.message || {}
+  let content = unwrapMessage(rawMessage)
+  const viewOnceWrapper = rawMessage.viewOnceMessage?.message
+                       || rawMessage.viewOnceMessageV2?.message
+                       || rawMessage.viewOnceMessageV2Extension?.message
+                       || content.viewOnceMessage?.message
+                       || content.viewOnceMessageV2?.message
+                       || content.viewOnceMessageV2Extension?.message
+  const isViewOnce = !!viewOnceWrapper
+  if (isViewOnce) content = unwrapMessage(viewOnceWrapper) || viewOnceWrapper
+
+  const text = getText(originalMsg.message) || content.imageMessage?.caption || content.videoMessage?.caption || ''
   const hasImage = !!content.imageMessage
   const hasVideo = !!content.videoMessage
   const hasAudio = !!(content.audioMessage || content.pttMessage)
   const hasSticker = !!content.stickerMessage
 
+  const vo = isViewOnce ? ' 👁️ una-sola-vez' : ''
   let tipoStr = '💬 texto'
-  if (hasImage) tipoStr = '🖼️ imagen'
-  else if (hasVideo) tipoStr = '🎥 video'
+  if (hasImage) tipoStr = '🖼️ imagen' + vo
+  else if (hasVideo) tipoStr = '🎥 video' + vo
   else if (hasAudio) tipoStr = '🎙️ audio'
   else if (hasSticker) tipoStr = '🌟 sticker'
 
@@ -1983,18 +1996,9 @@ async function announceAdminDelete(sock, groupJid, originalMsg, deleterJid) {
   const authorResolved = resolvePhoneJid(authorJid) || authorJid
   const deleterResolved = resolvePhoneJid(deleterJid) || deleterJid
 
-  // Detectar si el autor era el BOT mismo
-  let isAuthorBot = false
-  try {
-    const myJids = sock.user ? [sock.user.id, sock.user.lid].filter(Boolean) : []
-    for (const mine of myJids) {
-      const mineResolved = resolvePhoneJid(mine) || mine
-      if (mineResolved.split('@')[0].split(':')[0] === authorResolved.split('@')[0].split(':')[0]) {
-        isAuthorBot = true
-        break
-      }
-    }
-  } catch {}
+  // El check más confiable de "el autor era el bot": fromMe del mensaje original.
+  // No depende de comparar JIDs (que pueden diferir entre LID y phone).
+  const isAuthorBot = !!originalMsg.key?.fromMe
 
   // Display names con nick/nombre cuando se conoce
   const authorKey = authorResolved.split('@')[0].split(':')[0]
@@ -2006,18 +2010,34 @@ async function announceAdminDelete(sock, groupJid, originalMsg, deleterJid) {
     : (authorProfile.nickname || authorProfile.name || `@${authorKey}`)
   const deleterDisplay = deleterProfile.nickname || deleterProfile.name || `@${deleterKey}`
 
-  const content = unwrapMessage(originalMsg.message || {})
-  const text = getText(originalMsg.message) || ''
+  // Unwrap del contenido, incluyendo view-once (v1, v2, v2 extension)
+  const rawMessage = originalMsg.message || {}
+  let content = unwrapMessage(rawMessage)
+  // Detectar si era view-once y extraer el contenido real
+  const viewOnceWrapper = rawMessage.viewOnceMessage?.message
+                       || rawMessage.viewOnceMessageV2?.message
+                       || rawMessage.viewOnceMessageV2Extension?.message
+                       || content.viewOnceMessage?.message
+                       || content.viewOnceMessageV2?.message
+                       || content.viewOnceMessageV2Extension?.message
+  const isViewOnce = !!viewOnceWrapper
+  if (isViewOnce) {
+    // Reemplazar content con lo de adentro del view-once
+    content = unwrapMessage(viewOnceWrapper) || viewOnceWrapper
+  }
+
+  const text = getText(originalMsg.message) || content.imageMessage?.caption || content.videoMessage?.caption || ''
   const hasImage = !!content.imageMessage
   const hasVideo = !!content.videoMessage
   const hasAudio = !!(content.audioMessage || content.pttMessage)
   const hasSticker = !!content.stickerMessage
   const hasDoc = !!content.documentMessage
 
+  const vo = isViewOnce ? ' 👁️ UNA-SOLA-VEZ' : ''
   let tipoStr = '💬 texto'
-  if (hasImage) tipoStr = '🖼️ imagen' + (content.imageMessage.caption ? ' con caption' : '')
-  else if (hasVideo) tipoStr = '🎥 video' + (content.videoMessage.caption ? ' con caption' : '')
-  else if (hasAudio) tipoStr = (content.audioMessage?.ptt || content.pttMessage) ? '🎙️ nota de voz' : '🎙️ audio'
+  if (hasImage) tipoStr = '🖼️ imagen' + vo + (content.imageMessage.caption ? ' con caption' : '')
+  else if (hasVideo) tipoStr = '🎥 video' + vo + (content.videoMessage.caption ? ' con caption' : '')
+  else if (hasAudio) tipoStr = ((content.audioMessage?.ptt || content.pttMessage) ? '🎙️ nota de voz' : '🎙️ audio') + vo
   else if (hasSticker) tipoStr = '🌟 sticker'
   else if (hasDoc) tipoStr = '📄 documento'
 
