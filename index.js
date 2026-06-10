@@ -5808,7 +5808,10 @@ if (msg.messageStubType === 32) {
 }
 
           // Filtrar tipos de mensaje que no son texto real
-if (!msg.message) return
+if (!msg.message) {
+  if (_earlyText) console.log(`🔍 DROP[no-msg.message] text="${_earlyText.slice(0,30)}" id=${msg.key?.id?.slice(-8)}`)
+  return
+}
 const msgType = Object.keys(msg.message)[0]
 
 // ── ANTI-DELETE: capturar mensajes ANTES de procesarlos ──
@@ -5845,7 +5848,10 @@ const ignoredTypes = [
   'pollUpdateMessage',
   'encReactionMessage',
 ]
-if (ignoredTypes.includes(msgType)) return
+if (ignoredTypes.includes(msgType)) {
+  if (_earlyText) console.log(`🔍 DROP[ignoredType=${msgType}] text="${_earlyText.slice(0,30)}" id=${msg.key?.id?.slice(-8)}`)
+  return
+}
 
 // Dedupe MOVIDO más abajo (después de checks de autorización/freshness)
 // para que mensajes filtrados no consuman el ID y la siguiente entrega
@@ -5863,7 +5869,10 @@ const hasText = !!(
   content.stickerMessage ||
   content.documentMessage
 )
-if (!hasText && !content.imageMessage && !content.videoMessage && !content.stickerMessage) return
+if (!hasText && !content.imageMessage && !content.videoMessage && !content.stickerMessage) {
+  if (_earlyText) console.log(`🔍 DROP[no-text-no-media] text="${_earlyText.slice(0,30)}" id=${msg.key?.id?.slice(-8)} type=${msgType}`)
+  return
+}
           await messageContext.run({ quoted: msg }, async () => {
 
             const content = unwrapMessage(msg.message)
@@ -9381,57 +9390,54 @@ if (comando === 'actividad' || comando === 'actividadhoy' || comando === 'activi
   const active = all.filter(u => u.msgs > 0).sort((a, b) => b.msgs - a.msgs)
   const inactive = all.filter(u => u.msgs === 0)
 
-  // Construir mensaje
-  const lines = []
-  lines.push(`📊 *ACTIVIDAD DEL DÍA — ${day}*`)
-  lines.push(`_Hora Colombia · Reset a las 12:00 AM_`)
-  lines.push('')
-  lines.push(`👥 *${all.length} miembros* · 💬 *${dayData.messages || 0} msgs hoy*`)
-  lines.push('')
+  // ── MSG 1: HEADER + ACTIVOS ──
+  const headerLines = []
+  headerLines.push(`📊 *ACTIVIDAD DEL DÍA — ${day}*`)
+  headerLines.push(`_Hora Colombia · Reset a las 12:00 AM_`)
+  headerLines.push('')
+  headerLines.push(`👥 *${all.length} miembros* · 💬 *${dayData.messages || 0} msgs hoy*`)
+  headerLines.push('')
 
-  const mentions = []
-
+  const activeMentions = []
   if (active.length > 0) {
-    lines.push(`🟢 *Activos hoy (${active.length}):*`)
+    headerLines.push(`🟢 *Activos hoy (${active.length}):*`)
     active.forEach((u, i) => {
       const k = u.jid.split('@')[0].split(':')[0]
       const profile = userMemory[k] || {}
       const display = profile.nickname || profile.name
       const name = display || `@${k}`
-      lines.push(`${i + 1}. ${name} — ${u.msgs} msg${u.msgs !== 1 ? 's' : ''}${u.exMember ? ' _(ex-miembro)_' : ''}`)
-      mentions.push(`${k}@s.whatsapp.net`)
+      headerLines.push(`${i + 1}. ${name} — ${u.msgs} msg${u.msgs !== 1 ? 's' : ''}${u.exMember ? ' _(ex-miembro)_' : ''}`)
+      activeMentions.push(`${k}@s.whatsapp.net`)
     })
-    lines.push('')
   }
-
   if (inactive.length > 0) {
-    lines.push(`⚪ *Sin actividad hoy (${inactive.length}):*`)
-    // Para inactivos: usar @número (los etiqueta) — máximo 50 para no inflar
-    const showInactive = inactive.slice(0, 50)
-    const inactiveStr = showInactive.map(u => {
-      const k = u.jid.split('@')[0].split(':')[0]
-      mentions.push(`${k}@s.whatsapp.net`)
-      return `@${k}`
-    }).join(' ')
-    lines.push(inactiveStr)
-    if (inactive.length > 50) {
-      lines.push(`_+ ${inactive.length - 50} más..._`)
-    }
+    headerLines.push('')
+    headerLines.push(`⚪ *Sin actividad hoy (${inactive.length})* — los etiqueto abajo:`)
   }
+  await sock.sendMessage(from, { text: headerLines.join('\n'), mentions: activeMentions }, sendOptions())
 
-  // Partir si supera límite de WhatsApp
-  const full = lines.join('\n')
-  if (full.length <= 4000) {
-    await sock.sendMessage(from, { text: full, mentions }, sendOptions())
-  } else {
-    // Mandar header + activos en un msg, inactivos en otro
-    const headerActive = lines.slice(0, lines.indexOf('⚪ *Sin actividad hoy (' + inactive.length + '):*')).join('\n')
-    const inactivePart = lines.slice(lines.indexOf('⚪ *Sin actividad hoy (' + inactive.length + '):*')).join('\n')
-    // Filtrar mentions por mensaje
-    const activeKeys = active.map(u => u.jid.split('@')[0].split(':')[0] + '@s.whatsapp.net')
-    const inactiveKeys = inactive.map(u => u.jid.split('@')[0].split(':')[0] + '@s.whatsapp.net')
-    if (headerActive.trim()) await sock.sendMessage(from, { text: headerActive, mentions: activeKeys }, sendOptions())
-    if (inactivePart.trim()) await sock.sendMessage(from, { text: inactivePart, mentions: inactiveKeys }, sendOptions())
+  // ── MSGs 2..N: INACTIVOS — todos, paginados ──
+  // WhatsApp permite ~4000 chars por mensaje. Cada @número ≈ 14 chars.
+  // Vamos a meter ~200 mentions por mensaje (≈ 2800 chars) para tener margen.
+  // También limitamos a 200 mentions/mensaje porque algunos clientes WA
+  // tienen problemas con arrays de mentions muy grandes.
+  if (inactive.length > 0) {
+    const CHUNK_SIZE = 150
+    const inactiveKeys = inactive.map(u => u.jid.split('@')[0].split(':')[0])
+    const totalChunks = Math.ceil(inactiveKeys.length / CHUNK_SIZE)
+    for (let i = 0; i < totalChunks; i++) {
+      const chunk = inactiveKeys.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE)
+      const mentions = chunk.map(k => `${k}@s.whatsapp.net`)
+      const text = `⚪ *Inactivos ${i + 1}/${totalChunks}* (${chunk.length} personas):\n\n` +
+                   chunk.map(k => `@${k}`).join(' ')
+      try {
+        await sock.sendMessage(from, { text, mentions }, sendOptions())
+      } catch (e) {
+        console.log(`Error enviando inactivos ${i+1}/${totalChunks}:`, e.message?.slice(0,100))
+      }
+      // Pequeña pausa entre mensajes para no triggear rate limit
+      if (i < totalChunks - 1) await new Promise(r => setTimeout(r, 800))
+    }
   }
   return
 }
