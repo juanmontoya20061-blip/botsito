@@ -142,6 +142,33 @@ function detectCommandIntent(text, knownCommands) {
   m = t.match(/(haz|genera|crea|convi[ée]rteme|quiero)\s+(un\s+)?sticker\s+(de\s+)?(la\s+)?(foto|perfil|pp|imagen)\s+de\s+(.+)/i)
   if (m) return { command: 'sticker', args: '' }
 
+  // ── SAVEINFO — guardar info de un user/grupo en la DB (solo Ache lo ejecuta) ──
+  // "guarda que emily X", "recuerda que john Y", "guarda info de que a X le gusta Y"
+  // "guarda que a Z no le gusta W", "recuerda sobre X que Y"
+  // Si menciona @user, target sale por mention. Si solo dice "guarda que [nombre] X",
+  // pasamos toda la frase como args y el handler la procesará.
+
+  // Patrón A: "guarda/recuerda que [resto]"
+  m = t.match(/^(?:guarda|guardar|guarde|recuerda|memoriza|anota|registra|apunta|salvar|salva|inyecta|agrega|añade|anade)\s+(?:eso\s+)?(?:que\s+|de\s+que\s+|la\s+info(?:rmaci[oó]n)?\s+(?:de\s+)?que\s+|sobre\s+(?:que\s+)?)?(.+)$/i)
+  if (m && m[1] && m[1].length >= 5) {
+    const rest = m[1].trim()
+    // Si menciona "grupo" o "este grupo" → /saveinfo grupo X
+    if (/^(?:este\s+)?grupo\b/i.test(rest)) {
+      return { command: 'saveinfo', args: 'grupo ' + rest.replace(/^(?:este\s+)?grupo\b\s*/i, '').trim().slice(0, 400) }
+    }
+    return { command: 'saveinfo', args: rest.slice(0, 400) }
+  }
+
+  // Patrón B: "quiero que recuerdes/guardes que X"
+  m = t.match(/^(?:quiero|necesito|me\s+gustar[ií]a)\s+(?:que\s+)?(?:recuerdes|guardes|memorices|anotes|sepas|tengas\s+en\s+cuenta)\s+(?:que\s+|de\s+que\s+|la\s+info(?:rmaci[oó]n)?\s+(?:de\s+)?que\s+|sobre\s+(?:que\s+)?)?(.+)$/i)
+  if (m && m[1] && m[1].length >= 5) {
+    const rest = m[1].trim()
+    if (/^(?:este\s+)?grupo\b/i.test(rest)) {
+      return { command: 'saveinfo', args: 'grupo ' + rest.replace(/^(?:este\s+)?grupo\b\s*/i, '').trim().slice(0, 400) }
+    }
+    return { command: 'saveinfo', args: rest.slice(0, 400) }
+  }
+
   // ── PREGUNTAR AL PDF / DOCUMENTO ──
   // "pregúntale al pdf cuándo vence", "preguntale al documento qué dice del artículo 5"
   m = t.match(/\b(?:preg[uú]ntale|preg[uú]nta|consulta|cons[uú]ltale|qu[eé]\s+dice|d[ií]me)\s+(?:al?\s+(?:pdf|documento|doc|texto|archivo|libro|paper|articulo|artículo|web|pagina|página))?\s+(.+)$/i)
@@ -155,18 +182,26 @@ function detectCommandIntent(text, knownCommands) {
   }
 
   // ── GENERAR LANDING / WEB ──
-  // Acepta varias formas:
-  // "hazme/genera/crea/quiero una landing/pagina/web para/de/sobre X"
-  // "quiero que me generes una pagina web para mi peluquería"
-  // "necesito una landing de fitness"
-  m = t.match(/\b(?:hazme|h[aá]zme|genera(?:me)?|cr[ée]a(?:me)?|cr[ée]ame|dise[ñn]a(?:me)?|quiero|necesito|q(?:ue|ué)\s+me\s+(?:hagas|generes|crees|dise[ñn]es))\s+(?:que\s+me\s+\w+\s+)?(?:una?\s+)?(?:landing(?:\s+page)?|p[aá]gina(?:\s+web)?|web(?:site)?|sitio(?:\s+web)?)\s*(?:para|de|sobre|a|m[ií]a?)?\s*(.+?)[\.\?!]?$/i)
+  // Acepta MUY permisivamente:
+  //   "hazme una landing/pagina/web para X"
+  //   "quiero que me generes una pagina web para mi peluquería"
+  //   "quiero una pagina sobre X" / "quiero la pagina de X"
+  //   "necesito una landing de fitness"
+  //   "haz una web para mi gym"
+  //   "pagina web para X" (sin verbo claro pero con "pagina web")
+
+  // Patrón 1: con verbo explícito
+  m = t.match(/\b(?:hazme|h[aá]zme|haz|genera(?:me)?|cr[ée]a(?:me)?|cr[ée]ame|dise[ñn]a(?:me)?|quiero|necesito|qu(?:e|é)\s+me\s+(?:hagas|generes|crees|dise[ñn]es)|me\s+(?:haces|generas|creas|dise[ñn]as)|p[oó]drias?\s+(?:hacerme|generarme|crearme))\s+(?:que\s+me\s+\w+\s+)?(?:una?\s+|la\s+|el\s+)?(?:landing(?:\s+page)?|p[aá]gina(?:\s+web)?|web(?:site)?|sitio(?:\s+web)?)\s*(?:para|de|sobre|acerca\s+de|a|m[ií]a?|que\s+(?:sea|hable))?\s*(.+?)[\.\?!]?$/i)
   if (m && m[1] && m[1].trim().length >= 3) {
     const desc = m[1].trim()
-    // Filtrar palabras vacías al inicio
     const cleaned = desc.replace(/^(?:mi|el|la|los|las|un|una|unos|unas)\s+/i, '').trim()
-    if (cleaned.length >= 3) {
-      return { command: 'landing', args: cleaned.slice(0, 300) }
-    }
+    if (cleaned.length >= 3) return { command: 'landing', args: cleaned.slice(0, 300) }
+  }
+
+  // Patrón 2: empieza con "pagina web/landing/sitio + para/de/sobre X" (sin verbo)
+  m = t.match(/^(?:landing(?:\s+page)?|p[aá]gina(?:\s+web)?|web(?:site)?|sitio(?:\s+web)?)\s+(?:para|de|sobre|acerca\s+de)\s+(.+?)[\.\?!]?$/i)
+  if (m && m[1] && m[1].trim().length >= 3) {
+    return { command: 'landing', args: m[1].trim().slice(0, 300) }
   }
 
   // ── TEMPBAN / KICK ── conjugaciones de sacar/expulsar/kickear/etc.

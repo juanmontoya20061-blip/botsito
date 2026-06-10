@@ -1518,11 +1518,28 @@ function wantsAudioReply(text) {
   const hasTrigger = /\b(responde|resp[oó]ndeme|cont[eé]sta|cont[eé]stame|d[ií]me|d[ií]melo|cu[eé]ntame|cu[eé]nta|m[aá]nda(?:me)?|env[ií]a(?:me)?|h[aá]z(?:lo|melo|me)|dame|tira(?:me)?|lan[zc]a(?:me)?|grita(?:me)?)\b/i.test(t)
   const hasAudio = /\b(?:en|con|usando|en\s+forma\s+de|en\s+modo|tipo|como)\s+(?:audio|voz|nota\s+de\s+voz|hablado|hablando|audio\s+de\s+voz|nota\s+hablada)\b/i.test(t)
   if (hasTrigger && hasAudio) return true
-  // Patrones especiales
   if (/\bh[aá]blame\b/i.test(t)) return true
   if (/\bres?p[oó]nde(?:me)?\s+hablando\b/i.test(t)) return true
-  // "en audio" / "en voz" como modificador suelto (ej: "roast a juan en audio")
   if (/\b(?:en|con)\s+(?:audio|voz|nota\s+de\s+voz)\b/i.test(t)) return true
+  return false
+}
+
+/**
+ * Detecta si el usuario pidió respuesta EN AUDIO + TEXTO (ambos).
+ * Patrones: "audio y texto", "texto y audio", "ambos", "los dos"
+ */
+function wantsBothAudioAndText(text) {
+  if (!text) return false
+  const t = String(text).toLowerCase()
+  // "en audio y texto" / "en texto y audio" / "en audio y en texto"
+  if (/\b(?:en|con)\s+(?:audio|voz|nota\s+de\s+voz)\s+y\s+(?:en\s+|con\s+)?(?:texto|escrito)\b/i.test(t)) return true
+  if (/\b(?:en|con)\s+(?:texto|escrito)\s+y\s+(?:en\s+|con\s+)?(?:audio|voz|nota\s+de\s+voz)\b/i.test(t)) return true
+  // "audio y texto" sueltos
+  if (/\baudio\s+y\s+texto\b|\btexto\s+y\s+audio\b/i.test(t)) return true
+  // "en ambos" / "en los dos" / "de las dos formas"
+  if (/\b(?:en|con|de)\s+(?:ambos|ambas|los\s+dos|las\s+dos\s+formas|las\s+dos\s+maneras)\b/i.test(t)) return true
+  // "audio + texto" estilo programador
+  if (/\b(?:audio\s*\+\s*texto|texto\s*\+\s*audio)\b/i.test(t)) return true
   return false
 }
 
@@ -7581,11 +7598,11 @@ return
       }
     }
 
-    // Si pidió audio, limpiar la instrucción del mensaje para que la IA
-    // solo vea la pregunta real y no responda "no puedo hacer audio"
-    const audioRequested = wantsAudioReply(chatMsg)
-    const chatMsgClean = audioRequested ? stripAudioInstruction(chatMsg) : chatMsg
-    console.log(`🎙️ audioRequested=${audioRequested} chatMsg="${chatMsg.slice(0,80)}" clean="${chatMsgClean.slice(0,60)}"`)
+    // Detectar modo de respuesta: solo texto | solo audio | ambos
+    const bothRequested = wantsBothAudioAndText(chatMsg)
+    const audioRequested = bothRequested || wantsAudioReply(chatMsg)
+    const chatMsgClean = (audioRequested || bothRequested) ? stripAudioInstruction(chatMsg) : chatMsg
+    console.log(`🎙️ audioRequested=${audioRequested} bothRequested=${bothRequested} chatMsg="${chatMsg.slice(0,80)}" clean="${chatMsgClean.slice(0,60)}"`)
 
     // ── BÚSQUEDA WEB / LETRAS / MATES / TRADUCCIONES si la pregunta lo requiere ──
     let webInfo = ''
@@ -7812,8 +7829,28 @@ if (!reply || reply.length < 3) {
   reply = 'El sistema no supo qué decir... raro 😏'
 }
 
-// Si el usuario pidió respuesta en audio, generar TTS (sin límite de longitud)
-if (audioRequested) {
+// Modos:
+//   bothRequested → manda TEXTO + AUDIO (ambos)
+//   audioRequested (sin both) → solo AUDIO
+//   default → solo TEXTO
+if (bothRequested) {
+  // 1) texto primero (más rápido)
+  await sock.sendMessage(from, { text: reply, mentions: [sender, ...extraMentions] }, sendOptions())
+  addToMemory(from, 'Botsito', reply, 'bot')
+  // 2) audio en paralelo después
+  try {
+    console.log(`🎙️🎙️ MODO AMBOS — generando TTS — ${reply.length} chars, lang=${ttsLang}`)
+    const audioBuf = await textToSpeech(reply, ttsLang)
+    if (audioBuf && audioBuf.length > 1000) {
+      await sock.sendMessage(from, {
+        audio: audioBuf, mimetype: 'audio/ogg; codecs=opus', ptt: true,
+      }, sendOptions())
+      console.log(`🎙️ Audio enviado como complemento del texto (modo ambos)`)
+    } else {
+      console.log(`⚠️ TTS devolvió buffer inválido en modo ambos`)
+    }
+  } catch (e) { console.log('❌ Error TTS modo ambos:', e.message) }
+} else if (audioRequested) {
   let sentAudio = false
   try {
     console.log(`🎙️ Generando TTS — texto: ${reply.length} chars, lang=${ttsLang}`)
@@ -7821,9 +7858,7 @@ if (audioRequested) {
     if (audioBuf && audioBuf.length > 1000) {
       console.log(`🎙️ Audio OK: ${audioBuf.length} bytes → enviando`)
       await sock.sendMessage(from, {
-        audio: audioBuf,
-        mimetype: 'audio/ogg; codecs=opus',
-        ptt: true,
+        audio: audioBuf, mimetype: 'audio/ogg; codecs=opus', ptt: true,
       }, sendOptions())
       addToMemory(from, 'Botsito', reply, 'bot')
       sentAudio = true
@@ -7834,8 +7869,6 @@ if (audioRequested) {
     console.log('❌ Error TTS chat:', e.message, e.stack?.slice(0, 200))
   }
 
-  // Si TTS falló completamente, intentar con respuesta pregrabada corta en audio
-  // (último recurso: aunque sea pregrabada, va a sonar en audio como lo pidió)
   if (!sentAudio) {
     try {
       const shortFallback = pickFresh([
@@ -7846,7 +7879,6 @@ if (audioRequested) {
       const fbBuf = await textToSpeech(shortFallback)
       if (fbBuf && fbBuf.length > 1000) {
         await sock.sendMessage(from, { audio: fbBuf, mimetype: 'audio/ogg; codecs=opus', ptt: true }, sendOptions())
-        // Pero también mando el texto real (porque la pregrabada solo dice "no pude")
         await sock.sendMessage(from, { text: reply, mentions: [sender, ...extraMentions] }, sendOptions())
         addToMemory(from, 'Botsito', reply, 'bot')
         sentAudio = true
@@ -7855,7 +7887,6 @@ if (audioRequested) {
     } catch (e) { console.log('Error TTS último fallback:', e.message) }
   }
 
-  // Si TODO falló, al menos mandar el texto
   if (!sentAudio) {
     await sock.sendMessage(from, { text: reply, mentions: [sender, ...extraMentions] }, sendOptions())
     addToMemory(from, 'Botsito', reply, 'bot')
@@ -8825,7 +8856,7 @@ if (comando === 'saveinfo' || comando === 'guardarinfo' || comando === 'inyectar
     return
   }
 
-  // Guardar info de USUARIO
+  // Guardar info de USUARIO con @-mention
   if (target) {
     const info = argText.replace(/^@?\S+\s*/, '').trim()
     if (!info || info.length < 3) { await sock.sendMessage(from, { text: 'Falta la info después de la mención' }, sendOptions()); return }
@@ -8839,7 +8870,41 @@ if (comando === 'saveinfo' || comando === 'guardarinfo' || comando === 'inyectar
     return
   }
 
-  await sock.sendMessage(from, { text: '⚠️ No identifiqué el target. Usa @usuario o "grupo".' }, sendOptions())
+  // 🆕 FORMATO NATURAL sin @-mention: extraer nombre del texto
+  // Ejemplos:
+  //   "emily le encanta el sushi"
+  //   "a karen le gusta jhon"
+  //   "que john es de medellín"
+  //   "que a maria no le gusta el café"
+  // Buscamos el primer nombre propio (palabra capitalized o conocida en userMemory)
+  const naturalMatch = argText.match(/^(?:a\s+)?([a-záéíóúñ][\wáéíóúñ]{1,30})\s+(.+)$/i)
+  if (naturalMatch && naturalMatch[1] && naturalMatch[2] && naturalMatch[2].length >= 3) {
+    const namePart = naturalMatch[1].toLowerCase().trim()
+    const infoPart = naturalMatch[2].trim()
+    // Buscar el user en userMemory por nombre/nickname (mismo lookup que findUserByName)
+    const found = (typeof findUserByName === 'function') ? findUserByName(namePart) : null
+    if (found?.jid) {
+      const k = found.jid.split('@')[0].split(':')[0]
+      const id = await storage.insertCustomFact({
+        scope: 'user', targetKey: k, content: infoPart, addedBy: safeNormalizeJid(sender),
+      })
+      if (id) {
+        const display = found.profile.nickname || found.profile.name || namePart
+        await sock.sendMessage(from, { text: `✅ Guardé info sobre *${display}* en la DB (id ${id}).\n_${infoPart}_`, mentions: [found.jid] }, sendOptions())
+        return
+      }
+    }
+    // Sino, guardar como "fact suelto" del grupo con el nombre dentro
+    const id = await storage.insertCustomFact({
+      scope: 'group', targetKey: from, content: `${namePart}: ${infoPart}`, addedBy: safeNormalizeJid(sender),
+    })
+    if (id) {
+      await sock.sendMessage(from, { text: `✅ No identifiqué a *${namePart}* en mi DB, así que guardé la info en el grupo (id ${id}).\n_${namePart}: ${infoPart}_` }, sendOptions())
+      return
+    }
+  }
+
+  await sock.sendMessage(from, { text: '⚠️ No identifiqué el target. Usa @usuario, "grupo" o el nombre del user (ej: /saveinfo emily le gusta el sushi).' }, sendOptions())
   return
 }
 
