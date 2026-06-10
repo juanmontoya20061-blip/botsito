@@ -10584,7 +10584,37 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
     `🤖 *Versión:* Botsito V4\n` +
     `━━━━━━━━━━━━━━━━━━━━`
 
-  await sendGif(sock, from, 'menu', menuText, [sender, '573106013616@s.whatsapp.net'])
+  // El menú completo excede el límite de WhatsApp (4096 chars).
+  // Lo partimos por secciones (delimitadas por '━━━━') respetando el límite.
+  const MAX_MSG = 3500
+  const sections = menuText.split(/(?=━━━━━━━━━━━━━━━━━━━━\n)/)
+  const chunks = []
+  let current = ''
+  for (const sec of sections) {
+    if ((current + sec).length > MAX_MSG && current) {
+      chunks.push(current)
+      current = sec
+    } else {
+      current += sec
+    }
+  }
+  if (current.trim()) chunks.push(current)
+
+  const mentions = [sender, '573106013616@s.whatsapp.net']
+  for (let i = 0; i < chunks.length; i++) {
+    const label = chunks.length > 1 ? `\n_📑 Parte ${i + 1}/${chunks.length}_` : ''
+    const isLast = i === chunks.length - 1
+    if (i === 0) {
+      // El primero va con GIF (como antes)
+      await sendGif(sock, from, 'menu', chunks[i] + label, mentions).catch(() => {})
+    } else {
+      await sock.sendMessage(from, {
+        text: chunks[i] + label,
+        mentions: isLast ? mentions : [],
+      }, sendOptions()).catch(e => console.log('Error chunk menu:', e.message))
+    }
+    if (!isLast) await new Promise(r => setTimeout(r, 400))
+  }
   return
 }
 if (comando === 'perfil') {
@@ -12041,7 +12071,11 @@ Máximo 280 palabras.`
 
 // /analizarperfil [url] [modo] — Analiza perfil TikTok/IG con vision AI
 if (comando === 'analizarperfil' || comando === 'analizaperfil' || comando === 'profileanalysis' || comando === 'rateperfil' || comando === 'rateprofile') {
-  const profileInfo = detectProfileUrl(argText || '')
+  // Buscar URL en args O en mensaje citado (para soportar reply)
+  const quotedTextProfile = content.extendedTextMessage?.contextInfo?.quotedMessage?.conversation
+                           || content.extendedTextMessage?.contextInfo?.quotedMessage?.extendedTextMessage?.text
+                           || ''
+  const profileInfo = detectProfileUrl(argText || '') || detectProfileUrl(quotedTextProfile)
   if (!profileInfo) {
     await sock.sendMessage(from, {
       text: '🔍 *Análisis de perfil*\n\nUso: /analizarperfil [URL del perfil] [modo opcional]\n\n*URLs aceptadas:*\n• TikTok: https://tiktok.com/@username\n• Instagram: https://instagram.com/username\n\n*Modos:*\n• alfa (default) — qué tan cool/confiado se ve\n• diversion — qué tan FUN se ve\n• tristeza — nivel emocional / oscuridad\n• profundo — profundidad reflexiva\n• filosofia — análisis filosófico\n\n_Ejemplo: /analizarperfil https://tiktok.com/@user alfa_'
