@@ -3666,6 +3666,10 @@ const KNOWN_COMMANDS = new Set([
   'analizarcompartidos','analizacompartidos','compartidos','misshared','sharedanalysis',
   // debug Ache
   'lastsends','lastsent','historial',
+  // código del bot
+  'codigo','sourcecode','source','mycode',
+  // tareas estudiantiles
+  'tarea','tareas','resolver','resolve','examen','estudiar',
   // OCULTO del menú a propósito:
   'removeme','sacame','salirme',
 ])
@@ -12018,6 +12022,269 @@ if (comando === 'despedidas' || comando === 'despedida' || comando === 'farewell
   settings.farewellDisabled = val === 'off'
   saveGroupState()
   await sock.sendMessage(from, { text: val === 'on' ? '👋 Despedidas ACTIVADAS.' : '🔇 Despedidas DESACTIVADAS. Ya no anunciaré cuando se vaya alguien.' }, sendOptions())
+  return
+}
+
+// /codigo [pdf|word|txt] [explica <linea>] — Manda el código del bot o lo explica
+if (comando === 'codigo' || comando === 'sourcecode' || comando === 'source' || comando === 'mycode') {
+  const sub = (args[0] || '').toLowerCase()
+  try {
+    // Subcomando: explicar línea(s) o parte del código
+    if (sub === 'explica' || sub === 'explain' || sub === 'explicar' || sub === 'linea' || sub === 'line') {
+      const query = args.slice(1).join(' ').trim()
+      if (!query) {
+        await sock.sendMessage(from, { text: '🔍 *Uso:* /codigo explica [línea N | función X | qué hace Y]\n\nEjemplos:\n• /codigo explica línea 5000\n• /codigo explica función analyzeProfile\n• /codigo explica el detector de país' }, sendOptions())
+        return
+      }
+      const code = await fs.readFile(__filename, 'utf-8')
+      // Si pidió línea específica
+      const lineMatch = query.match(/l[ií]nea?\s+(\d{1,5})/i)
+      let snippet = ''
+      let context = ''
+      if (lineMatch) {
+        const lineNum = parseInt(lineMatch[1], 10)
+        const lines = code.split('\n')
+        if (lineNum < 1 || lineNum > lines.length) {
+          await sock.sendMessage(from, { text: `❌ El código solo tiene ${lines.length} líneas. Pediste la ${lineNum}.` }, sendOptions())
+          return
+        }
+        const start = Math.max(0, lineNum - 10)
+        const end = Math.min(lines.length, lineNum + 10)
+        snippet = lines.slice(start, end).map((l, i) => `${start + i + 1}: ${l}`).join('\n')
+        context = `Línea ${lineNum} con contexto (líneas ${start + 1} a ${end}):`
+      } else {
+        // Buscar nombre de función o palabra
+        const idx = code.toLowerCase().indexOf(query.toLowerCase())
+        if (idx === -1) {
+          await sock.sendMessage(from, { text: `🔍 No encontré "${query}" en el código. Intenta con un nombre de función exacto o el número de línea.` }, sendOptions())
+          return
+        }
+        const before = code.substring(Math.max(0, idx - 1000), idx)
+        const after = code.substring(idx, Math.min(code.length, idx + 1500))
+        snippet = before + after
+        // Calcular número de línea aproximado
+        const lineNum = code.substring(0, idx).split('\n').length
+        context = `Encontrado "${query}" cerca de la línea ${lineNum}:`
+      }
+
+      await sock.sendMessage(from, { text: '🔍 *Analizando código con IA...*' }, sendOptions())
+      const completion = await groqChatWithFallback({
+        model: 'meta-llama/llama-4-scout-17b-16e-instruct',
+        max_tokens: 800,
+        temperature: 0.4,
+        messages: [
+          { role: 'system', content: 'Eres un experto desarrollador Node.js. Te dan un fragmento de código y explicas qué hace de manera clara, en español, con humor sutil. Estructura: 1) qué hace en general, 2) lógica clave línea por línea (las importantes), 3) por qué importa. Máximo 400 palabras. NO inventes funciones que no estén.' },
+          { role: 'user', content: `${context}\n\n\`\`\`js\n${snippet.slice(0, 6000)}\n\`\`\`\n\nExplícame esto.` }
+        ]
+      })
+      const reply = sanitizeForAI(completion.choices[0]?.message?.content || 'No supe explicarlo.')
+      await sock.sendMessage(from, { text: `🧠 *EXPLICACIÓN:*\n\n${reply}` }, sendOptions())
+      return
+    }
+
+    // Default: mandar el código en formato pedido
+    const format = sub || 'txt'
+    const code = await fs.readFile(__filename, 'utf-8')
+    const codeKB = (code.length / 1024).toFixed(0)
+
+    if (format === 'pdf') {
+      await sock.sendMessage(from, { text: `📄 *Convirtiendo código a PDF...* (${codeKB} KB)` }, sendOptions())
+      const PDFDocument = require('pdfkit')
+      const chunks = []
+      const doc = new PDFDocument({ size: 'A4', margin: 40 })
+      doc.on('data', c => chunks.push(c))
+      doc.font('Courier').fontSize(7)
+      doc.fillColor('#222').text(code, { lineGap: 1 })
+      doc.end()
+      await new Promise(r => doc.on('end', r))
+      const buf = Buffer.concat(chunks)
+      await sock.sendMessage(from, {
+        document: buf,
+        mimetype: 'application/pdf',
+        fileName: 'botsito-v4-source.pdf',
+        caption: `📄 Código fuente de Botsito V4 (${codeKB} KB, ${code.split('\n').length} líneas)`,
+      }, sendOptions())
+      return
+    }
+
+    if (format === 'word' || format === 'docx') {
+      await sock.sendMessage(from, { text: `📝 *Convirtiendo código a Word...* (${codeKB} KB)` }, sendOptions())
+      const { Document, Packer, Paragraph, TextRun } = require('docx')
+      const lines = code.split('\n')
+      // Limitar líneas para evitar docs gigantescos (max 10k líneas)
+      const safe = lines.slice(0, 10000)
+      const paras = safe.map((l, i) =>
+        new Paragraph({
+          children: [
+            new TextRun({ text: `${i + 1}: ${l}`, font: 'Courier New', size: 14 })
+          ],
+        })
+      )
+      const doc = new Document({ sections: [{ properties: {}, children: paras }] })
+      const buf = await Packer.toBuffer(doc)
+      await sock.sendMessage(from, {
+        document: buf,
+        mimetype: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        fileName: 'botsito-v4-source.docx',
+        caption: `📝 Código fuente de Botsito V4 (${codeKB} KB, ${safe.length}/${lines.length} líneas)`,
+      }, sendOptions())
+      return
+    }
+
+    // Default: txt
+    await sock.sendMessage(from, {
+      document: Buffer.from(code, 'utf-8'),
+      mimetype: 'text/plain',
+      fileName: 'botsito-v4-source.txt',
+      caption: `📄 Código fuente de Botsito V4 (${codeKB} KB, ${code.split('\n').length} líneas)\n\n_Usa /codigo pdf o /codigo word para otros formatos._\n_O /codigo explica [línea N] para que te explique partes._`,
+    }, sendOptions())
+  } catch (e) {
+    console.log('Error /codigo:', e.message)
+    await sock.sendMessage(from, { text: `❌ Error: ${e.message.slice(0, 120)}` }, sendOptions())
+  }
+  return
+}
+
+// /tarea / /resolver — Reply a PDF, foto o texto y el bot lo resuelve con IA
+if (comando === 'tarea' || comando === 'tareas' || comando === 'resolver' || comando === 'resolve' || comando === 'examen' || comando === 'estudiar') {
+  const quotedMsg = content.extendedTextMessage?.contextInfo?.quotedMessage || {}
+  const quotedImg = quotedMsg.imageMessage || quotedMsg.viewOnceMessage?.message?.imageMessage || quotedMsg.viewOnceMessageV2?.message?.imageMessage
+  const quotedDoc = quotedMsg.documentMessage || quotedMsg.documentWithCaptionMessage?.message?.documentMessage
+  const quotedText = quotedMsg.conversation || quotedMsg.extendedTextMessage?.text
+
+  const instrucciones = argText?.trim() || 'Resuélvelo de forma clara y completa, paso a paso. Explica el razonamiento.'
+
+  if (!quotedImg && !quotedDoc && !quotedText) {
+    await sock.sendMessage(from, {
+      text: '📚 *Resolver tarea*\n\n*Uso:* responde a una foto, PDF o texto con /tarea + instrucciones (opcional).\n\n*Ejemplos:*\n• Reply a foto del enunciado: /tarea resuelve el problema 3\n• Reply a PDF de examen: /tarea responde todo paso a paso\n• Reply a texto con preguntas: /tarea explícame estas preguntas\n\n_También funciona con ! y audio: "! resuelve esto", "botsito resuélveme este examen"_'
+    }, sendOptions())
+    return
+  }
+
+  try {
+    // PDF
+    if (quotedDoc && /\.pdf$/i.test(quotedDoc.fileName || '')) {
+      await sock.sendMessage(from, { text: '📚 *Descargando y resolviendo el PDF...*' }, sendOptions())
+      const stream = await downloadContentFromMessage(quotedDoc, 'document')
+      const chunks = []
+      for await (const c of stream) chunks.push(c)
+      const buf = Buffer.concat(chunks)
+      const pdf = await extractPdfText(buf)
+      if (!pdf?.text || pdf.text.length < 50) {
+        await sock.sendMessage(from, { text: '😔 No pude extraer texto del PDF (¿escaneado?). Mandame una foto del enunciado.' }, sendOptions())
+        return
+      }
+      const sysPrompt = `Eres un profesor universitario experto en TODAS las materias. Te dan el enunciado de una tarea/examen. Tu trabajo:
+
+1. RESOLVERLO de manera completa y clara
+2. Mostrar PROCEDIMIENTO paso a paso (no solo respuesta)
+3. EXPLICAR el razonamiento para que el estudiante aprenda
+4. Estructura clara: enunciado → planteamiento → procedimiento → respuesta
+5. Si hay varias preguntas, responde a cada una numerada
+
+Tono profesional pero amigable. Sin moralinas. En español. Si el contenido es matemática, química, física, usa notación correcta.`
+
+      const completion = await groqChatWithFallback({
+        max_tokens: 3000,
+        temperature: 0.3,
+        messages: [
+          { role: 'system', content: sysPrompt },
+          { role: 'user', content: `Instrucciones del estudiante: ${instrucciones}\n\nEnunciado:\n${pdf.text.slice(0, 15000)}\n\nResuelve.` }
+        ]
+      })
+      const reply = sanitizeForAI(completion.choices[0]?.message?.content || 'No pude resolverlo 😭')
+      // Si la respuesta es muy larga, partir
+      const MAX = 3500
+      if (reply.length <= MAX) {
+        await sock.sendMessage(from, { text: `📚 *RESOLUCIÓN:*\n\n${reply}` }, sendOptions())
+      } else {
+        const parts = []
+        let cur = ''
+        for (const line of reply.split('\n')) {
+          if ((cur + line).length > MAX) { parts.push(cur); cur = line + '\n' }
+          else cur += line + '\n'
+        }
+        if (cur.trim()) parts.push(cur)
+        for (let i = 0; i < parts.length; i++) {
+          await sock.sendMessage(from, { text: i === 0 ? `📚 *RESOLUCIÓN* (parte ${i+1}/${parts.length}):\n\n${parts[i]}` : `_(parte ${i+1}/${parts.length})_\n\n${parts[i]}` }, sendOptions())
+          if (i < parts.length - 1) await new Promise(r => setTimeout(r, 400))
+        }
+      }
+      return
+    }
+
+    // Imagen (foto del enunciado)
+    if (quotedImg) {
+      await sock.sendMessage(from, { text: '📚 *Leyendo la imagen y resolviendo...*' }, sendOptions())
+      const stream = await downloadContentFromMessage(quotedImg, 'image')
+      const chunks = []
+      for await (const c of stream) chunks.push(c)
+      let buf = Buffer.concat(chunks)
+      try { buf = await sharp(buf).resize(1000, 1000, { fit: 'inside' }).jpeg({ quality: 85 }).toBuffer() } catch {}
+      const b64 = buf.toString('base64')
+
+      const sysPrompt = `Eres un profesor universitario experto. Te muestran una FOTO del enunciado de una tarea o examen. Tu trabajo:
+
+1. LEE cuidadosamente lo que está en la foto (puede ser manuscrito o impreso)
+2. RESUELVE de forma completa con procedimiento
+3. Si hay varias preguntas, responde cada una numerada
+4. Muestra razonamiento paso a paso
+5. Si la foto está borrosa o no se entiende algo, di EXACTAMENTE qué no se ve
+
+Tono profesional y claro. Si es matemática, química, física, usa notación correcta.`
+
+      const completion = await groqChatWithFallback({
+        model: 'meta-llama/llama-4-scout-17b-16e-instruct',
+        max_tokens: 2500,
+        temperature: 0.3,
+        messages: [
+          { role: 'system', content: sysPrompt },
+          { role: 'user', content: [
+            { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${b64}` } },
+            { type: 'text', text: `Instrucciones: ${instrucciones}\n\nResuelve lo que ves en la foto.` }
+          ]}
+        ]
+      })
+      const reply = sanitizeForAI(completion.choices[0]?.message?.content || 'No pude resolverlo 😭')
+      const MAX = 3500
+      if (reply.length <= MAX) {
+        await sock.sendMessage(from, { text: `📚 *RESOLUCIÓN:*\n\n${reply}` }, sendOptions())
+      } else {
+        const parts = []
+        let cur = ''
+        for (const line of reply.split('\n')) {
+          if ((cur + line).length > MAX) { parts.push(cur); cur = line + '\n' }
+          else cur += line + '\n'
+        }
+        if (cur.trim()) parts.push(cur)
+        for (let i = 0; i < parts.length; i++) {
+          await sock.sendMessage(from, { text: i === 0 ? `📚 *RESOLUCIÓN* (${i+1}/${parts.length}):\n\n${parts[i]}` : `_(${i+1}/${parts.length})_\n\n${parts[i]}` }, sendOptions())
+          if (i < parts.length - 1) await new Promise(r => setTimeout(r, 400))
+        }
+      }
+      return
+    }
+
+    // Texto
+    if (quotedText) {
+      await sock.sendMessage(from, { text: '📚 *Resolviendo el texto...*' }, sendOptions())
+      const sysPrompt = `Eres un profesor universitario experto. Te dan un enunciado de tarea. RESUÉLVELO completo con procedimiento, paso a paso, explicando el razonamiento. Estructura clara. En español.`
+      const completion = await groqChatWithFallback({
+        max_tokens: 2500,
+        temperature: 0.3,
+        messages: [
+          { role: 'system', content: sysPrompt },
+          { role: 'user', content: `Instrucciones: ${instrucciones}\n\nEnunciado:\n${quotedText}` }
+        ]
+      })
+      const reply = sanitizeForAI(completion.choices[0]?.message?.content || 'No pude 😭')
+      await sock.sendMessage(from, { text: `📚 *RESOLUCIÓN:*\n\n${reply}` }, sendOptions())
+      return
+    }
+  } catch (e) {
+    console.log('Error /tarea:', e.message)
+    await sock.sendMessage(from, { text: `❌ Error: ${e.message.slice(0,150)}` }, sendOptions())
+  }
   return
 }
 

@@ -213,6 +213,30 @@ function detectCommandIntent(text, knownCommands) {
     return { command: 'motivacion', args: tema.trim().slice(0, 200) }
   }
 
+  // ── CÓDIGO DEL BOT ──
+  // "mándame tu código", "pásame el código", "envíame tu source"
+  if (/\b(?:m[aá]nda(?:me)?|p[aá]sa(?:me)?|env[ií]a(?:me)?|comparte(?:me)?|dame|tira(?:me)?|mu[eé]stra(?:me)?)\s+(?:tu\s+)?(?:c[oó]digo|source|sourcecode|cod\s+fuente|c[oó]digo\s+fuente)\b/i.test(t)) {
+    // Detectar formato
+    if (/\bpdf\b/i.test(t)) return { command: 'codigo', args: 'pdf' }
+    if (/\b(?:word|docx)\b/i.test(t)) return { command: 'codigo', args: 'word' }
+    return { command: 'codigo', args: '' }
+  }
+  // "explícame la línea X" / "qué hace la función X" / "explica el código de X"
+  m = t.match(/\b(?:expl[ií]ca(?:me)?|qu[eé]\s+hace)\s+(?:tu\s+|la\s+|el\s+|de\s+tu\s+)?(?:l[ií]nea\s+\d+|funci[oó]n\s+\w+|c[oó]digo\s+(?:de|del)\s+(\w+))\b/i)
+  if (m) {
+    // Extraer la parte después de "explícame"
+    const queryMatch = t.match(/\b(?:expl[ií]ca(?:me)?|qu[eé]\s+hace)\s+(.+)$/i)
+    if (queryMatch && queryMatch[1]) {
+      return { command: 'codigo', args: 'explica ' + queryMatch[1].trim().slice(0, 150) }
+    }
+  }
+
+  // ── TAREAS / EXAMEN ──
+  // "resuélveme esto", "ayúdame con este examen", "responde estas preguntas"
+  if (/\b(?:res[uú]elv[ae](?:me)?|res[uú]elve(?:lo|me)?|ay[uú]da(?:me)?\s+con|responde(?:me)?\s+(?:est(?:a|e|as|os)?\s+)?(?:examen|pregunta|tarea|enunciado|problema|ejercicio)|res[uú]elve\s+(?:este|esta|el|la)\s+(?:examen|tarea|problema|ejercicio)|h[aá]z(?:me)?\s+(?:la\s+)?tarea|examen|hazme\s+esto|ayudame\s+a\s+resolver)\b/i.test(t)) {
+    return { command: 'tarea', args: t.slice(0, 200) }
+  }
+
   // ── SHIT TEST ──
   // "hazme un shit test", "lanzame una prueba", "dame un test", "ponme una situacion"
   if (/\b(?:hazme|lanza(?:me)?|dame|ponme|tira(?:me)?|env[ií]a(?:me)?)\s+(?:un|una|el|la)?\s*(?:shit\s*test|shittest|sht|test\s+social|prueba\s+social|situaci[oó]n)\b/i.test(t)) {
