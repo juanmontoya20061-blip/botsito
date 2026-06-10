@@ -459,6 +459,9 @@ function extractSummarizeQuery(text, hasQuotedDocument, hasQuotedText, youtubeUr
 // ============================================================
 // Las más recientes ARRIBA. Mantener máx 15 para que el mensaje sea legible.
 const RECENT_FEATURES = [
+  { fecha: '2026-06-10', emoji: '🔍', titulo: '/analizarperfil [URL TikTok/IG] [modo] — Vision AI analiza tu perfil (alfa/diversion/tristeza/profundo/filosofia)' },
+  { fecha: '2026-06-10', emoji: '🎬', titulo: 'Opinar sobre videos TikTok/IG con ! — "qué opinas de este video [link]" + audio mencionando al bot' },
+  { fecha: '2026-06-10', emoji: '🎵', titulo: 'TikTok slideshow ahora envía las fotos + la música de fondo al final' },
   { fecha: '2026-06-10', emoji: '🌎', titulo: 'Detección automática de país y género — la IA habla en tu vibe local (argentino, mexicano, etc.) y concuerda género' },
   { fecha: '2026-06-10', emoji: '✂️', titulo: 'Respuestas más cortas por default — pide "más" o "extiende" para que se explaye' },
   { fecha: '2026-06-10', emoji: '💭', titulo: '/motivacion [tema] — Frase random o IA personalizada según país y género' },
@@ -586,6 +589,214 @@ function wantsDownload(text, hasSocialUrl) {
   return /\b(?:desc[aá]rg(?:[aá]|[aá]me|[aá]lo|ueme|uelo|[aá]r|uele|[aá]rme|uenme)?|b[aá]j(?:[aá]|[aá]me|[aá]lo|[aá]r)?|gu[aá]rd(?:[aá]|[aá]me|[aá]lo|[aá]r)?|sav[ae]?(?:me)?|d[oó]wnload)\b/i.test(t)
 }
 
+// ════════════════════════════════════════════════════════════
+// ANÁLISIS DE PERFILES TIKTOK / INSTAGRAM
+// ════════════════════════════════════════════════════════════
+
+// Detecta URL de PERFIL (no de video específico)
+function detectProfileUrl(text) {
+  if (!text) return null
+  const t = String(text)
+  // TikTok profile: tiktok.com/@username (sin /video/)
+  const tt = t.match(/https?:\/\/(?:www\.|vm\.|vt\.)?tiktok\.com\/@([a-zA-Z0-9._]+)(?:\/?(?:\?|$|\s))/i)
+  if (tt && !t.includes('/video/')) return { platform: 'TikTok', url: tt[0], username: tt[1] }
+  // Instagram profile: instagram.com/username (sin /p/ /reel/ /tv/)
+  const ig = t.match(/https?:\/\/(?:www\.)?instagram\.com\/([a-zA-Z0-9._]+)\/?(?:\?|$|\s)/i)
+  if (ig && !/\/(?:p|reel|reels|tv|stories)\//.test(t)) {
+    return { platform: 'Instagram', url: ig[0], username: ig[1] }
+  }
+  return null
+}
+
+// Detector de modo de análisis (alfa | diversion | tristeza | profundo | filosofia)
+function detectAnalysisMode(text) {
+  if (!text) return 'alfa'
+  const t = String(text).toLowerCase()
+  if (/\b(?:diversi[oó]n|divertido|fiesta|party|happy|gracioso|chistoso|fun)\b/i.test(t)) return 'diversion'
+  if (/\b(?:triste|tristeza|melanco|sad|depresivo|emotivo|sentimental)\b/i.test(t)) return 'tristeza'
+  if (/\b(?:profundo|profundas|psicol[oó]gico|deep|filosofic|reflexion|introspectivo)\b/i.test(t)) return 'profundo'
+  if (/\b(?:filosof[ií]a|filos[oó]fico|metafisic|existencial)\b/i.test(t)) return 'filosofia'
+  return 'alfa' // default
+}
+
+const ANALYSIS_MODE_PROMPTS = {
+  alfa: `Eres un coach masculino brutal y honesto. Analizas perfiles de redes sociales para determinar qué tan "alfa/cool/confiado" se ve el sujeto.
+
+REGLAS PARA SUMAR PUNTOS:
++ Actividades cool: deportes, gym, motos, viajes, aire libre
++ Boxeo, MMA, peleas, deportes de contacto
++ Salidas con amigos en grupo (no necesidad de atención)
++ Fotos con UNA pareja (estable) suman
++ Fotos del trabajo, profesión, dinero ganado bien
++ Estilo cuidado, postura segura, expresión confiada
++ Outfits buenos pero no exagerados
+
+REGLAS PARA RESTAR PUNTOS:
+- Fotos triste, llorando, deprimido en cama
+- Múltiples chicas distintas (necesidad de atención)
+- Fotos a la moda exagerada, intentando demasiado
+- Selfies excesivos sin contexto
+- Memes baratos, contenido sin valor
+- Bailes feminizados, contenido vacío
+
+Califica 0-10. Sé directo y constructivo.`,
+
+  diversion: `Eres un coach divertido. Analizas el perfil para determinar qué tan FUN/divertido se ve el sujeto. Buscas: fiestas, viajes, amigos, sonrisas, momentos espontáneos, humor. Califica 0-10 y sé liviano, con humor.`,
+
+  tristeza: `Eres un coach empático. Analizas si el perfil muestra tristeza, melancolía o estados emocionales bajos. NO juzgas, observas: poses tristes, frases existenciales, fotos solitarias. Califica el nivel emocional 0-10 (alto = más oscuro). Sé respetuoso.`,
+
+  profundo: `Eres un coach psicológico. Analizas el perfil para detectar profundidad: contenido reflexivo, lecturas, citas filosóficas, fotos introspectivas, ausencia de superficialidad. Califica la profundidad 0-10. Tono serio y reflexivo.`,
+
+  filosofia: `Eres un filósofo callejero. Analizas el perfil con lente filosófico: ¿busca trascendencia? ¿es superficial? ¿qué proyecta del ser? Cita autores si aplica (Nietzsche, Camus, Sartre, etc.). Tono profundo. Califica 0-10.`,
+}
+
+// Descarga N thumbnails recientes de un perfil de TikTok/IG usando yt-dlp
+async function downloadProfileThumbnails(profileUrl, maxItems = 6) {
+  const ytDlp = await ensureYtDlp()
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bot-profile-'))
+  try {
+    const baseFlags = [
+      '--no-check-certificates', '--no-warnings', '--socket-timeout', '30',
+      '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+      '--retries', '2',
+      '--playlist-end', String(maxItems),
+      '--skip-download',
+      '--write-thumbnail',
+      '--convert-thumbnails', 'jpg',
+      '-o', path.join(dir, '%(playlist_index)s.%(ext)s'),
+    ]
+    await ytDlp.execPromise([profileUrl, ...baseFlags], {
+      windowsHide: true, maxBuffer: 1024 * 1024 * 8
+    })
+    const files = (await fs.readdir(dir)).filter(f => /\.(jpg|jpeg|png|webp)$/i.test(f))
+    const thumbnails = []
+    for (const f of files.slice(0, maxItems)) {
+      try {
+        const buf = await fs.readFile(path.join(dir, f))
+        if (buf.length > 1000) thumbnails.push(buf)
+      } catch {}
+    }
+    return { thumbnails, dir }
+  } catch (e) {
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
+    throw e
+  }
+}
+
+// Analiza un perfil con vision AI
+async function analyzeProfile(profileInfo, mode = 'alfa') {
+  const { thumbnails, dir } = await downloadProfileThumbnails(profileInfo.url, 6)
+  try {
+    if (!thumbnails.length) throw new Error('No pude descargar thumbnails del perfil')
+    // Componer una imagen grid con sharp
+    const tiles = []
+    for (const tBuf of thumbnails.slice(0, 6)) {
+      try { tiles.push(await sharp(tBuf).resize(300, 300, { fit: 'cover' }).jpeg().toBuffer()) } catch {}
+    }
+    if (!tiles.length) throw new Error('No pude procesar las imágenes')
+    // Grid 3x2
+    const cols = 3
+    const rows = Math.ceil(tiles.length / cols)
+    const composite = []
+    for (let i = 0; i < tiles.length; i++) {
+      composite.push({
+        input: tiles[i],
+        top: Math.floor(i / cols) * 300,
+        left: (i % cols) * 300,
+      })
+    }
+    const gridBuf = await sharp({
+      create: { width: cols * 300, height: rows * 300, channels: 3, background: { r: 0, g: 0, b: 0 } }
+    }).composite(composite).jpeg({ quality: 80 }).toBuffer()
+
+    const sysPrompt = (ANALYSIS_MODE_PROMPTS[mode] || ANALYSIS_MODE_PROMPTS.alfa) + `
+
+FORMATO DE RESPUESTA (estricto):
+NOTA: X/10
+RESUMEN: [1-2 oraciones del perfil en general]
+LO BUENO: [puntos a favor, max 3 bullets]
+LO MALO: [puntos a mejorar, max 3 bullets]
+VEREDICTO: [1 oración cerrando]
+
+Máximo 250 palabras.`
+
+    const completion = await groqChatWithFallback({
+      model: 'meta-llama/llama-4-scout-17b-16e-instruct',
+      max_tokens: 600,
+      temperature: 0.7,
+      messages: [
+        { role: 'system', content: sysPrompt },
+        { role: 'user', content: [
+          { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${gridBuf.toString('base64')}` } },
+          { type: 'text', text: `Analiza el perfil de @${profileInfo.username} en ${profileInfo.platform}. Aquí tienes una grilla con sus posts/videos más recientes.` }
+        ]}
+      ]
+    })
+    const reply = sanitizeForAI(completion.choices[0]?.message?.content || '') || 'No pude generar análisis 😭'
+    return { reply, count: thumbnails.length, gridBuf }
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
+// Analiza un VIDEO con vision AI (extrae frames y los pasa)
+async function analyzeVideo(videoBuffer, prompt) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bot-vid-analyze-'))
+  try {
+    const videoPath = path.join(dir, 'in.mp4')
+    await fs.writeFile(videoPath, videoBuffer)
+    // Extraer 4 frames a intervalos
+    const framePaths = []
+    for (let i = 0; i < 4; i++) {
+      const out = path.join(dir, `frame_${i}.jpg`)
+      try {
+        await new Promise((resolve, reject) => {
+          const ff = spawn(ffmpegPath, [
+            '-y', '-ss', String(i * 2 + 1), '-i', videoPath,
+            '-vframes', '1', '-vf', 'scale=480:-2',
+            '-q:v', '4', out
+          ], { windowsHide: true })
+          const t = setTimeout(() => { ff.kill('SIGKILL'); reject(new Error('frame extract timeout')) }, 15000)
+          ff.on('close', code => { clearTimeout(t); code === 0 ? resolve() : reject(new Error('ffmpeg exit ' + code)) })
+        })
+        framePaths.push(out)
+      } catch {}
+    }
+    if (!framePaths.length) throw new Error('No pude extraer frames del video')
+    // Componer grid 2x2
+    const tiles = []
+    for (const fp of framePaths) {
+      try { tiles.push(await sharp(await fs.readFile(fp)).resize(400, 400, { fit: 'cover' }).jpeg().toBuffer()) } catch {}
+    }
+    const cols = 2
+    const rows = Math.ceil(tiles.length / cols)
+    const composite = []
+    for (let i = 0; i < tiles.length; i++) {
+      composite.push({ input: tiles[i], top: Math.floor(i / cols) * 400, left: (i % cols) * 400 })
+    }
+    const gridBuf = await sharp({
+      create: { width: cols * 400, height: rows * 400, channels: 3, background: { r: 0, g: 0, b: 0 } }
+    }).composite(composite).jpeg({ quality: 80 }).toBuffer()
+
+    const sys = `Eres Botsito, bot colombiano sarcástico. Te muestran 4 frames de un video. Tu trabajo: opinar/analizar el video con tu personalidad. Sé directo, con humor negro si aplica, pero útil. Máximo 4 oraciones.`
+    const completion = await groqChatWithFallback({
+      model: 'meta-llama/llama-4-scout-17b-16e-instruct',
+      max_tokens: 400,
+      temperature: 0.8,
+      messages: [
+        { role: 'system', content: sys },
+        { role: 'user', content: [
+          { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${gridBuf.toString('base64')}` } },
+          { type: 'text', text: prompt || 'Analiza este video. ¿Qué ves?' }
+        ]}
+      ]
+    })
+    return sanitizeForAI(completion.choices[0]?.message?.content || '') || 'No pude analizar el video.'
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
 async function downloadSocialMedia(url, platform) {
   const ytDlp = await ensureYtDlp()
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bot-social-'))
@@ -627,6 +838,8 @@ async function downloadSocialMedia(url, platform) {
     const audioFiles = files.filter(f => /\.(mp3|m4a|opus|ogg)$/i.test(f))
 
     // CASO A: carrusel de fotos (TikTok slideshow, IG carousel)
+    // Si hay audio también (TikTok slideshow con música), lo incluimos como
+    // archivo adicional para enviar al final
     if (videoFiles.length === 0 && imageFiles.length > 1) {
       const media = []
       for (const f of imageFiles) {
@@ -635,8 +848,15 @@ async function downloadSocialMedia(url, platform) {
           if (buf.length > 500) media.push({ type: 'image', buffer: buf, fileName: f })
         } catch {}
       }
+      let audioBuf = null
+      if (audioFiles.length > 0) {
+        try {
+          const ab = await fs.readFile(path.join(dir, audioFiles[0]))
+          if (ab.length > 1000) audioBuf = ab
+        } catch {}
+      }
       if (media.length > 0) {
-        return { title, media, dir, isCarousel: true, platform, count: media.length }
+        return { title, media, dir, isCarousel: true, platform, count: media.length, audioBuf, hasMusic: !!audioBuf }
       }
     }
 
@@ -3435,6 +3655,8 @@ const KNOWN_COMMANDS = new Set([
   'bienvenidas','bienvenida','welcome','despedidas','despedida','farewell',
   // motivación
   'motivacion','motivación','motiva','frase','phrase',
+  // análisis de perfil
+  'analizarperfil','analizaperfil','profileanalysis','rateperfil','rateprofile',
   // OCULTO del menú a propósito:
   'removeme','sacame','salirme',
 ])
@@ -7103,6 +7325,53 @@ if (chatMsg && !ownMessage) {
     const explicitDownload = /\b(?:desc[aá]rg(?:a|ame|alo|ueme|uelo|ar|uele|arme)?|baj(?:a|ame|alo|ar|ame\s+esto)?|guard(?:a|ame|alo|ar)?|sav[ae]?(?:me)?|d[oó]wnload)\b/i.test(chatMsg)
     // Si dice claramente "descarga", incluir YouTube en la búsqueda de URL social
     const socialUrl = extractSocialUrl(fullSearchText, explicitDownload)
+
+    // ── ANÁLISIS DE PERFIL TikTok/IG ──
+    const profileInfo = detectProfileUrl(fullSearchText)
+    const wantsProfileAnalysis = profileInfo && /\b(?:analiza|analyze|opin[ae]s?|rate|rev[ií]sa(?:me)?|qu[eé]\s+tal|qu[eé]\s+(?:te\s+)?parece|c[oó]mo\s+(?:se\s+)?ve|val[óo]ra(?:me)?|examina)\b/i.test(chatMsg)
+    if (wantsProfileAnalysis) {
+      const mode = detectAnalysisMode(chatMsg)
+      await sock.sendMessage(from, { text: `🔍 *Analizando perfil de @${profileInfo.username} (${profileInfo.platform})...*\nModo: ${mode}\n_20-40 segundos._` }, sendOptions())
+      try {
+        const result = await analyzeProfile(profileInfo, mode)
+        const header = `🔍 *ANÁLISIS DE @${profileInfo.username}* — ${profileInfo.platform} (${mode})\n_${result.count} posts analizados_\n\n`
+        await sock.sendMessage(from, {
+          image: result.gridBuf,
+          caption: header + result.reply,
+          mentions: [sender],
+        }, sendOptions())
+        return
+      } catch (e) {
+        console.log('Error análisis perfil (chat !):', e.message)
+        await sock.sendMessage(from, { text: `❌ No pude analizar el perfil: ${e.message.slice(0,120)}` }, sendOptions())
+        return
+      }
+    }
+
+    // ── OPINIÓN SOBRE VIDEO de social URL ──
+    const wantsVideoOpinion = socialUrl && /\b(?:opin[ae]s?|qu[eé]\s+(?:te\s+)?parece|c[oó]mo\s+(?:te\s+)?parece|analiz[ao]|reseña|review|examina|qu[eé]\s+ves?|qu[eé]\s+dice|val[óo]ra(?:lo)?|j[uú]zga(?:lo)?)\b/i.test(chatMsg) && !wantsDownload(chatMsg, socialUrl.url)
+    if (wantsVideoOpinion) {
+      await sock.sendMessage(from, { text: `🎬 *Descargando y analizando el video de ${socialUrl.platform}...*\n_30-60 segundos._` }, sendOptions())
+      try {
+        const dlResult = await downloadSocialMedia(socialUrl.url, socialUrl.platform)
+        if (dlResult?.isVideo && dlResult?.buffer) {
+          const opinion = await analyzeVideo(dlResult.buffer, chatMsg)
+          await sock.sendMessage(from, {
+            text: `🎬 *Mi opinión del video* (${socialUrl.platform}):\n\n${opinion}`,
+            mentions: [sender],
+          }, sendOptions())
+          if (dlResult.dir) await fs.rm(dlResult.dir, { recursive: true, force: true }).catch(() => {})
+          return
+        }
+        await sock.sendMessage(from, { text: '😔 No pude descargar el video para analizarlo.' }, sendOptions())
+        return
+      } catch (e) {
+        console.log('Error opinión video:', e.message)
+        await sock.sendMessage(from, { text: `❌ No pude analizar el video: ${e.message.slice(0,120)}` }, sendOptions())
+        return
+      }
+    }
+
     if (socialUrl && wantsDownload(chatMsg, socialUrl.url)) {
       try {
         const isYT = /YouTube/i.test(socialUrl.platform)
@@ -7140,7 +7409,8 @@ if (chatMsg && !ownMessage) {
 
         // 🆕 Carrusel de fotos (TikTok slideshow, IG carousel)
         if (result.isCarousel && result.media?.length > 0) {
-          await sock.sendMessage(from, { text: `📸 *${result.platform}* — ${result.count} foto${result.count > 1 ? 's' : ''}\n${result.title.slice(0, 200)}`, mentions: [sender] }, sendOptions())
+          const musicNote = result.hasMusic ? ` 🎵 + música al final` : ''
+          await sock.sendMessage(from, { text: `📸 *${result.platform}* — ${result.count} foto${result.count > 1 ? 's' : ''}${musicNote}\n${result.title.slice(0, 200)}`, mentions: [sender] }, sendOptions())
           for (let i = 0; i < result.media.length; i++) {
             const m = result.media[i]
             await sock.sendMessage(from, {
@@ -7148,8 +7418,18 @@ if (chatMsg && !ownMessage) {
               caption: result.media.length > 1 ? `_${i + 1}/${result.media.length}_` : undefined,
             }, sendOptions())
           }
+          // Enviar también el audio si lo hay (TikTok slideshow con música de fondo)
+          if (result.audioBuf) {
+            try {
+              await sock.sendMessage(from, {
+                audio: result.audioBuf,
+                mimetype: 'audio/mpeg',
+                caption: '🎵 Música del slideshow',
+              }, sendOptions())
+            } catch (e) { console.log('Error mandando audio del slideshow:', e.message) }
+          }
           await fs.rm(result.dir, { recursive: true, force: true }).catch(() => {})
-          console.log(`📥 Carrusel ${result.platform}: ${result.media.length} fotos`)
+          console.log(`📥 Carrusel ${result.platform}: ${result.media.length} fotos${result.hasMusic ? ' + música' : ''}`)
           return
         }
 
@@ -10190,6 +10470,17 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
     `_También vía ! y audio: "hazme una landing de mi pizzería"_\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
+    `🔍 *ANÁLISIS PERFILES TIKTOK/IG* — Todos\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/analizarperfil [URL] [modo] — Analiza perfil TikTok/IG con vision AI\n` +
+    `_Modos: alfa (default), diversion, tristeza, profundo, filosofia_\n` +
+    `_Aliases: /analizaperfil /rateprofile /rateperfil_\n` +
+    `_Ejemplo: /analizarperfil https://tiktok.com/@user alfa_\n` +
+    `\n*Opinar sobre video con !:*\n` +
+    `_"! qué opinas de este video [link tiktok/ig]"_\n` +
+    `_También con audio mencionando al bot_\n\n` +
+
+    `━━━━━━━━━━━━━━━━━━━━\n` +
     `🛡️ *MODERACIÓN VISUAL CON IA* — Solo Admins\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `/modnsfw [off|warn|delete|kick] — Porno/desnudez\n` +
@@ -11552,6 +11843,32 @@ if (comando === 'despedidas' || comando === 'despedida' || comando === 'farewell
   settings.farewellDisabled = val === 'off'
   saveGroupState()
   await sock.sendMessage(from, { text: val === 'on' ? '👋 Despedidas ACTIVADAS.' : '🔇 Despedidas DESACTIVADAS. Ya no anunciaré cuando se vaya alguien.' }, sendOptions())
+  return
+}
+
+// /analizarperfil [url] [modo] — Analiza perfil TikTok/IG con vision AI
+if (comando === 'analizarperfil' || comando === 'analizaperfil' || comando === 'profileanalysis' || comando === 'rateperfil' || comando === 'rateprofile') {
+  const profileInfo = detectProfileUrl(argText || '')
+  if (!profileInfo) {
+    await sock.sendMessage(from, {
+      text: '🔍 *Análisis de perfil*\n\nUso: /analizarperfil [URL del perfil] [modo opcional]\n\n*URLs aceptadas:*\n• TikTok: https://tiktok.com/@username\n• Instagram: https://instagram.com/username\n\n*Modos:*\n• alfa (default) — qué tan cool/confiado se ve\n• diversion — qué tan FUN se ve\n• tristeza — nivel emocional / oscuridad\n• profundo — profundidad reflexiva\n• filosofia — análisis filosófico\n\n_Ejemplo: /analizarperfil https://tiktok.com/@user alfa_'
+    }, sendOptions())
+    return
+  }
+  const mode = detectAnalysisMode(argText)
+  await sock.sendMessage(from, { text: `🔍 *Analizando perfil de @${profileInfo.username} en ${profileInfo.platform}...*\nModo: ${mode}\n_Esto toma 20-40 segundos._` }, sendOptions())
+  try {
+    const result = await analyzeProfile(profileInfo, mode)
+    const header = `🔍 *ANÁLISIS DE @${profileInfo.username}* — ${profileInfo.platform} (modo: ${mode})\n_${result.count} posts analizados_\n\n`
+    await sock.sendMessage(from, {
+      image: result.gridBuf,
+      caption: header + result.reply,
+      mentions: [sender],
+    }, sendOptions())
+  } catch (e) {
+    console.log('Error análisis perfil:', e.message)
+    await sock.sendMessage(from, { text: `❌ No pude analizar el perfil: ${e.message.slice(0, 120)}\n\n_Posibles causas: perfil privado, sin posts públicos, o restricciones de la plataforma._` }, sendOptions())
+  }
   return
 }
 
