@@ -2768,7 +2768,7 @@ function recordUserMessage(jid, name, text, groupJid, type = 'text') {
  * Devuelve { jid, profile } o null si no encuentra.
  * Prefiere matches exactos > partial. Desempata por lastSeen más reciente.
  */
-function findUserByName(query) {
+function findUserByName(query, allowedJids = null) {
   if (!query) return null
   const q = String(query).toLowerCase().trim()
   if (q.length < 2) return null
@@ -2776,11 +2776,26 @@ function findUserByName(query) {
   const norm = s => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
   const qNorm = norm(q)
 
+  // Si nos pasan participantes del grupo, restringir a esos números
+  let allowedNums = null
+  if (allowedJids && Array.isArray(allowedJids) && allowedJids.length > 0) {
+    allowedNums = new Set()
+    for (const j of allowedJids) {
+      const n = numberFromJid(j)
+      if (n) allowedNums.add(n)
+    }
+  }
+
   let exact = null
   const partials = []
   const fuzzyMatches = []
 
   for (const [key, profile] of Object.entries(userMemory)) {
+    // Filtro por participantes del grupo si aplica
+    if (allowedNums) {
+      const keyNum = numberFromJid(key.includes('@') ? key : `${key}@s.whatsapp.net`)
+      if (!keyNum || !allowedNums.has(keyNum)) continue
+    }
     const name = norm(profile.name || '')
     const nick = norm(profile.nickname || '')
     const prev = (profile.previousNames || []).map(norm)
@@ -4633,7 +4648,7 @@ function getStickerSourceMessage(content = {}) {
     null
   )
 }
-function getTargetJid(message, args) {
+function getTargetJid(message, args, allowedJids = null) {
   const mentioned = getMentions(message)[0]
   if (mentioned) return mentioned
   const quoted = getQuotedParticipant(message)
@@ -4642,13 +4657,28 @@ function getTargetJid(message, args) {
   if (rawNumber) return `${rawNumber.replace(/\D/g, '')}@s.whatsapp.net`
   // 🆕 Buscar por NOMBRE en userMemory si los args contienen una palabra parecida a nombre
   // Ejemplo: /abrazar juan → busca a Juan en la DB
+  // Si allowedJids está definido, RESTRINGE la búsqueda a esos JIDs (participantes del grupo)
   for (const a of args) {
     // Saltear args que son flags conocidos
     if (/^(suave|normal|nuclear|on|off|10m|1h|2h|nick|grupo|completo)$/i.test(a)) continue
     if (!/^[a-záéíóúñ]{2,30}$/i.test(a)) continue
     try {
-      const found = (typeof findUserByName === 'function') ? findUserByName(a) : null
+      const found = (typeof findUserByName === 'function') ? findUserByName(a, allowedJids) : null
       if (found?.jid) {
+        // Validar contra allowedJids si está definido
+        if (allowedJids && Array.isArray(allowedJids) && allowedJids.length > 0) {
+          const foundNum = numberFromJid(found.jid)
+          const inGroup = allowedJids.some(j => {
+            if (!j) return false
+            if (j === found.jid) return true
+            const jNum = numberFromJid(j)
+            return jNum && jNum === foundNum
+          })
+          if (!inGroup) {
+            console.log(`🚫 getTargetJid: "${a}" matchea a ${found.jid} pero NO está en el grupo. Ignorado.`)
+            continue
+          }
+        }
         return found.jid
       }
     } catch {}
@@ -6527,8 +6557,15 @@ const profile = getUserProfile(pid)
 const resolvedPid = resolvePhoneJid(pid) || pid
 const number = profile.nickname || profile.name || dn(resolvedPid)
 
+// ── SKIP despedida si NO tenemos info real del usuario ──
+// (nunca habló en el grupo, sin nick, sin nombre, y el JID es LID raro)
+const hasRealProfile = (profile?.interactions || 0) > 0 || (profile?.recentMessages?.length || 0) > 0 || profile?.nickname || profile?.name
+const resolvedIsRealPhone = resolvedPid && resolvedPid.endsWith('@s.whatsapp.net') && /^\d{7,15}$/.test((resolvedPid.split('@')[0] || ''))
+if (!hasRealProfile && !resolvedIsRealPhone) {
+  console.log(`🤫 Despedida silenciada: usuario sin perfil ni número resuelto (pid=${pid?.slice(0,30)})`)
+  return
+}
 
-    
     const salidas = [
       `@${number} se fue. El sistema detectó baja calidad humana y procedió con la purga natural 🔥`,
       `@${number} salió del grupo. Probablemente regresó a su hábitat natural de bajo rendimiento 🫣`,
@@ -6998,6 +7035,33 @@ const ensureGroupMeta = async () => {
             const text = getText(msg.message)
             const parsedEarly = commandParts(text)
             const chatMsg = chatCommand(text)  // comando de chat con /
+
+            // ── SELF-OPINION PENDING (intercept early, even without ! prefix) ──
+            // Si el user respondió a la pregunta "¿en base a mensajes o foto?"
+            // sin reply ni ! — lo capturamos aquí antes de cualquier gate.
+            if (type === 'notify' && !ownMessage && text && !parsedEarly) {
+              try {
+                const _spKey = safeNormalizeJid(sender)
+                const _spPending = selfOpinionPending.get(_spKey)
+                if (_spPending && Date.now() - _spPending.ts < SELF_OPINION_TTL_MS) {
+                  const _spTxt = text.trim().toLowerCase()
+                  if (_spTxt.length < 60) {
+                    if (/^(?:foto|fotito|perfil|imagen|pic|profile|cara|aspecto|f[ií]sico|fachada|apariencia)\b/.test(_spTxt)) {
+                      selfOpinionPending.delete(_spKey)
+                      const _meta = isGroup ? (groupMetaCache.get(from)?.meta || null) : null
+                      await processSelfOpinion(sock, from, sender, _meta, 'foto', senderName)
+                      return
+                    }
+                    if (/^(?:mensajes?|chats?|texto|conversaciones?|charlas?|lo\s+que\s+digo|words?)\b/.test(_spTxt)) {
+                      selfOpinionPending.delete(_spKey)
+                      const _meta = isGroup ? (groupMetaCache.get(from)?.meta || null) : null
+                      await processSelfOpinion(sock, from, sender, _meta, 'mensajes', senderName)
+                      return
+                    }
+                  }
+                }
+              } catch (e) { console.log('Error early self-opinion check:', e.message) }
+            }
           const ownerNums = Array.isArray(CONFIG.ownerNumber) ? CONFIG.ownerNumber : [CONFIG.ownerNumber]
 const isOwner = ownMessage || ownerNums.some(n => numberFromJid(sender) === n)
 const isImage = !!(unwrapMessage(msg.message).imageMessage)
@@ -9209,7 +9273,11 @@ if (type === 'notify' && isGroup && isReplyToAche && !ownMessage) {
             const comando = parsed.command
             const argText = args.join(' ')
             console.log(`COMANDO: .${comando} en ${from} por ${senderNumber}`)
-            const target = getTargetJid(msg.message, args)
+            // 🎯 Restringir búsqueda por nombre a participantes del grupo actual
+            const _allowedParticipantJids = (isGroup && meta?.participants)
+              ? meta.participants.map(p => p?.id || p?.jid).filter(Boolean)
+              : null
+            const target = getTargetJid(msg.message, args, _allowedParticipantJids)
           const targetNumber = target ? userNickname(target, dn(target)) : null
 
 
@@ -10500,7 +10568,7 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
     `_(Solo Ache autoriza premium con /autorizarpremium)_\n\n`
 
   const menuPart2 = (
-    `🤖 *BOTSITO V4 — MENÚ 2/2 (ADMIN + ACHE)*\n\n` +
+    `🤖 *BOTSITO V4 — MENÚ 2/2 (ADMIN + CREADOR)*\n\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `⚙️ *MODOS ESPECIALES* — Solo Admins\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
@@ -10517,7 +10585,7 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
     `/despedidas on/off — Anuncia cuando alguien se va\n` +
     `/gifson — Activar GIFs en este grupo\n` +
     `/gifsoff — Desactivar TODOS los GIFs en este grupo\n` +
-    `/caos [min] — Modo caos (Ache o creador del grupo)\n` 
+    `/caos [min] — Modo caos (Ache o creador del grupo)\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `🧠 *BASE DE CONOCIMIENTO IA* — Todos\n` +
@@ -10569,7 +10637,7 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
     `_También vía ! y audio: "pregúntale al pdf cuándo vence la garantía"_\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `🎨 *GENERADOR DE WEBS* — Todos\n` +
+    `🎨 *GENERADOR DE PÁGINAS WEB* — Todos\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `/landing [descripción] — Landing page completa (HTML+CSS+JS) como ZIP\n` +
     `/web · /pagina · /webify — Aliases\n` +
@@ -10643,7 +10711,7 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
     `/saveinfo verinfo @user — Ver lo guardado\n` +
     `/olvidarinfo @user|grupo — Borrar info\n` +
     `_Aliases: /guardarinfo /inyectar /recordarsobre /borrarinfo_\n` +
-    `_También vía ! y audio: "guarda que juan es de cali"_\n\n` +
+    `_También vía ! y audio: "guarda que juan es de cali ejemx"_\n\n` +
 
     `💎 *Premium:*\n` +
     `/autorizarpremium @user [30d] — Da premium\n` +
@@ -12820,29 +12888,20 @@ async function handleShitTestResponse(sock, from, sender, replyText, meta, conte
 
     await sock.sendMessage(from, { text: `🎲 *Evaluando respuesta de ${display}...*`, mentions: [sender] }, sendOptions())
 
-    const sysPrompt = `Eres un coach de social skills y dinámicas de seducción/situaciones sociales. Te dan una situación y la respuesta del usuario. Tu trabajo:
+    const sysPrompt = `Coach de social skills. Te dan situación + respuesta del usuario.
 
-1. EXTRAE LA INTENCIÓN REAL del usuario. Si dice "yo le diría sapa", la respuesta REAL es "sapa". Si dice "le respondería que mejor se vaya", la respuesta es "mejor se vaya". Si dice "yo no diría nada y me iría", la respuesta es "irse en silencio".
+1. EXTRAE intención REAL (si dice "yo le diría X", la respuesta es X).
+2. CALIFICA 1-10: frame, humor, confianza, naturalidad.
+3. Si <8, sugiere UNA alternativa.
 
-2. CALIFICA esa intención del 1 al 10 según:
-   - Mantener el frame (no caerse en la prueba)
-   - Humor / inteligencia
-   - Confianza demostrada
-   - Naturalidad (no sonar a libro)
-   - Apropiado al contexto
-
-3. Justifica la nota brevemente
-4. Si la nota es < 8, sugiere UNA respuesta mejor (una de las ideales o tu propia versión)
-5. Sin moralizar, sin lecciones. Eres directo y un poco sarcástico.
-
-FORMATO DE RESPUESTA (estricto):
-INTENCIÓN: [extrae lo que el usuario realmente diría/haría en pocas palabras]
+FORMATO (estricto):
+INTENCIÓN: [pocas palabras]
 NOTA: X/10
-TIPO: [una palabra: "🔥 frame fuerte" | "😏 jugado" | "🤝 valida demasiado" | "💀 te caíste" | "👑 maestro" | "😐 neutro"]
-ANÁLISIS: [2-3 oraciones máx]
-MEJOR RESPUESTA: [si nota < 8, una alternativa. Si nota >= 8, di "Va bien, así déjala."]
+TIPO: 🔥 frame fuerte | 😏 jugado | 🤝 valida demasiado | 💀 te caíste | 👑 maestro | 😐 neutro
+ANÁLISIS: 1-2 oraciones máx
+MEJOR RESPUESTA: alternativa breve si <8, sino "Va bien."
 
-Sé conciso. Sin emojis extras, sin párrafos largos.`
+Directo, sin moralizar, sin párrafos largos.`
 
     const userPrompt = `SITUACIÓN: "${session.scenario}"
 
@@ -12854,12 +12913,13 @@ ${idealExamples.map((e, i) => `${i+1}. ${e}`).join('\n') || '(sin ejemplos)'}
 Califica.`
 
     const completion = await groqChatWithFallback({
+      model: 'llama-3.1-8b-instant',
       messages: [
         { role: 'system', content: sysPrompt },
         { role: 'user', content: userPrompt },
       ],
-      max_tokens: 400,
-      temperature: 0.7,
+      max_tokens: 250,
+      temperature: 0.6,
     })
     const raw = (completion.choices?.[0]?.message?.content || '').trim()
     // Extraer la nota

@@ -215,7 +215,7 @@ function detectCommandIntent(text, knownCommands) {
 
   // ── CÓDIGO DEL BOT ──
   // "mándame tu código", "pásame el código", "envíame tu source"
-  if (/\b(?:m[aá]nda(?:me)?|p[aá]sa(?:me)?|env[ií]a(?:me)?|comparte(?:me)?|dame|tira(?:me)?|mu[eé]stra(?:me)?)\s+(?:tu\s+)?(?:c[oó]digo|source|sourcecode|cod\s+fuente|c[oó]digo\s+fuente)\b/i.test(t)) {
+  if (/\b(?:m[aá]nd[ae](?:me)?|p[aá]s[ae](?:me)?|env[ií][ae](?:me)?|comp[aá]rte(?:me)?|d[ea]me|tir[ae](?:me)?|mu[eé]str[ae](?:me)?|reg[aá]l[ae](?:me)?|reg[aá]lame|qu[ií]ero|dame)\s+(?:tu\s+|el\s+|los\s+)?(?:c[oó]digo|source|sourcecode|cod\s+fuente|c[oó]digo\s+fuente)\b/i.test(t)) {
     // Detectar formato
     if (/\bpdf\b/i.test(t)) return { command: 'codigo', args: 'pdf' }
     if (/\b(?:word|docx)\b/i.test(t)) return { command: 'codigo', args: 'word' }
