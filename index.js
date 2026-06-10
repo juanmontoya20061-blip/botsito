@@ -6154,12 +6154,16 @@ async function prepareAnimeImages() {
       await fs.access(dest) // ya existe, skip
     } catch {
       try {
-        const res = await fetch(ANIME_IMAGE_URLS[i])
+        // timeout de 8s para no colgar el arranque del bot
+        const ctrl = new AbortController()
+        const tt = setTimeout(() => ctrl.abort(), 8000)
+        const res = await fetch(ANIME_IMAGE_URLS[i], { signal: ctrl.signal })
+        clearTimeout(tt)
         const buf = Buffer.from(await res.arrayBuffer())
         await fs.writeFile(dest, buf)
         console.log(`Imagen anime descargada: anime_${i}.jpg`)
       } catch (e) {
-        console.log(`Error descargando imagen anime ${i}:`, e.message)
+        console.log(`Error/timeout descargando imagen anime ${i}:`, e.message)
       }
     }
   }
@@ -6266,17 +6270,25 @@ async function updateParticipant(sock, from, jid, action) {
 async function startBot() {
   if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null }
 
+console.log('[startBot] initStorage...')
 await storage.initStorage()
+console.log('[startBot] loadKarma...')
 await loadKarma()
+console.log('[startBot] loadUserMemory...')
 await loadUserMemory()
+console.log('[startBot] loadMarriages...')
 await loadMarriages()
+console.log('[startBot] loadChatMemory...')
 await loadChatMemory()
+console.log('[startBot] loadGroupState...')
 await loadGroupState()
+console.log('[startBot] loads OK')
 
 // Seed de shit tests (idempotente — solo inserta los que faltan)
+console.log('[startBot] seed shit tests...')
 try {
   const inserted = await storage.seedShitTests(SHIT_TEST_SCENARIOS)
-  if (inserted > 0) console.log(`🎯 Seed shit tests: ${inserted} escenarios nuevos insertados`)
+  console.log(`[startBot] seed shit tests OK (${inserted} nuevos)`)
 } catch (e) { console.log('Seed shit tests falló:', e.message) }
 
 // ── PRELOAD LID MAPPINGS de auth_info/ ──
@@ -6337,12 +6349,27 @@ if (!groupStateData.__meta.migration_revokeAllAuth_v2) {
   console.log(`🚫 Revoked auth en ${revoked} grupos. Todos disabled por default. Usa /autorizargrupo donde quieras activar.`)
 }
 
+console.log('[startBot] prepareAnimeImages...')
 await prepareAnimeImages()
+console.log('[startBot] prepareAnimeImages OK')
 
+  console.log('[startBot] useMultiFileAuthState...')
   const { state, saveCreds } = await useMultiFileAuthState('auth_info')
-  const { version } = await fetchLatestBaileysVersion()
+  console.log('[startBot] fetchLatestBaileysVersion (timeout 10s)...')
+  let version
+  try {
+    version = (await Promise.race([
+      fetchLatestBaileysVersion(),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('timeout fetchLatestBaileysVersion')), 10000))
+    ])).version
+  } catch (e) {
+    console.log(`[startBot] ⚠️ fetchLatestBaileysVersion falló (${e.message}). Usando versión hardcoded.`)
+    version = [2, 3000, 1015901307] // fallback estable
+  }
+  console.log(`[startBot] Baileys version: ${JSON.stringify(version)}`)
   if (activeSock?.ws?.close) activeSock.ws.close()
 
+  console.log('[startBot] makeWASocket...')
   const sock = makeWASocket({
     version, auth: state,
     logger: pino({ level: 'silent' }),
