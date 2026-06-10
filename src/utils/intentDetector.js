@@ -142,6 +142,29 @@ function detectCommandIntent(text, knownCommands) {
   m = t.match(/(haz|genera|crea|convi[ée]rteme|quiero)\s+(un\s+)?sticker\s+(de\s+)?(la\s+)?(foto|perfil|pp|imagen)\s+de\s+(.+)/i)
   if (m) return { command: 'sticker', args: '' }
 
+  // ── BIENVENIDAS / DESPEDIDAS ──
+  // "desactiva/quita/apaga las bienvenidas", "activa las despedidas"
+  if (/\b(?:desactiv[ao]|apag[ao]|quit[ao]|saca|deshabilit[ao]|ya\s+no\s+des|no\s+quiero\s+(?:m[aá]s\s+)?)\s+(?:las?\s+)?(?:bienvenida(?:s)?|welcome)\b/i.test(t)) {
+    return { command: 'bienvenidas', args: 'off' }
+  }
+  if (/\b(?:activ[ao]|enciend[ao]|pon|habilit[ao]|prend[ao])\s+(?:las?\s+)?(?:bienvenida(?:s)?|welcome)\b/i.test(t)) {
+    return { command: 'bienvenidas', args: 'on' }
+  }
+  if (/\b(?:desactiv[ao]|apag[ao]|quit[ao]|saca|deshabilit[ao])\s+(?:las?\s+)?(?:despedida(?:s)?|farewell|salida(?:s)?)\b/i.test(t)) {
+    return { command: 'despedidas', args: 'off' }
+  }
+  if (/\b(?:activ[ao]|enciend[ao]|pon|habilit[ao]|prend[ao])\s+(?:las?\s+)?(?:despedida(?:s)?|farewell|salida(?:s)?)\b/i.test(t)) {
+    return { command: 'despedidas', args: 'on' }
+  }
+
+  // ── MOTIVACIÓN ──
+  // "dame motivación", "motívame", "necesito una frase motivacional"
+  m = t.match(/\b(?:motiv[áa]me|d[aá]me\s+(?:una?\s+)?(?:motivaci[oó]n|frase\s+motivacional|inspiraci[oó]n|aliento)|necesito\s+(?:una?\s+)?motivaci[oó]n|tira(?:me)?\s+(?:una?\s+)?motivaci[oó]n|inspir[ao]me|motiva(?:ci[oó]n)?\s+(?:sobre|para|de)\s+(.+)|frase\s+motivacional\s+(?:sobre|de)\s+(.+))/i)
+  if (m) {
+    const tema = m[1] || m[2] || ''
+    return { command: 'motivacion', args: tema.trim().slice(0, 200) }
+  }
+
   // ── SHIT TEST ──
   // "hazme un shit test", "lanzame una prueba", "dame un test", "ponme una situacion"
   if (/\b(?:hazme|lanza(?:me)?|dame|ponme|tira(?:me)?|env[ií]a(?:me)?)\s+(?:un|una|el|la)?\s*(?:shit\s*test|shittest|sht|test\s+social|prueba\s+social|situaci[oó]n)\b/i.test(t)) {

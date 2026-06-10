@@ -459,7 +459,12 @@ function extractSummarizeQuery(text, hasQuotedDocument, hasQuotedText, youtubeUr
 // ============================================================
 // Las más recientes ARRIBA. Mantener máx 15 para que el mensaje sea legible.
 const RECENT_FEATURES = [
-  { fecha: '2026-06-10', emoji: '🎯', titulo: '/shitest — Juego de tests sociales. 40+ situaciones, respondes y la IA te califica 1-10 con análisis. También en ! y audio.' },
+  { fecha: '2026-06-10', emoji: '🌎', titulo: 'Detección automática de país y género — la IA habla en tu vibe local (argentino, mexicano, etc.) y concuerda género' },
+  { fecha: '2026-06-10', emoji: '✂️', titulo: 'Respuestas más cortas por default — pide "más" o "extiende" para que se explaye' },
+  { fecha: '2026-06-10', emoji: '💭', titulo: '/motivacion [tema] — Frase random o IA personalizada según país y género' },
+  { fecha: '2026-06-10', emoji: '👶', titulo: '/coger ahora puede generar hijos random (40% chance). Se guardan en tu perfil para ver con /family' },
+  { fecha: '2026-06-10', emoji: '🔇', titulo: '/bienvenidas on/off · /despedidas on/off — Desactivar anuncios por grupo (también vía !)' },
+  { fecha: '2026-06-10', emoji: '🎯', titulo: '/shitest — Juego de tests sociales. 320+ situaciones, niveles 1-5, IA califica 1-10. Sube nivel con nota ≥8. También en ! y audio.' },
   { fecha: '2026-06-10', emoji: '📸', titulo: 'Bot manda su foto de perfil cuando se la piden ("mándame tu foto", también en audio).' },
   { fecha: '2026-06-10', emoji: '🔒', titulo: '/saveinfo (solo Ache): inyectar info de cualquier user o grupo en la DB. El bot la usa como conocimiento propio.' },
   { fecha: '2026-06-10', emoji: '🎨', titulo: 'Stickers mejorados: foto LLENA el sticker (no quedan chiquitas con borde) + metadata Botsito V4 / autor.' },
@@ -3006,6 +3011,142 @@ function userNickname(jid, fallback) {
   const p = getUserProfile(jid)
   return p.nickname || p.name || fallback
 }
+
+// ════════════════════════════════════════════════════════════
+// DETECCIÓN DE PAÍS POR PREFIJO TELEFÓNICO
+// ════════════════════════════════════════════════════════════
+// Devuelve { code, name, modismos } basado en el JID del usuario.
+// Útil para que la IA hable según el país del usuario.
+
+const COUNTRY_PREFIXES = [
+  // Latinoamérica (los más comunes en el bot)
+  { prefix: '57',  code: 'CO', name: 'Colombia',     vibe: 'parcero, costeño, paisa o bogotano según el dato. Usa "parcero", "marica" (afecto), "bacano", "chimba", "huevón", "manito"' },
+  { prefix: '52',  code: 'MX', name: 'México',       vibe: 'mexicano. Usa "güey", "wey", "chido", "chingón", "no manches", "pinche", "ándale"' },
+  { prefix: '54',  code: 'AR', name: 'Argentina',    vibe: 'argentino. Usa "boludo", "che", "loco", "re", "posta", "quilombo", "garrón". Voseo: vos sos, vos tenés' },
+  { prefix: '56',  code: 'CL', name: 'Chile',        vibe: 'chileno. Usa "weón/weona", "po", "cachay", "fome", "bacán", "filete"' },
+  { prefix: '58',  code: 'VE', name: 'Venezuela',    vibe: 'venezolano. Usa "pana", "chamo/chama", "burda", "fino", "vergación", "marico"' },
+  { prefix: '51',  code: 'PE', name: 'Perú',         vibe: 'peruano. Usa "pe", "causa", "chibolo", "bacán", "asu mare", "habla"' },
+  { prefix: '593', code: 'EC', name: 'Ecuador',      vibe: 'ecuatoriano. Usa "ñaño", "vacán", "chévere", "ya pe", "verás"' },
+  { prefix: '591', code: 'BO', name: 'Bolivia',      vibe: 'boliviano. Usa "che", "elay", "pucha", "ojalá"' },
+  { prefix: '595', code: 'PY', name: 'Paraguay',     vibe: 'paraguayo. Usa "kape", "che", "tranqui", "que onda nde"' },
+  { prefix: '598', code: 'UY', name: 'Uruguay',      vibe: 'uruguayo. Voseo, "bo", "ta", "mango", "gurí/guría"' },
+  { prefix: '53',  code: 'CU', name: 'Cuba',         vibe: 'cubano. Usa "qué bolá", "acere", "asere", "compay", "candela"' },
+  { prefix: '506', code: 'CR', name: 'Costa Rica',   vibe: 'tico. Usa "pura vida", "mae", "tuanis", "diay"' },
+  { prefix: '507', code: 'PA', name: 'Panamá',       vibe: 'panameño. Usa "ofi", "chuleta", "fren", "rappi"' },
+  { prefix: '503', code: 'SV', name: 'El Salvador',  vibe: 'salvadoreño. Usa "cipote", "vos", "qué onda vos"' },
+  { prefix: '502', code: 'GT', name: 'Guatemala',    vibe: 'guatemalteco. Usa "chivo", "qué chilero", "cabal", "patojo"' },
+  { prefix: '504', code: 'HN', name: 'Honduras',     vibe: 'hondureño. Usa "cipote", "macanudo", "cheque"' },
+  { prefix: '505', code: 'NI', name: 'Nicaragua',    vibe: 'nica. Usa "tuani", "deacachimba", "qué onda"' },
+  { prefix: '509', code: 'HT', name: 'Haití',        vibe: 'haitiano. Adapta al español más neutro' },
+  { prefix: '34',  code: 'ES', name: 'España',       vibe: 'español. Usa "tío/tía", "vale", "tronco", "guay", "joder", "currar". Vosotros' },
+  // USA y resto
+  { prefix: '1',   code: 'US', name: 'EEUU/Canadá',  vibe: 'español neutro, sin modismos regionales' },
+  { prefix: '55',  code: 'BR', name: 'Brasil',       vibe: 'brasileño. Si habla portugués, contéstale en portugués informal' },
+  { prefix: '44',  code: 'GB', name: 'UK',           vibe: 'británico, español neutro' },
+  { prefix: '49',  code: 'DE', name: 'Alemania',     vibe: 'alemán, español neutro' },
+  { prefix: '33',  code: 'FR', name: 'Francia',      vibe: 'francés, español neutro' },
+  { prefix: '39',  code: 'IT', name: 'Italia',       vibe: 'italiano, español neutro' },
+]
+// Ordenar por prefijo largo primero (593 antes que 5)
+const COUNTRY_PREFIXES_SORTED = [...COUNTRY_PREFIXES].sort((a, b) => b.prefix.length - a.prefix.length)
+
+function detectCountry(jid) {
+  if (!jid) return null
+  const resolved = resolvePhoneJid(jid) || jid
+  const digits = String(resolved).split('@')[0].split(':')[0].replace(/\D/g, '')
+  if (!digits || digits.length < 4) return null
+  for (const p of COUNTRY_PREFIXES_SORTED) {
+    if (digits.startsWith(p.prefix)) return p
+  }
+  return null
+}
+
+// ════════════════════════════════════════════════════════════
+// DETECCIÓN DE GÉNERO POR NOMBRE
+// ════════════════════════════════════════════════════════════
+// Heurística: nombres terminados en 'a' (María, Karen → no), 'ina', 'ela', etc.
+// Lista no exhaustiva, pero suficiente. Default: hombre (como pediste).
+
+const FEMALE_NAMES = new Set([
+  'maria','ana','carmen','laura','sofia','sofía','andrea','daniela','valentina','camila',
+  'gabriela','natalia','paula','catalina','juliana','isabel','isabella','victoria','vanessa',
+  'cristina','adriana','sandra','patricia','liliana','diana','claudia','beatriz','luisa',
+  'rocio','rocío','marcela','susana','silvia','julia','luz','rosa','elena','alejandra',
+  'jessica','karen','karol','karla','carla','daniela','natalia','tatiana','kimberly',
+  'emily','emma','olivia','ava','isabella','mia','charlotte','amelia','harper',
+  'lucia','lucía','melissa','melanie','melany','michelle','nicole','daniella','denisse',
+  'fernanda','manuela','mariana','luna','antonia','francisca','florencia','milena',
+  'estefania','estefanía','yulissa','yulisa','liz','lizeth','liseth','yenifer','jennifer',
+  'jaqueline','jacqueline','genesis','génesis','ariana','arianna','aitana','julieta',
+  'martina','mateo','soledad','elsa','irene','barbara','bárbara','elizabeth','wendy',
+  'angie','angela','ángela','angeles','ángeles','ashley','astrid','brenda','britney',
+  'caroline','carolina','cecilia','dayana','dayanna','deisy','daisy','damaris','diana',
+  'eliana','elia','eloisa','enid','erika','érika','esmeralda','esperanza','estefani',
+  'estrella','evelyn','fatima','fátima','flor','frida','genesis','gisela','gladys',
+  'gloria','greisy','greisi','greisis','gisselle','gisel','hannah','helena','helena',
+  'ines','inés','iris','ivanna','ivanna','ivette','jeniffer','jenny','jeny',
+  'johana','johanna','julieth','juliet','kareli','karelys','katherine','kathy','kelly',
+  'lady','laura','leidy','lena','lila','linda','lorena','lupe','madeline','maite',
+  'maritza','martina','melba','mercedes','mia','michelle','milagros','milena','mirella',
+  'monica','mónica','natasha','nayeli','nayla','nelly','nereida','nicole','nidia','nikole',
+  'noelia','nora','norma','ofelia','olga','paola','paulina','penelope','pilar','rebeca',
+  'reyna','romina','sabrina','salome','salomé','samantha','sara','selena','shirley','siomara',
+  'stefania','stefanía','stephanie','stephany','sthephany','tania','tatiana','teresa','vanesa',
+  'wanda','xilena','xiomara','yamileth','yasmin','yasmín','yolanda','zoe','zoey','zoey',
+])
+
+const MALE_HINTS = new Set([
+  'juan','jose','josé','luis','carlos','jorge','miguel','daniel','david','pedro','pablo',
+  'andres','andrés','sergio','ricardo','roberto','manuel','alejandro','fernando','rafael',
+  'gabriel','jesus','jesús','victor','víctor','oscar','óscar','jaime','rodrigo','santiago',
+  'mateo','samuel','sebastian','sebastián','julian','julián','nicolas','nicolás','felipe',
+  'cristian','cristián','christian','diego','francisco','enrique','arturo','alberto','adrian',
+  'martin','martín','agustin','agustín','tomas','tomás','ivan','iván','alvaro','álvaro',
+  'angel','ángel','antonio','aaron','adam','adrian','alex','alexander','alexis','alfredo',
+  'aldo','alfonso','alonso','alonzo','american','anderson','armando','aristides','ariel',
+  'bernardo','benjamin','benjamín','bryan','brayan','camilo','cesar','césar','clemente',
+  'damian','damián','dario','darío','dennis','dilan','dylan','duvan','eddy','eddie',
+  'edgar','edinson','edison','edmundo','edson','eduardo','efrain','efraín','elian','elias',
+  'elías','emilio','emiliano','emanuel','emmanuel','erick','erik','ernesto','esteban','eulalio',
+  'eusebio','evaristo','fabian','fabián','fausto','federico','felix','félix','fidel','flavio',
+  'gerardo','geronimo','german','germán','gilberto','gonzalo','guillermo','gustavo','hector',
+  'héctor','henrry','henry','hipolito','hugo','humberto','ian','ignacio','isaac','isaias',
+  'isaías','ismael','isidoro','jair','jairo','japhet','javier','jefferson','jenry','jerry',
+  'jhon','john','jonathan','jonatan','joaquin','joaquín','joel','jorge','julio','justin','juvenal',
+  'kevin','keymar','lazaro','leandro','leo','leon','león','leonel','leonidas','lionel',
+  'lisandro','lorenzo','lucas','luciano','luciano','luigi','luis','marcelo','marco','marcos',
+  'mario','mauro','maximiliano','maximo','máximo','mauricio','milton','moises','moisés','nelson',
+  'neymar','nelson','neil','nico','noe','noé','oliver','omar','orlando','osvaldo','otoniel',
+  'pancho','pedro','pier','prudencio','rafael','ramiro','ramon','ramón','randy','raul','raúl',
+  'remigio','renato','rene','rené','reynaldo','rey','reynaldo','rigoberto','rodolfo','rolando',
+  'roman','román','ruben','rubén','rufino','salomon','salomón','samuel','sandro','santos','saul',
+  'saúl','severino','silvestre','simon','simón','sofronio','stanley','steve','steven','tato',
+  'teobaldo','teodoro','timoteo','tobias','tobías','toribio','ulises','urbano','valentin','valentín',
+  'vicente','wilfredo','wilmer','wilson','xavier','yair','yandel','yandri','yanko','yanis',
+  'yasser','yeison','yerson','yulian','yusuf','zacarias','zacarías','zenon','zenón',
+])
+
+function detectGender(name) {
+  if (!name) return 'M'
+  const clean = String(name)
+    .toLowerCase()
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-zñ\s]/g, ' ')
+    .trim()
+  if (!clean) return 'M'
+  // Tomar primera palabra que parezca nombre
+  const words = clean.split(/\s+/).filter(w => w.length >= 3)
+  for (const w of words) {
+    if (FEMALE_NAMES.has(w)) return 'F'
+    if (MALE_HINTS.has(w)) return 'M'
+    // Sufijos típicos femeninos
+    if (/(?:cita|ina|ela|isa|sia|ssia|ucia|sandra|elina|essa|ana|ila)$/.test(w) && w.length >= 4) {
+      // pero excluir trampas
+      if (!/(?:ano|ino|eno|ado|udo|ito|esto|ulano|gano|cisco)$/.test(w)) return 'F'
+    }
+  }
+  return 'M'
+}
 function dn(jid) {
   if (!jid) return ''
   const raw = String(jid).includes('@') ? jid : `${jid}@s.whatsapp.net`
@@ -3290,6 +3431,10 @@ const KNOWN_COMMANDS = new Set([
   'saveinfo','guardarinfo','inyectar','recordarsobre','olvidarinfo','borrarinfo',
   // shit tests
   'shitest','shittest','sht','prueba',
+  // bienvenidas/despedidas
+  'bienvenidas','bienvenida','welcome','despedidas','despedida','farewell',
+  // motivación
+  'motivacion','motivación','motiva','frase','phrase',
   // OCULTO del menú a propósito:
   'removeme','sacame','salirme',
 ])
@@ -5942,6 +6087,12 @@ await prepareAnimeImages()
     if (CONFIG.onlyPriorityGroups && !isPriorityGroupJid(id)) return
 
     if (action === 'add') {
+      // Permite desactivar bienvenidas con /bienvenidas off
+      const groupSettings = getGroupSettings(id)
+      if (groupSettings?.welcomeDisabled === true) {
+        console.log(`🔇 Bienvenida desactivada en grupo ${id?.slice(-15)}`)
+        return
+      }
       console.log('🟢 Bienvenida disparada para:', participants, 'en grupo:', id)
       await Promise.allSettled((participants || []).map(async p => {
         // Extraer JID del participante (puede venir como string o como objeto)
@@ -6103,9 +6254,18 @@ if (kickedAche) {
   recentlyKicked.delete(pid)
   return
 }
-    
+
+    // Permite desactivar despedidas con /despedidas off
+    const _groupSet = getGroupSettings(id)
+    if (_groupSet?.farewellDisabled === true) {
+      console.log(`🔇 Despedida desactivada en grupo ${id?.slice(-15)}`)
+      return
+    }
+
 const profile = getUserProfile(pid)
-const number = profile.nickname || profile.name || dn(pid)
+// Resolver LID a teléfono real antes de mostrar @número (evita @+62 ...)
+const resolvedPid = resolvePhoneJid(pid) || pid
+const number = profile.nickname || profile.name || dn(resolvedPid)
 
 
     
@@ -7506,6 +7666,27 @@ const botHasPic = await botHasProfilePic(sock)
       groupInfo: groupInfoBlock,
       botHasProfilePic: botHasPic,
     })
+
+    // 🌎 DETECTAR PAÍS Y GÉNERO del usuario para personalizar el lenguaje
+    try {
+      const country = detectCountry(sender)
+      const gender = detectGender(nick || senderName || '')
+      const userInfoBits = []
+      if (country) userInfoBits.push(`País: ${country.name} (${country.code}). Vibe: ${country.vibe}.`)
+      userInfoBits.push(`Género probable: ${gender === 'F' ? 'mujer (trátala en femenino)' : 'hombre (trátalo en masculino)'}. NO digas "él/ella" innecesariamente, solo concuerda adjetivos.`)
+      if (userInfoBits.length) {
+        SYSTEM_PROMPT += `\n\n🌎 *INFO DEL USUARIO:*\n${userInfoBits.join('\n')}\n\n⚠️ Ajusta tu vocabulario y modismos a este país. NO uses "parcero" si no es colombiano. NO uses "güey" si no es mexicano. Adapta el voseo si es argentino/uruguayo/etc.`
+      }
+    } catch (e) { console.log('Error inyectando país/género:', e.message) }
+
+    // ✂️ RESPUESTAS CORTAS POR DEFAULT
+    // Solo se extiende si el user pide explícitamente
+    try {
+      const wantsLong = /\b(?:m[aá]s\s+(?:info|detalle|profundo|extens|largo|completo|explic)|profundiza|extiende|exp[aá]nde|detalla|m[aá]s\s+largo|cu[eé]ntame\s+m[aá]s|dime\s+m[aá]s|elabora|desarrolla)\b/i.test(chatMsg)
+      if (!wantsLong) {
+        SYSTEM_PROMPT += `\n\n✂️ *FORMATO DE RESPUESTA (importante):*\n- Sé BREVE por default. 1-3 oraciones máximo.\n- NO hagas párrafos largos en conversación casual.\n- Si el user pide "más", "extiende", "cuéntame más", "profundiza" → ahí sí te extiendes.\n- Mantén tu personalidad (humor negro, sarcasmo) pero EN CORTO.`
+      }
+    } catch {}
 
     // 🧠 CONOCIMIENTO DE USUARIOS MENCIONADOS
     // Si el chatMsg menciona nombres ("opina de Emily", "qué sabes de Juan"),
@@ -9871,6 +10052,7 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
     `/chiste — Chiste con humor negro\n` +
     `/fact · /curiosidad — Dato curioso\n` +
     `/consejo — Consejo del bot\n` +
+    `/motivacion [tema opcional] — Motivación (random o IA personalizada)\n` +
     `/horoscopo [signo] — Horóscopo del día\n` +
     `/frase — Frase del día\n` +
     `/clima — Clima del chat\n` +
@@ -9934,6 +10116,8 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
     `/weeklyevents on/off — Eventos automáticos semanales\n` +
     `/antidelete on/off — Anuncia cuando alguien borra SU mensaje\n` +
     `/admindelete on/off — Anuncia cuando ADMIN borra mensaje de otro (default ON)\n` +
+    `/bienvenidas on/off — Anuncia cuando entra alguien nuevo\n` +
+    `/despedidas on/off — Anuncia cuando alguien se va\n` +
     `/gifson — Activar GIFs en este grupo\n` +
     `/gifsoff — Desactivar TODOS los GIFs en este grupo\n` +
     `/caos [min] — Modo caos (Ache o creador del grupo)\n` 
@@ -11326,6 +11510,102 @@ if (comando === 'gifson' || comando === 'gifsoff') {
 }
 
 // ── ANTI-DELETE: on/off + listado ────────────────────────
+// /bienvenidas on/off — Ache o admins pueden desactivar bienvenidas en el grupo
+if (comando === 'bienvenidas' || comando === 'bienvenida' || comando === 'welcome') {
+  if (!isGroup || !(await ensureGroupMeta())) return
+  // Permitir a Ache o admins
+  if (!isAcheJid(sender) && !isOwner && !(await requireAdmin(sock, from, sender, isOwner, meta))) return
+  const settings = getGroupSettings(from)
+  const val = (args[0] || '').toLowerCase()
+  if (!['on','off'].includes(val)) {
+    const estado = settings.welcomeDisabled === true ? 'OFF 🔴' : 'ON 🟢'
+    await sock.sendMessage(from, { text: `👋 *BIENVENIDAS:* ${estado}\n\nCuando ON, anuncio cuando alguien nuevo entra.\nCuando OFF, no digo nada.\nUso: /bienvenidas on | off` }, sendOptions())
+    return
+  }
+  settings.welcomeDisabled = val === 'off'
+  saveGroupState()
+  await sock.sendMessage(from, { text: val === 'on' ? '👋 Bienvenidas ACTIVADAS.' : '🔇 Bienvenidas DESACTIVADAS. Ya no diré nada cuando entre alguien nuevo.' }, sendOptions())
+  return
+}
+
+// /despedidas on/off
+if (comando === 'despedidas' || comando === 'despedida' || comando === 'farewell') {
+  if (!isGroup || !(await ensureGroupMeta())) return
+  if (!isAcheJid(sender) && !isOwner && !(await requireAdmin(sock, from, sender, isOwner, meta))) return
+  const settings = getGroupSettings(from)
+  const val = (args[0] || '').toLowerCase()
+  if (!['on','off'].includes(val)) {
+    const estado = settings.farewellDisabled === true ? 'OFF 🔴' : 'ON 🟢'
+    await sock.sendMessage(from, { text: `👋 *DESPEDIDAS:* ${estado}\n\nUso: /despedidas on | off` }, sendOptions())
+    return
+  }
+  settings.farewellDisabled = val === 'off'
+  saveGroupState()
+  await sock.sendMessage(from, { text: val === 'on' ? '👋 Despedidas ACTIVADAS.' : '🔇 Despedidas DESACTIVADAS. Ya no anunciaré cuando se vaya alguien.' }, sendOptions())
+  return
+}
+
+// /motivacion — frase motivacional. Si argText, IA personalizada. Sin args, random.
+if (comando === 'motivacion' || comando === 'motivación' || comando === 'motiva') {
+  const tema = argText?.trim()
+  if (!tema || tema.length < 4) {
+    // Sin tema → frase de la lista
+    const frases = [
+      '🔥 No hay límites más que los que tú te pones. Sigue.',
+      '💪 El primer paso siempre asusta. El segundo se siente bien.',
+      '⚡ La disciplina aparece cuando la motivación se va.',
+      '🚀 Lo difícil ahora es lo que te hace fuerte mañana.',
+      '👑 No naciste para encajar. Naciste para destacar.',
+      '🎯 No es cuántas veces caes. Es cómo te paras después.',
+      '🌟 Si fuera fácil, todos lo harían. Por eso vas a ganar.',
+      '💎 Las presiones del carbón crean diamantes. Tú estás en proceso.',
+      '🔥 No esperes el momento perfecto. Toma el momento y hazlo perfecto.',
+      '⚡ El mundo no te debe nada. Tú te debes todo a ti mismo.',
+      '🏆 Compite contigo mismo de ayer. Ese es el único rival.',
+      '💪 No estás cansado. Estás en el punto donde nace la fortaleza.',
+      '🌅 Cada día es una nueva oportunidad para empezar mejor.',
+      '🎯 Concéntrate en el progreso, no en la perfección.',
+      '🔥 El silencio del trabajo es más fuerte que el ruido de las palabras.',
+      '👊 No te rindas. El comienzo siempre es lo más difícil.',
+      '🏔️ Cada montaña que escalas te prepara para la siguiente.',
+      '💼 El éxito no es accidental. Es trabajo duro disfrazado de suerte.',
+      '🌱 Tus pensamientos crean tu realidad. Cuídalos.',
+      '🎤 La gente cool no se anuncia. Se siente.',
+      '⚔️ Las batallas más importantes se ganan en silencio.',
+      '🌊 Adáptate o quédate atrás. La vida no espera.',
+      '💎 No bajes tu valor por nadie. Quien te quiere te merece como eres.',
+      '🔥 Lo que no te tumba, te hace impredecible. Y eso intimida.',
+      '🚀 Hoy es el "más tarde" del que hablaste ayer. Es hora.',
+    ]
+    await sock.sendMessage(from, { text: pick(frases), mentions: [sender] }, sendOptions())
+    return
+  }
+  // Con tema → IA genera personalizada
+  try {
+    const country = detectCountry(sender)
+    const gender = detectGender(userNickname(sender, senderName) || senderName || '')
+    const display = getBestDisplayName(sender, { meta })
+    await sock.sendMessage(from, { text: `💭 *Preparando motivación sobre ${tema.slice(0, 60)}...*` }, sendOptions())
+    const sys = `Eres Botsito, motivador colombiano con personalidad. Genera una frase/párrafo motivacional CORTO (2-4 oraciones máximo) sobre el tema que te pidieron. ${country ? `El usuario es de ${country.name}, usa su vibe: ${country.vibe.slice(0,100)}` : ''}. El usuario es ${gender === 'F' ? 'mujer' : 'hombre'}, concuerda género. Tono inspirador pero directo, NO cursi. Termina con un emoji potente.`
+    const completion = await groqChatWithFallback({
+      messages: [
+        { role: 'system', content: sys },
+        { role: 'user', content: `Dame una motivación sobre: ${tema}` }
+      ],
+      max_tokens: 250,
+      temperature: 0.85,
+    })
+    let reply = sanitizeForAI(completion.choices[0]?.message?.content) || 'Sigue. No hay otra opción 🔥'
+    reply = reply.trim()
+    if (await maybeSendAsAudio(sock, from, sender, reply)) return
+    await sock.sendMessage(from, { text: `💭 *MOTIVACIÓN PARA ${display.toUpperCase()}*\n\n${reply}`, mentions: [sender] }, sendOptions())
+  } catch (e) {
+    console.log('Error motivacion:', e.message)
+    await sock.sendMessage(from, { text: '🔥 Sigue, no hay vuelta atrás. Eso siempre vale.' }, sendOptions())
+  }
+  return
+}
+
 if (comando === 'antidelete') {
   if (!isGroup || !(await ensureGroupMeta())) return
   if (!(await requireAdmin(sock, from, sender, isOwner, meta))) return
@@ -12682,6 +12962,51 @@ if (comando === 'coger') {
 
   const msg2 = pickFresh(frases, `coger:${sender}`, recentBotReplies, 5)
   await sendGif(sock, from, 'hug', msg2, [sender, target].filter(Boolean))
+
+  // 🆕 RESULTADO RANDOM DE HIJOS
+  // 60% sin hijos · 25% 1 hijo · 10% 2 hijos · 4% 3 hijos · 1% gemelos sorpresa
+  const roll = Math.random()
+  let hijos = 0
+  let resultadoMsg = ''
+  if (roll < 0.60) {
+    const sinHijos = [
+      `🛡️ Pero salieron a tiempo y *no quedaron hijos*. La suerte estuvo de su lado.`,
+      `💊 Anticonceptivo ganó la batalla. *Cero hijos esta vez*.`,
+      `🍀 Y se salvaron. *Sin hijos en esta ronda*.`,
+      `⚠️ Por suerte usaron protección. *No hubo hijos*.`,
+      `🎯 Fallaron en la diana. *Esta vez sin descendencia*.`,
+    ]
+    resultadoMsg = pick(sinHijos)
+  } else if (roll < 0.85) {
+    hijos = 1
+    resultadoMsg = `👶 Y de ese encuentro nació *1 hijo*. La familia crece.`
+  } else if (roll < 0.95) {
+    hijos = 2
+    resultadoMsg = `👶👶 ¡Salieron *2 hijos* de esa cogida! Mellizos sin previo aviso.`
+  } else if (roll < 0.99) {
+    hijos = 3
+    resultadoMsg = `👶👶👶 Locura: *3 hijos* de una vez. Trillizos. Que Dios los ayude.`
+  } else {
+    hijos = 5
+    resultadoMsg = `👶👶👶👶👶 *5 HIJOS*. Quintillizos. Esto es ciencia ficción 🤯`
+  }
+
+  if (hijos > 0) {
+    try {
+      const senderP = getUserProfile(sender)
+      const targetP = getUserProfile(target)
+      if (!Array.isArray(senderP.children)) senderP.children = []
+      if (!Array.isArray(targetP.children)) targetP.children = []
+      for (let i = 0; i < hijos; i++) {
+        const childRecord = { id: `${Date.now()}_${Math.random().toString(36).slice(2,6)}`, parent1: sender.split('@')[0], parent2: target.split('@')[0], bornAt: Date.now() }
+        senderP.children.push(childRecord)
+        targetP.children.push(childRecord)
+      }
+      await saveUserMemory()
+    } catch (e) { console.log('Error guardando hijos:', e.message) }
+  }
+
+  await sock.sendMessage(from, { text: resultadoMsg, mentions: [sender, target].filter(Boolean) }, sendOptions()).catch(() => {})
   return
 }
 
