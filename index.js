@@ -598,17 +598,20 @@ function wantsDownload(text, hasSocialUrl) {
 // ANÁLISIS DE PERFILES TIKTOK / INSTAGRAM
 // ════════════════════════════════════════════════════════════
 
-// Detecta URL de PERFIL (no de video específico)
+// Detecta URL de PERFIL (no de video específico). Sanitiza query params
+// (ej. ?igsh=... rompe yt-dlp).
 function detectProfileUrl(text) {
   if (!text) return null
   const t = String(text)
   // TikTok profile: tiktok.com/@username (sin /video/)
-  const tt = t.match(/https?:\/\/(?:www\.|vm\.|vt\.)?tiktok\.com\/@([a-zA-Z0-9._]+)(?:\/?(?:\?|$|\s))/i)
-  if (tt && !t.includes('/video/')) return { platform: 'TikTok', url: tt[0], username: tt[1] }
+  const tt = t.match(/https?:\/\/(?:www\.|vm\.|vt\.)?tiktok\.com\/@([a-zA-Z0-9._]+)/i)
+  if (tt && !t.includes('/video/')) {
+    return { platform: 'TikTok', url: `https://www.tiktok.com/@${tt[1]}`, username: tt[1] }
+  }
   // Instagram profile: instagram.com/username (sin /p/ /reel/ /tv/)
-  const ig = t.match(/https?:\/\/(?:www\.)?instagram\.com\/([a-zA-Z0-9._]+)\/?(?:\?|$|\s)/i)
-  if (ig && !/\/(?:p|reel|reels|tv|stories)\//.test(t)) {
-    return { platform: 'Instagram', url: ig[0], username: ig[1] }
+  const ig = t.match(/https?:\/\/(?:www\.)?instagram\.com\/([a-zA-Z0-9._]+)/i)
+  if (ig && !/\/(?:p|reel|reels|tv|stories|explore|accounts)\//.test(t)) {
+    return { platform: 'Instagram', url: `https://www.instagram.com/${ig[1]}/`, username: ig[1] }
   }
   return null
 }
@@ -655,6 +658,38 @@ Califica 0-10. Sé directo y constructivo.`,
   filosofia: `Eres un filósofo callejero. Analizas el perfil con lente filosófico: ¿busca trascendencia? ¿es superficial? ¿qué proyecta del ser? Cita autores si aplica (Nietzsche, Camus, Sartre, etc.). Tono profundo. Califica 0-10.`,
 }
 
+// Descarga la FOTO DE PERFIL (avatar) del usuario usando yt-dlp --write-info-json
+async function downloadProfilePicture(profileUrl) {
+  const ytDlp = await ensureYtDlp()
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bot-pic-'))
+  try {
+    // Sacar info JSON sin descargar nada, y extraer thumbnail del CANAL
+    const baseFlags = [
+      '--no-check-certificates', '--no-warnings', '--socket-timeout', '20',
+      '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+      '--skip-download', '--playlist-end', '1',
+      '--write-info-json',
+      '-o', path.join(dir, 'info'),
+    ]
+    await ytDlp.execPromise([profileUrl, ...baseFlags], { windowsHide: true, maxBuffer: 1024 * 1024 * 4 })
+    const files = await fs.readdir(dir)
+    const jsonFile = files.find(f => /\.info\.json$/i.test(f))
+    if (!jsonFile) return null
+    const info = JSON.parse(await fs.readFile(path.join(dir, jsonFile), 'utf8'))
+    // El avatar suele estar en uploader_thumbnail, channel_thumbnail, thumbnail (del canal)
+    const picUrl = info.uploader_thumbnail || info.channel_thumbnail || info.thumbnail_url
+                 || (Array.isArray(info.thumbnails) && info.thumbnails.find(t => t.id === 'avatar' || t.id === 'avatar_thumb')?.url)
+    if (!picUrl) return null
+    const res = await axios.get(picUrl, { responseType: 'arraybuffer', timeout: 15000 })
+    return Buffer.from(res.data)
+  } catch (e) {
+    console.log('downloadProfilePicture falló:', e.message?.slice(0, 100))
+    return null
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
 // Descarga N thumbnails recientes de un perfil de TikTok/IG usando yt-dlp
 async function downloadProfileThumbnails(profileUrl, maxItems = 6) {
   const ytDlp = await ensureYtDlp()
@@ -688,14 +723,26 @@ async function downloadProfileThumbnails(profileUrl, maxItems = 6) {
   }
 }
 
-// Analiza un perfil con vision AI
+// Analiza un perfil con vision AI (incluye foto de perfil + posts recientes)
 async function analyzeProfile(profileInfo, mode = 'alfa') {
   const { thumbnails, dir } = await downloadProfileThumbnails(profileInfo.url, 6)
+  let profilePic = null
+  try { profilePic = await downloadProfilePicture(profileInfo.url) } catch {}
   try {
-    if (!thumbnails.length) throw new Error('No pude descargar thumbnails del perfil')
+    if (!thumbnails.length && !profilePic) throw new Error('No pude descargar contenido del perfil')
     // Componer una imagen grid con sharp
     const tiles = []
-    for (const tBuf of thumbnails.slice(0, 6)) {
+    // Foto de perfil va PRIMERA (con marca visual sutil)
+    if (profilePic) {
+      try {
+        const picTile = await sharp(profilePic)
+          .resize(300, 300, { fit: 'cover', position: 'centre' })
+          .jpeg()
+          .toBuffer()
+        tiles.push(picTile)
+      } catch {}
+    }
+    for (const tBuf of thumbnails.slice(0, profilePic ? 5 : 6)) {
       try { tiles.push(await sharp(tBuf).resize(300, 300, { fit: 'cover' }).jpeg().toBuffer()) } catch {}
     }
     if (!tiles.length) throw new Error('No pude procesar las imágenes')
@@ -725,20 +772,23 @@ VEREDICTO: [1 oración cerrando]
 
 Máximo 250 palabras.`
 
+    const picNote = profilePic
+      ? `\n\n⚠️ La PRIMERA imagen (arriba-izquierda) es la FOTO DE PERFIL del usuario. Evalúala con extra peso (modo ${mode}): pose, mirada, contexto, estatus, si está fuera de casa, si proyecta poder/seguridad. En modo alfa: foto de perfil con actividad, mirada masculina/segura y exterior suma; selfie genérico baja nota.`
+      : ''
     const completion = await groqChatWithFallback({
       model: 'meta-llama/llama-4-scout-17b-16e-instruct',
       max_tokens: 600,
       temperature: 0.7,
       messages: [
-        { role: 'system', content: sysPrompt },
+        { role: 'system', content: sysPrompt + picNote },
         { role: 'user', content: [
           { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${gridBuf.toString('base64')}` } },
-          { type: 'text', text: `Analiza el perfil de @${profileInfo.username} en ${profileInfo.platform}. Aquí tienes una grilla con sus posts/videos más recientes.` }
+          { type: 'text', text: `Analiza el perfil de @${profileInfo.username} en ${profileInfo.platform}.${profilePic ? ' Primera imagen = foto de perfil. Resto = posts recientes.' : ' Aquí tienes una grilla con sus posts más recientes.'}` }
         ]}
       ]
     })
     const reply = sanitizeForAI(completion.choices[0]?.message?.content || '') || 'No pude generar análisis 😭'
-    return { reply, count: thumbnails.length, gridBuf }
+    return { reply, count: thumbnails.length, hasPic: !!profilePic, gridBuf }
   } finally {
     await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
   }
@@ -2168,8 +2218,16 @@ function bufferDeleted(groupJid, originalMsg, deleterJid) {
 async function announceDeletedMessage(sock, groupJid, originalMsg, deleterJid) {
   bufferDeleted(groupJid, originalMsg, deleterJid)
   const authorJid = originalMsg.key?.participant || originalMsg.key?.remoteJid || ''
-  const authorNum = dn(authorJid)
-  const deleterNum = dn(deleterJid)
+  // Resolver LID → teléfono real antes de mostrar @número (evita @+90 ... bogus)
+  const authorResolved = resolvePhoneJid(authorJid) || authorJid
+  const deleterResolved = resolvePhoneJid(deleterJid) || deleterJid
+  // Si el author es un LID que NO resuelve a teléfono real Y no tiene perfil, mostrar "alguien"
+  const _authorProfile = authorJid ? getUserProfile(authorJid) : null
+  const _authorIsReal = authorResolved.endsWith('@s.whatsapp.net') && /^\d{7,15}$/.test((authorResolved.split('@')[0] || ''))
+  const _authorHasProfile = _authorProfile?.nickname || _authorProfile?.name || (_authorProfile?.interactions || 0) > 0
+  const authorNum = (_authorIsReal || _authorHasProfile) ? dn(authorResolved) : 'alguien'
+  const _deleterIsReal = deleterResolved.endsWith('@s.whatsapp.net') && /^\d{7,15}$/.test((deleterResolved.split('@')[0] || ''))
+  const deleterNum = _deleterIsReal ? dn(deleterResolved) : 'alguien'
 
   // Unwrap incluyendo view-once
   const rawMessage = originalMsg.message || {}
@@ -2196,18 +2254,25 @@ async function announceDeletedMessage(sock, groupJid, originalMsg, deleterJid) {
   else if (hasAudio) tipoStr = '🎙️ audio'
   else if (hasSticker) tipoStr = '🌟 sticker'
 
-  const cabeza = `🚨 *MENSAJE BORRADO* 🚨\n👤 De: @${authorNum}\n🗑️ Borrado por: @${deleterNum}\n📦 Tipo: ${tipoStr}`
+  // Si "alguien", no mostramos @ sino texto plano (sin generar mención bogus)
+  const authorLabel = authorNum === 'alguien' ? 'alguien (no identificado)' : `@${authorNum}`
+  const deleterLabel = deleterNum === 'alguien' ? 'alguien' : `@${deleterNum}`
+  const cabeza = `🚨 *MENSAJE BORRADO* 🚨\n👤 De: ${authorLabel}\n🗑️ Borrado por: ${deleterLabel}\n📦 Tipo: ${tipoStr}`
+  // Solo mencionar JIDs que sí resuelven a teléfono real
+  const _mentions = []
+  if (authorNum !== 'alguien' && authorResolved.endsWith('@s.whatsapp.net')) _mentions.push(authorResolved)
+  if (deleterNum !== 'alguien' && deleterResolved.endsWith('@s.whatsapp.net')) _mentions.push(deleterResolved)
 
   // Texto: anunciar con el contenido
   if (text) {
     await sock.sendMessage(groupJid, {
       text: `${cabeza}\n\n💭 _"${text}"_`,
-      mentions: [authorJid, deleterJid].filter(Boolean)
+      mentions: _mentions,
     }).catch(() => {})
   } else {
     await sock.sendMessage(groupJid, {
       text: cabeza,
-      mentions: [authorJid, deleterJid].filter(Boolean)
+      mentions: _mentions,
     }).catch(() => {})
   }
 
@@ -3677,6 +3742,7 @@ const KNOWN_COMMANDS = new Set([
   'motivacion','motivación','motiva','frase','phrase',
   // análisis de perfil
   'analizarperfil','analizaperfil','profileanalysis','rateperfil','rateprofile',
+  'analizarcompleto','analizacompleto','perfilcompleto','rateall','fullanalysis',
   // análisis compartidos
   'analizarcompartidos','analizacompartidos','compartidos','misshared','sharedanalysis',
   // debug Ache
@@ -5699,11 +5765,15 @@ async function downloadViaYtDlp(query, cookiesFile, format = 'mp3') {
 
 // ── STICKER ──────────────────────────────────────────────────
 async function imageToSticker(inputBuffer, opts = {}) {
-  // 'cover' rellena el 512×512 completo recortando bordes mínimamente.
-  // Sin 'withoutEnlargement' para que las fotos pequeñas se agranden a 512.
+  // 'contain' = imagen ENTERA visible (sin recortes), padding transparente
+  // alrededor para llegar a 512×512. La imagen ocupa todo el espacio que pueda
+  // sin perder pixeles del original.
   const webpBuf = await sharp(inputBuffer)
     .rotate()
-    .resize(512, 512, { fit: 'cover', position: 'attention' })
+    .resize(512, 512, {
+      fit: 'contain',
+      background: { r: 0, g: 0, b: 0, alpha: 0 },
+    })
     .webp({ quality: 90, effort: 5 })
     .toBuffer()
   // Añadir EXIF metadata para que WhatsApp muestre pack name + autor
@@ -5728,8 +5798,8 @@ async function addStickerMetadata(webpBuf, opts = {}) {
     await img.load(webpBuf)
     const packName = `Botsito V4 — creador: Ache`
     const authorName = opts.userDisplay
-      ? `Sticker creado por ${opts.userDisplay} con Botsito V4 (creador del bot: Ache)`
-      : `Creado con Botsito V4 (creador del bot: Ache)`
+      ? `Usuario: ${opts.userDisplay} — Sticker creado con Botsito V4 (creador del bot: Ache)`
+      : `Usuario: anónimo — Creado con Botsito V4 (creador del bot: Ache)`
     const meta = {
       'sticker-pack-id': 'botsitov4-' + Math.random().toString(36).slice(2, 10),
       'sticker-pack-name': packName,
@@ -12508,6 +12578,105 @@ Máximo 280 palabras.`
 }
 
 // /analizarperfil [url] [modo] — Analiza perfil TikTok/IG con vision AI
+// ── ANÁLISIS COMPLETO (perfil pic + posts + compartidos) ─────
+if (comando === 'analizarcompleto' || comando === 'analizacompleto' || comando === 'perfilcompleto' || comando === 'rateall' || comando === 'fullanalysis') {
+  const quotedTextX = content.extendedTextMessage?.contextInfo?.quotedMessage?.conversation
+                    || content.extendedTextMessage?.contextInfo?.quotedMessage?.extendedTextMessage?.text
+                    || ''
+  const fullText = (argText || '') + ' ' + quotedTextX
+  const profileInfo = detectProfileUrl(fullText)
+  const urlMatches = fullText.match(/https?:\/\/[^\s]+/g) || []
+  const socialShared = urlMatches.filter(u =>
+    /tiktok\.com|instagram\.com|twitter\.com|x\.com|youtu\.be|youtube\.com/i.test(u)
+    && !(profileInfo && u === profileInfo.url)
+  ).slice(0, 6)
+  if (!profileInfo && socialShared.length === 0) {
+    await sock.sendMessage(from, {
+      text: '🔍 *Análisis COMPLETO*\n\nUso: /analizarcompleto [URL del perfil] [links de compartidos opcionales]\n\nAnaliza foto de perfil + posts recientes + compartidos (si pegás links extra).\n\n*Ejemplos:*\n• /analizarcompleto https://tiktok.com/@user\n• /analizarcompleto https://instagram.com/user + links compartidos\n• Reply a tus compartidos + /analizarcompleto https://tiktok.com/@user'
+    }, sendOptions())
+    return
+  }
+  const mode = detectAnalysisMode(argText)
+  await sock.sendMessage(from, {
+    text: `🔍 *ANÁLISIS COMPLETO en marcha...*\n${profileInfo ? `👤 Perfil: @${profileInfo.username} (${profileInfo.platform})` : '👤 Sin perfil'}\n📎 Compartidos: ${socialShared.length}\n🎭 Modo: ${mode}\n_1-3 minutos._`
+  }, sendOptions())
+  try {
+    const display = getBestDisplayName(sender, { meta })
+    let perfilReply = ''
+    let perfilGrid = null
+    if (profileInfo) {
+      try {
+        const r = await analyzeProfile(profileInfo, mode)
+        perfilReply = `🔍 *PERFIL @${profileInfo.username}* (${profileInfo.platform})\n_${r.count} posts${r.hasPic ? ' + foto de perfil' : ''} analizados_\n\n${r.reply}`
+        perfilGrid = r.gridBuf
+      } catch (e) {
+        perfilReply = `⚠️ Perfil no se pudo analizar: ${e.message.slice(0, 80)}`
+      }
+    }
+    if (perfilGrid) {
+      await sock.sendMessage(from, { image: perfilGrid, caption: perfilReply, mentions: [sender] }, sendOptions())
+    } else if (perfilReply) {
+      await sock.sendMessage(from, { text: perfilReply, mentions: [sender] }, sendOptions())
+    }
+    if (socialShared.length > 0) {
+      // Reutilizar lógica de compartidos en línea
+      const tiles = []
+      for (const url of socialShared) {
+        try {
+          const dlResult = await downloadSocialMedia(url, 'Social').catch(() => null)
+          if (!dlResult) continue
+          if (dlResult.isVideo && dlResult.buffer) {
+            const tmpIn = path.join(os.tmpdir(), `cmpl_${Date.now()}_${Math.random().toString(36).slice(2,6)}.mp4`)
+            const tmpOut = tmpIn.replace('.mp4', '.jpg')
+            try {
+              await fs.writeFile(tmpIn, dlResult.buffer)
+              await new Promise((resolve, reject) => {
+                const ff = spawn(ffmpegPath, ['-y','-ss','1','-i',tmpIn,'-vframes','1','-vf','scale=300:300:force_original_aspect_ratio=increase,crop=300:300','-q:v','4',tmpOut], { windowsHide: true })
+                const t = setTimeout(() => { ff.kill('SIGKILL'); reject(new Error('to')) }, 10000)
+                ff.on('close', code => { clearTimeout(t); code === 0 ? resolve() : reject(new Error('ff '+code)) })
+              })
+              const buf = await fs.readFile(tmpOut)
+              if (buf.length > 1000) tiles.push(buf)
+              await fs.unlink(tmpIn).catch(()=>{}); await fs.unlink(tmpOut).catch(()=>{})
+            } catch {}
+          } else if (dlResult.isImage && dlResult.buffer) {
+            try { const buf = await sharp(dlResult.buffer).resize(300,300,{fit:'cover'}).jpeg().toBuffer(); if (buf.length > 1000) tiles.push(buf) } catch {}
+          }
+          if (dlResult.dir) await fs.rm(dlResult.dir, { recursive: true, force: true }).catch(()=>{})
+        } catch {}
+      }
+      if (tiles.length > 0) {
+        const cols = tiles.length <= 4 ? 2 : 3
+        const rows = Math.ceil(tiles.length / cols)
+        const composite = tiles.map((tile,i) => ({ input: tile, top: Math.floor(i/cols)*300, left: (i%cols)*300 }))
+        const gridBuf = await sharp({ create: { width: cols*300, height: rows*300, channels: 3, background: { r:0,g:0,b:0 } } }).composite(composite).jpeg({quality:80}).toBuffer()
+        const sysP = (ANALYSIS_MODE_PROMPTS[mode] || ANALYSIS_MODE_PROMPTS.alfa) + `\n\nEstos son los COMPARTIDOS del usuario. Analiza qué dicen de quien los comparte.\nFORMATO:\nNOTA: X/10\nPATRONES: 3 bullets\nVEREDICTO: 1 oración\nMáximo 200 palabras.`
+        const completion = await groqChatWithFallback({
+          model: 'meta-llama/llama-4-scout-17b-16e-instruct',
+          max_tokens: 500, temperature: 0.75,
+          messages: [
+            { role: 'system', content: sysP },
+            { role: 'user', content: [
+              { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${gridBuf.toString('base64')}` } },
+              { type: 'text', text: `Estos son ${tiles.length} compartidos del usuario @${display}.` }
+            ]}
+          ]
+        })
+        const sharedReply = sanitizeForAI(completion.choices[0]?.message?.content || '') || 'Sin análisis.'
+        await sock.sendMessage(from, {
+          image: gridBuf,
+          caption: `📎 *COMPARTIDOS de ${display}* (${tiles.length} links, modo ${mode})\n\n${sharedReply}`,
+          mentions: [sender],
+        }, sendOptions())
+      }
+    }
+  } catch (e) {
+    console.log('Error análisis completo:', e.message)
+    await sock.sendMessage(from, { text: `❌ Error: ${e.message.slice(0, 120)}` }, sendOptions())
+  }
+  return
+}
+
 if (comando === 'analizarperfil' || comando === 'analizaperfil' || comando === 'profileanalysis' || comando === 'rateperfil' || comando === 'rateprofile') {
   // Buscar URL en args O en mensaje citado (para soportar reply)
   const quotedTextProfile = content.extendedTextMessage?.contextInfo?.quotedMessage?.conversation
@@ -12524,7 +12693,7 @@ if (comando === 'analizarperfil' || comando === 'analizaperfil' || comando === '
   await sock.sendMessage(from, { text: `🔍 *Analizando perfil de @${profileInfo.username} en ${profileInfo.platform}...*\nModo: ${mode}\n_Esto toma 20-40 segundos._` }, sendOptions())
   try {
     const result = await analyzeProfile(profileInfo, mode)
-    const header = `🔍 *ANÁLISIS DE @${profileInfo.username}* — ${profileInfo.platform} (modo: ${mode})\n_${result.count} posts analizados_\n\n`
+    const header = `🔍 *ANÁLISIS DE @${profileInfo.username}* — ${profileInfo.platform} (modo: ${mode})\n_${result.count} posts${result.hasPic ? ' + foto de perfil' : ''} analizados_\n\n`
     await sock.sendMessage(from, {
       image: result.gridBuf,
       caption: header + result.reply,

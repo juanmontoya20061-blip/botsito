@@ -213,6 +213,21 @@ function detectCommandIntent(text, knownCommands) {
     return { command: 'motivacion', args: tema.trim().slice(0, 200) }
   }
 
+  // ── ANÁLISIS DE PERFIL / COMPARTIDOS / COMPLETO ──
+  // El orden importa: COMPARTIDOS antes de PERFIL (porque "analiza mis compartidos"
+  // no debe matchear "analiza perfil")
+  if (/\b(?:analiza(?:me)?|opina|eval[uú]a|rateame|rate)\s+(?:mi(?:s)?\s+)?(?:compartido|compartidos|shared|shares|reposteos?|reposts?|lo\s+que\s+(?:comparto|repost))\b/i.test(t)) {
+    return { command: 'analizarcompartidos', args: t.slice(0, 200) }
+  }
+  // "análisis completo de mi perfil + compartidos"
+  if (/\b(?:analiza(?:me)?|opina|eval[uú]a)\s+(?:todo|completo|mi\s+(?:perfil\s+)?completo|perfil\s+(?:y|m[aá]s)\s+compartidos|tanto\s+perfil)\b/i.test(t)) {
+    return { command: 'analizarcompleto', args: t.slice(0, 200) }
+  }
+  // "analiza mi perfil de tiktok/ig"
+  if (/\b(?:analiza(?:me)?|opina|eval[uú]a|rateame|rate|qu[eé]\s+opinas\s+de)\s+(?:mi(?:s)?\s+|el\s+|este\s+)?(?:perfil|cuenta|c[uú]enta)\b/i.test(t)) {
+    return { command: 'analizarperfil', args: t.slice(0, 200) }
+  }
+
   // ── CÓDIGO DEL BOT ──
   // "mándame tu código", "pásame el código", "envíame tu source"
   if (/\b(?:m[aá]nd[ae](?:me)?|p[aá]s[ae](?:me)?|env[ií][ae](?:me)?|comp[aá]rte(?:me)?|d[ea]me|tir[ae](?:me)?|mu[eé]str[ae](?:me)?|reg[aá]l[ae](?:me)?|reg[aá]lame|qu[ií]ero|dame)\s+(?:tu\s+|el\s+|los\s+)?(?:c[oó]digo|source|sourcecode|cod\s+fuente|c[oó]digo\s+fuente)\b/i.test(t)) {
