@@ -142,32 +142,39 @@ function detectCommandIntent(text, knownCommands) {
   m = t.match(/(haz|genera|crea|convi[ée]rteme|quiero)\s+(un\s+)?sticker\s+(de\s+)?(la\s+)?(foto|perfil|pp|imagen)\s+de\s+(.+)/i)
   if (m) return { command: 'sticker', args: '' }
 
-  // ── TEMPBAN ── "saca a X y métalo en N minutos", "X minutos fuera a X", etc.
-  // Captura: mención (@123 o nombre), duración (N min/h/d)
-  m = t.match(/\b(?:saca|exp[uú]lsa|expulsa|kicke[ao]?|patea|patea(?:r|me)?|fuera|bota|botame|tempban[ea]?)\s+(?:a\s+)?@?(\S+)(?:.*?(?:y\s+(?:luego|despu[eé]s)\s+(?:lo|la)?\s*(?:metas?|met[eé]me?|incluye|incluyas|agrega(?:s|me)?|metelo)|(?:por|durante|de)?\s*(\d{1,3})\s*(s|seg|segundos?|m|min|minutos?|h|hr|horas?|d|d[ií]as?)))?/i)
-  if (m && m[1]) {
-    // Si menciona duración → /tempban
-    if (m[2]) {
-      const target = m[1].replace(/[^\d@a-záéíóúñ]/gi, '')
-      const unit = (m[3] || 'm').toLowerCase()
-      const unitShort = unit[0] === 'h' ? 'h' : unit[0] === 'd' ? 'd' : unit[0] === 's' ? 's' : 'm'
+  // ── TEMPBAN / KICK ── conjugaciones de sacar/expulsar/kickear/etc.
+  // Acepta: saca, saques, sacar, saquen, sacarlo, sacale, expulsa, expulses,
+  //         expulsar, kicke[ao], kickear, kickea, patea, patear, echa, echar,
+  //         bota, botar, fuera, tempban
+  // Pattern: VERBO + (a)? + @target + ... + (por|durante|de) N (min|h|d)
+  const KICK_VERB_RE = /\b(?:sac(?:a|ar|as|o|en|es|ame|alo|arme|arlo|arla|arles|alos|aselo)?|saqu(?:e|es|en|emos|émelo|alo)?|saqu[eé]me|saqu[eé]nlo|exp[uú]ls[aeáé](?:r|s|n|do|me|rl[ao]|rles|mos)?|kick(?:e(?:[aoeá](?:r|s|n|me|do|rlo|rla)?|me|lo|la|rlo|rla)?|ear|eas|ean|ee|ees|een)?|pate(?:[aeoáé](?:r|s|n|me|do|rlo|rla)?)?|ech(?:[aeoáé](?:r|s|n|me|do|rlo|rla)?)?|bot(?:[aeoáé](?:r|s|n|me|do|rlo|rla)?)?|fuera|tempban[ea]?)\b/i
+  // Buscar el match completo (verbo + target opcional + duracion opcional)
+  // Primero verificar que haya un verbo de kick en el mensaje
+  if (KICK_VERB_RE.test(t)) {
+    // Extraer el target después del verbo (puede tener "a" o "al" antes)
+    const targetMatch = t.match(/(?:sac\w*|saqu\w*|exp[uú]ls\w*|kick\w*|pate\w*|ech\w*|bot\w*|fuera|tempban\w*)\s+(?:a(?:l\s+|\s+)?|al\s+)?@?(\S+?)(?:[\s,.!?]|$)/i)
+    // Y la duracion (opcional)
+    const durMatch = t.match(/\b(?:por|durante|de)?\s*(\d{1,3})\s*(s|seg|segundos?|m|min|minutos?|h|hr|horas?|d|d[ií]as?)\b/i)
+    // Y si menciona "vuelvas/luego/despues/lo metas/incluye" → reintegrar
+    const reintegrarRe = /(?:y\s+(?:luego|despu[eé]s|despues|al\s+rato)?\s*(?:lo|la)?\s*(?:metas?|met[eé]|incluye|incluy[aá]s|agrega(?:s|lo|la)?|reincorpor|vuelv[aoe]s?|reintegra)|(?:vuelv[aoe]s?|vuelve)\s+(?:a\s+meter)?|y\s+(?:lo|la)\s+vuelv\w+|al\s+rato\s+lo\s+(?:metas?|vuelv\w+))/i
+    const wantsReintegrar = reintegrarRe.test(t)
+
+    if (targetMatch && targetMatch[1]) {
+      const target = targetMatch[1].replace(/[^\d@a-záéíóúñ]/gi, '')
       if (target.length >= 2) {
-        return { command: 'tempban', args: `${target.startsWith('@') ? target : '@' + target} ${m[2]}${unitShort}`.slice(0, 80) }
-      }
-    }
-    // Sin duración pero menciona "y mete de nuevo" / "metelo" / "incluyelo" → /tempban con default 10m
-    if (/y\s+(?:luego|despu[eé]s|despues)\s+(?:lo|la)?\s*(?:metas?|met[eé]|incluye|incluy[aá]s|agrega|reincorpor|vuelv[aoe]s?)/i.test(t)
-        || /(?:luego|despu[eé]s|despues)\s+lo\s+(?:metas?|met[eé]|incluye)/i.test(t)) {
-      const target = m[1].replace(/[^\d@a-záéíóúñ]/gi, '')
-      if (target.length >= 2) {
-        return { command: 'tempban', args: `${target.startsWith('@') ? target : '@' + target} 10m`.slice(0, 80) }
-      }
-    }
-    // Solo "saca a X" / "expulsa a X" sin más → /kick
-    if (/^(?:saca|exp[uú]lsa|expulsa|kicke[ao]?|patea|fuera|bota)\b/i.test(t)) {
-      const target = m[1].replace(/[^\d@a-záéíóúñ]/gi, '')
-      if (target.length >= 2) {
-        return { command: 'kick', args: target.startsWith('@') ? target : '@' + target }
+        const fullTarget = target.startsWith('@') ? target : '@' + target
+        // Con duracion → /tempban
+        if (durMatch) {
+          const unit = (durMatch[2] || 'm').toLowerCase()
+          const unitShort = unit[0] === 'h' ? 'h' : unit[0] === 'd' ? 'd' : unit[0] === 's' ? 's' : 'm'
+          return { command: 'tempban', args: `${fullTarget} ${durMatch[1]}${unitShort}`.slice(0, 80) }
+        }
+        // Con "y métalo de vuelta" pero sin duracion → /tempban con default 10m
+        if (wantsReintegrar) {
+          return { command: 'tempban', args: `${fullTarget} 10m`.slice(0, 80) }
+        }
+        // Solo "saca a X" sin duracion ni reintegrar → /kick
+        return { command: 'kick', args: fullTarget }
       }
     }
   }

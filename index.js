@@ -6078,23 +6078,34 @@ if (isGroup && getGroupSettings(from).botDisabledHere && !isOwner && !isAcheSend
     const respCheck = (chatMsg || text || '').trim().toLowerCase()
     if (/^(s[ií]|dale|hag[aá]le|ok|claro|obvio|listo|porfavor|porfa|confirmar|va|venga|hazlo|ejecuta)\b/.test(respCheck)) {
       pendingIntents.delete(senderKey)
-      const dangerCommands = new Set(['kick','banear','tempban','cerrargrupo','promote','demote'])
-      if (dangerCommands.has(pending.command)) {
-        await sendText(sock, from, `⚠️ */${pending.command}* es un comando de admin. Escríbelo tú directamente.`, [sender], 'permiso')
-        return
-      }
       // Si el pending guardó wantsAudio (del mensaje original), restaurar el flag
       if (pending.wantsAudio) {
         markAudioPending(senderKey)
         console.log(`🎙️ Audio pending restaurado al confirmar /${pending.command}`)
       }
       // Ejecutar directamente sin pedir que copien el comando
+      // (los comandos peligrosos verifican permisos de admin internamente)
       const synthArgs = (pending.args && !pending.args.startsWith('[')) ? pending.args : ''
       const synthText = synthArgs ? `/${pending.command} ${synthArgs}` : `/${pending.command}`
       await sendText(sock, from, `✅ Ejecutando *${synthText}*...`, [sender], 'menu')
-      // Emitir internamente como un nuevo mensaje de comando
+      // Emitir internamente como un nuevo mensaje de comando, PRESERVANDO el
+      // contextInfo original (mentions, quoted, etc.) para que las @ mantengan
+      // su JID real (sin esto, "@Montoya" en texto no se resuelve a su número).
+      const originalCtx = msg.message?.extendedTextMessage?.contextInfo
+                       || pending.originalContextInfo
+                       || {}
       sock.ev.emit('messages.upsert', {
-        messages: [{ ...msg, key: { ...msg.key, id: `synth_${Date.now()}_${Math.random().toString(36).slice(2,8)}` }, message: { conversation: synthText }, messageTimestamp: Math.floor(Date.now()/1000) }],
+        messages: [{
+          ...msg,
+          key: { ...msg.key, id: `synth_${Date.now()}_${Math.random().toString(36).slice(2,8)}` },
+          message: {
+            extendedTextMessage: {
+              text: synthText,
+              contextInfo: originalCtx,
+            },
+          },
+          messageTimestamp: Math.floor(Date.now()/1000),
+        }],
         type: 'notify'
       })
       return
@@ -6132,6 +6143,25 @@ if (chatMsg && !ownMessage && chatMsg.length >= 4) {
   const intent = validateIntent(rawIntent, KNOWN_COMMANDS)
   if (intent) {
     const dangerCommands = new Set(['kick','banear','tempban','cerrargrupo','promote','demote','eliminargrupo'])
+    // Helper para emitir el synth preservando mentions del mensaje original
+    const emitSynth = (synthText) => {
+      const originalCtx = msg.message?.extendedTextMessage?.contextInfo || {}
+      sock.ev.emit('messages.upsert', {
+        messages: [{
+          ...msg,
+          key: { ...msg.key, id: `synth_${Date.now()}_${Math.random().toString(36).slice(2,8)}` },
+          message: {
+            extendedTextMessage: {
+              text: synthText,
+              contextInfo: originalCtx,
+            },
+          },
+          messageTimestamp: Math.floor(Date.now()/1000),
+        }],
+        type: 'notify'
+      })
+    }
+
     if (!dangerCommands.has(intent.command) && intent.args && intent.args.length > 0 && !intent.args.startsWith('[')) {
       // Si el usuario pidió audio (en cualquier forma), marcar al sender
       if (wantsAudioReply(chatMsg)) {
@@ -6141,21 +6171,39 @@ if (chatMsg && !ownMessage && chatMsg.length >= 4) {
       // Comando seguro con args claros — ejecutar directamente sin pedir confirmación
       const synthText = `/${intent.command} ${intent.args}`
       await sendText(sock, from, `🎯 Entendido, ejecutando *${synthText}*...`, [sender], 'menu')
-      sock.ev.emit('messages.upsert', {
-        messages: [{ ...msg, key: { ...msg.key, id: `synth_${Date.now()}_${Math.random().toString(36).slice(2,8)}` }, message: { conversation: synthText }, messageTimestamp: Math.floor(Date.now()/1000) }],
-        type: 'notify'
+      emitSynth(synthText)
+      return
+    } else if (dangerCommands.has(intent.command) && intent.args && intent.args.length > 0 && !intent.args.startsWith('[')) {
+      // Comando peligroso CON args (ej: tempban @user 10m) — pedir confirmación
+      // (el comando verifica admin internamente, así que es seguro)
+      const wantsAudio = wantsAudioReply(chatMsg)
+      pendingIntents.set(safeNormalizeJid(sender), {
+        ...intent,
+        wantsAudio,
+        ts: Date.now(),
+        originalContextInfo: msg.message?.extendedTextMessage?.contextInfo || {},
       })
+      await sock.sendMessage(from, {
+        text: `🤔 Entendido — quieres ejecutar:\n*/${intent.command} ${intent.args}*\n\n⚠️ Comando peligroso. Responde *sí* para confirmar o *no* para cancelar.`,
+        mentions: [sender]
+      }, sendOptions())
       return
     } else if (dangerCommands.has(intent.command)) {
+      // Comando peligroso pero sin args claros
       await sock.sendMessage(from, {
-        text: `⚠️ Eso suena a */${intent.command}* que es un comando peligroso. Escríbelo tú directamente si estás seguro.`,
+        text: `⚠️ Eso suena a */${intent.command}* pero no pude identificar quién es el target. Escríbelo tú directamente.`,
         mentions: [sender]
       }, sendOptions())
       return
     } else {
       // Guardar si el usuario pidió audio para que al confirmar se respete
       const wantsAudio = wantsAudioReply(chatMsg)
-      pendingIntents.set(safeNormalizeJid(sender), { ...intent, wantsAudio, ts: Date.now() })
+      pendingIntents.set(safeNormalizeJid(sender), {
+        ...intent,
+        wantsAudio,
+        ts: Date.now(),
+        originalContextInfo: msg.message?.extendedTextMessage?.contextInfo || {},
+      })
       await sock.sendMessage(from, {
         text: `🤔 Suena a que quieres */${intent.command}*${wantsAudio ? ' (en audio)' : ''}\nResponde *sí* para ejecutarlo o *no* para ignorar.`,
         mentions: [sender]
