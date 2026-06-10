@@ -143,38 +143,67 @@ function detectCommandIntent(text, knownCommands) {
   if (m) return { command: 'sticker', args: '' }
 
   // ── TEMPBAN / KICK ── conjugaciones de sacar/expulsar/kickear/etc.
-  // Acepta: saca, saques, sacar, saquen, sacarlo, sacale, expulsa, expulses,
-  //         expulsar, kicke[ao], kickear, kickea, patea, patear, echa, echar,
-  //         bota, botar, fuera, tempban
-  // Pattern: VERBO + (a)? + @target + ... + (por|durante|de) N (min|h|d)
-  const KICK_VERB_RE = /\b(?:sac(?:a|ar|as|o|en|es|ame|alo|arme|arlo|arla|arles|alos|aselo)?|saqu(?:e|es|en|emos|émelo|alo)?|saqu[eé]me|saqu[eé]nlo|exp[uú]ls[aeáé](?:r|s|n|do|me|rl[ao]|rles|mos)?|kick(?:e(?:[aoeá](?:r|s|n|me|do|rlo|rla)?|me|lo|la|rlo|rla)?|ear|eas|ean|ee|ees|een)?|pate(?:[aeoáé](?:r|s|n|me|do|rlo|rla)?)?|ech(?:[aeoáé](?:r|s|n|me|do|rlo|rla)?)?|bot(?:[aeoáé](?:r|s|n|me|do|rlo|rla)?)?|fuera|tempban[ea]?)\b/i
-  // Buscar el match completo (verbo + target opcional + duracion opcional)
-  // Primero verificar que haya un verbo de kick en el mensaje
+  //
+  // ⚠️ IMPORTANTE: las raíces como 'sac', 'saqu', 'pate', 'ech', 'bot' NO deben
+  // matchear solas (sin sufijo conjugado). "bot" es el bot mismo. "sac" no es
+  // nada. Por eso TODAS las raíces requieren AL MENOS un sufijo conjugado.
+  // Solo "kick", "fuera", "tempban" pueden ir solos.
+  const KICK_VERB_RE = /\b(?:sac(?:a|ar|as|o|en|es|ame|alo|arme|arlo|arla|arles|alos|aselo)|saqu(?:e|es|en|emos|émelo|alo|emos|éme|énlo)|exp[uú]ls(?:[aeáé](?:r|s|n|do|me|rl[ao]|rles|mos)?)|kicke(?:[aoeá](?:r|s|n|me|do|rlo|rla)?|me|lo|la|rlo|rla)?|kick(?:ear|eas|ean|ee|ees|een)?|pate(?:[aeoáé](?:r|s|n|me|do|rlo|rla)?)|ech(?:[aeoáé](?:r|s|n|me|do|rlo|rla)?)|bot(?:[aeoáé](?:r|s|n|me|do|rlo|rla)?)|fuera\s+(?:de|del)|tempban[ea]?)\b/i
+
+  // Lista negra: palabras que NO son targets válidos aunque queden capturadas
+  // (pronombres, artículos, conectores)
+  const TARGET_BLACKLIST = new Set([
+    'que', 'qué', 'el', 'la', 'los', 'las', 'un', 'una', 'unos', 'unas',
+    'al', 'a', 'de', 'del', 'con', 'sin', 'por', 'para', 'en', 'sobre',
+    'este', 'esta', 'estos', 'estas', 'ese', 'esa', 'esos', 'esas',
+    'aquel', 'aquella', 'aquellos', 'aquellas', 'eso', 'esto', 'aquello',
+    'mi', 'tu', 'su', 'mis', 'tus', 'sus', 'nuestro', 'nuestra',
+    'yo', 'tú', 'vos', 'él', 'ella', 'nosotros', 'ustedes', 'ellos', 'ellas',
+    'me', 'te', 'se', 'nos', 'os', 'le', 'les', 'lo',
+    'algo', 'nada', 'alguien', 'nadie', 'algun', 'algún', 'alguna',
+    'todo', 'todos', 'toda', 'todas', 'mucho', 'mucha', 'poco', 'poca',
+    'cualquier', 'cualquiera', 'otro', 'otra', 'otros', 'otras',
+    'aquí', 'allí', 'ahí', 'allá', 'acá', 'hoy', 'ahora', 'luego', 'después',
+    'opina', 'opinas', 'piensa', 'piensas', 'sabes', 'conoces', 'crees',
+    'es', 'son', 'está', 'estoy', 'estamos', 'tiene', 'tienen', 'tengo',
+    'va', 'vas', 'vamos', 'voy', 'hace', 'haces', 'hacen', 'hago',
+    'meta', 'ia', 'ai',
+  ])
+
   if (KICK_VERB_RE.test(t)) {
     // Extraer el target después del verbo (puede tener "a" o "al" antes)
-    const targetMatch = t.match(/(?:sac\w*|saqu\w*|exp[uú]ls\w*|kick\w*|pate\w*|ech\w*|bot\w*|fuera|tempban\w*)\s+(?:a(?:l\s+|\s+)?|al\s+)?@?(\S+?)(?:[\s,.!?]|$)/i)
+    const targetMatch = t.match(/(?:sac(?:a|ar|as|o|en|es|ame|alo|arme|arlo|arla|arles|alos|aselo)|saqu(?:e|es|en|emos|émelo|alo|éme|énlo)|exp[uú]ls\w+|kicke\w*|kick\w*|pate\w+|ech\w+|bot\w+|fuera\s+(?:de|del)|tempban\w*)\s+(?:a(?:l\s+|\s+)?|al\s+)?(@?\S+?)(?:[\s,.!?]|$)/i)
     // Y la duracion (opcional)
-    const durMatch = t.match(/\b(?:por|durante|de)?\s*(\d{1,3})\s*(s|seg|segundos?|m|min|minutos?|h|hr|horas?|d|d[ií]as?)\b/i)
+    const durMatch = t.match(/\b(?:por|durante|de)\s+(\d{1,3})\s*(s|seg|segundos?|m|min|minutos?|h|hr|horas?|d|d[ií]as?)\b/i)
     // Y si menciona "vuelvas/luego/despues/lo metas/incluye" → reintegrar
     const reintegrarRe = /(?:y\s+(?:luego|despu[eé]s|despues|al\s+rato)?\s*(?:lo|la)?\s*(?:metas?|met[eé]|incluye|incluy[aá]s|agrega(?:s|lo|la)?|reincorpor|vuelv[aoe]s?|reintegra)|(?:vuelv[aoe]s?|vuelve)\s+(?:a\s+meter)?|y\s+(?:lo|la)\s+vuelv\w+|al\s+rato\s+lo\s+(?:metas?|vuelv\w+))/i
     const wantsReintegrar = reintegrarRe.test(t)
 
     if (targetMatch && targetMatch[1]) {
-      const target = targetMatch[1].replace(/[^\d@a-záéíóúñ]/gi, '')
-      if (target.length >= 2) {
-        const fullTarget = target.startsWith('@') ? target : '@' + target
-        // Con duracion → /tempban
-        if (durMatch) {
-          const unit = (durMatch[2] || 'm').toLowerCase()
-          const unitShort = unit[0] === 'h' ? 'h' : unit[0] === 'd' ? 'd' : unit[0] === 's' ? 's' : 'm'
-          return { command: 'tempban', args: `${fullTarget} ${durMatch[1]}${unitShort}`.slice(0, 80) }
+      // Preservamos el @ del texto original para distinguir menciones reales
+      const rawTarget = targetMatch[1].replace(/[^\d@a-záéíóúñ]/gi, '').toLowerCase()
+      const targetCleanForCheck = rawTarget.replace(/^@/, '')
+      if (TARGET_BLACKLIST.has(targetCleanForCheck)) {
+        // pronombre/artículo/palabra vacía — NO disparar
+      } else if (targetCleanForCheck.length >= 2) {
+        const looksLikeMention = rawTarget.startsWith('@')
+        const looksLikeNumber = /^\d{7,}$/.test(targetCleanForCheck)
+        // Exigir: @-mención real, o número largo, o que haya duración explícita.
+        // Sin esto, "saca esto" → /kick @esto, lo que es ridículo.
+        if (!looksLikeMention && !looksLikeNumber && !durMatch) {
+          // Sin señal clara — NO es un kick legítimo
+        } else {
+          const fullTarget = looksLikeMention ? rawTarget : '@' + targetCleanForCheck
+          if (durMatch) {
+            const unit = (durMatch[2] || 'm').toLowerCase()
+            const unitShort = unit[0] === 'h' ? 'h' : unit[0] === 'd' ? 'd' : unit[0] === 's' ? 's' : 'm'
+            return { command: 'tempban', args: `${fullTarget} ${durMatch[1]}${unitShort}`.slice(0, 80) }
+          }
+          if (wantsReintegrar) {
+            return { command: 'tempban', args: `${fullTarget} 10m`.slice(0, 80) }
+          }
+          return { command: 'kick', args: fullTarget }
         }
-        // Con "y métalo de vuelta" pero sin duracion → /tempban con default 10m
-        if (wantsReintegrar) {
-          return { command: 'tempban', args: `${fullTarget} 10m`.slice(0, 80) }
-        }
-        // Solo "saca a X" sin duracion ni reintegrar → /kick
-        return { command: 'kick', args: fullTarget }
       }
     }
   }
