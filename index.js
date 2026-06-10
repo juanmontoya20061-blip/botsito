@@ -2021,10 +2021,8 @@ async function announceAdminDelete(sock, groupJid, originalMsg, deleterJid) {
   else if (hasSticker) tipoStr = '🌟 sticker'
   else if (hasDoc) tipoStr = '📄 documento'
 
-  // Construir mensaje principal
-  const mentions = [authorJid, deleterJid].filter(j => j && j !== authorJid || j === deleterJid)
-    .concat([authorJid].filter(Boolean))
-  const uniqueMentions = [...new Set(mentions.filter(Boolean))]
+  // Construir lista de menciones (simple, sin lógica retorcida)
+  const uniqueMentions = [...new Set([authorJid, deleterJid].filter(Boolean))]
 
   const cabeza = `🚨 *MENSAJE BORRADO POR ADMIN*\n\n` +
                  `👮 *Admin:* ${deleterDisplay.startsWith('@') ? deleterDisplay : `${deleterDisplay} (@${deleterKey})`}\n` +
@@ -2032,25 +2030,31 @@ async function announceAdminDelete(sock, groupJid, originalMsg, deleterJid) {
                  `📦 *Tipo:* ${tipoStr}\n` +
                  `🕐 *Hora original:* ${new Date(originalMsg.messageTimestamp ? originalMsg.messageTimestamp * 1000 : Date.now()).toLocaleString('es-CO', { timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })}`
 
+  console.log(`📢 announceAdminDelete: enviando anuncio a ${groupJid.slice(-15)}, tipo=${tipoStr}, mentions=${uniqueMentions.length}`)
+
   // Mostrar contenido
-  if (text) {
-    const truncated = text.length > 800 ? text.slice(0, 800) + '...' : text
-    await sock.sendMessage(groupJid, {
-      text: `${cabeza}\n\n💭 *Contenido:*\n_"${truncated}"_`,
-      mentions: uniqueMentions,
-    }).catch(e => console.log('Error mandando announceAdminDelete texto:', e.message))
-  } else if (!hasImage && !hasVideo && !hasAudio && !hasSticker && !hasDoc) {
-    // Mensaje desconocido o sin texto detectable
-    await sock.sendMessage(groupJid, {
-      text: `${cabeza}\n\n💭 _(sin contenido textual recuperable)_`,
-      mentions: uniqueMentions,
-    }).catch(() => {})
-  } else {
-    // Solo header — el media va aparte abajo
-    await sock.sendMessage(groupJid, {
-      text: cabeza,
-      mentions: uniqueMentions,
-    }).catch(() => {})
+  try {
+    if (text) {
+      const truncated = text.length > 800 ? text.slice(0, 800) + '...' : text
+      await sock.sendMessage(groupJid, {
+        text: `${cabeza}\n\n💭 *Contenido:*\n_"${truncated}"_`,
+        mentions: uniqueMentions,
+      })
+    } else if (!hasImage && !hasVideo && !hasAudio && !hasSticker && !hasDoc) {
+      await sock.sendMessage(groupJid, {
+        text: `${cabeza}\n\n💭 _(sin contenido textual recuperable)_`,
+        mentions: uniqueMentions,
+      })
+    } else {
+      await sock.sendMessage(groupJid, {
+        text: cabeza,
+        mentions: uniqueMentions,
+      })
+    }
+    console.log(`✅ Anuncio de borrado enviado correctamente`)
+  } catch (e) {
+    console.log(`❌ Error enviando anuncio de borrado: ${e.message}`)
+    console.log(`   stack: ${e.stack?.split('\n').slice(0,4).join(' | ')}`)
   }
 
   // Re-enviar media (imagen/video/audio/sticker/doc)
@@ -5957,10 +5961,18 @@ let msgType = Object.keys(msg.message).find(k => !WRAPPER_KEYS.includes(k)) || O
 
 // ── ANTI-DELETE: capturar mensajes ANTES de procesarlos ──
 // Guardamos TODOS los mensajes (incluso del bot) para poder anunciarlos
-// si los borran. Antes solo guardábamos los ajenos, así que cuando un admin
-// borraba un mensaje DEL BOT no podíamos mostrarlo.
+// si los borran. Sin esto el bot no puede mostrar el mensaje original
+// que un admin acaba de eliminar.
 if (msg.key && msg.message && msgType !== 'protocolMessage') {
   rememberMessage(msg)
+}
+
+// ── LOG TEMPRANO de protocolMessage ──
+// Para poder ver si los eventos de borrado nos están llegando del todo
+if (msgType === 'protocolMessage') {
+  const protoType = msg.message.protocolMessage?.type
+  const protoId = msg.message.protocolMessage?.key?.id
+  console.log(`🔔 protocolMessage recibido: type=${protoType} protoId=${protoId?.slice(-8)} from=${chatJidFromMessage(msg)?.slice(-15)} bufSize=${messageBuffer.size}`)
 }
 
 // ── DETECTAR BORRADO (protocolMessage type=0 = REVOKE) ──
