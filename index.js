@@ -3614,7 +3614,7 @@ const KNOWN_COMMANDS = new Set([
 'adivina','ahorcado','letra','numero','concurso','acertijo','misterio','categoria','miedo','bloquear','desbloquear',
   'clima','chiste','curiosidad','fact','consejo','horoscopo','frase','insulto','elogio','marry','divorce','family','aceptar','rechazar',
   'modo18on','modo18off',
-  'menucompleto','menufull',
+  'menucompleto','menufull','menu1','menu2',
   'deeproast','antispamon','antispamoff',
   'personalidad','godmode','botoffhere','botonhere','desactivar','activar',
   'roastbattle','titulos','antiaburrimiento',
@@ -7345,6 +7345,34 @@ if (chatMsg && !ownMessage) {
     // Si dice claramente "descarga", incluir YouTube en la búsqueda de URL social
     const socialUrl = extractSocialUrl(fullSearchText, explicitDownload)
 
+    // ── ANÁLISIS DE COMPARTIDOS — múltiples URLs en el mismo mensaje/reply ──
+    const allSocialLinks = (fullSearchText.match(/https?:\/\/[^\s]+/g) || []).filter(u =>
+      /tiktok\.com|instagram\.com|twitter\.com|x\.com|youtu\.be|youtube\.com|reddit\.com|fb\.watch|facebook\.com/i.test(u)
+    )
+    const wantsCompartidosAnalysis = allSocialLinks.length >= 2 &&
+      /\b(?:analiz[ao]|opin[ae]s?|qu[eé]\s+(?:te\s+)?parece|c[oó]mo\s+(?:se\s+)?ven|val[óo]ra|examina|compartid[ao]s|mi\s+gusto|qu[eé]\s+dice\s+de\s+m[ií])\b/i.test(chatMsg)
+    if (wantsCompartidosAnalysis) {
+      console.log(`🔍 Detectados ${allSocialLinks.length} links — análisis de compartidos`)
+      // Emitir sintético /analizarcompartidos con los links
+      const synthText = `/analizarcompartidos ${detectAnalysisMode(chatMsg)}\n${allSocialLinks.join('\n')}`
+      await sendText(sock, from, `🔍 Detecté ${allSocialLinks.length} links — analizando como tus compartidos...`, [sender], 'menu')
+      sock.ev.emit('messages.upsert', {
+        messages: [{
+          ...msg,
+          key: { ...msg.key, id: `synth_${Date.now()}_${Math.random().toString(36).slice(2,8)}` },
+          message: {
+            extendedTextMessage: {
+              text: synthText,
+              contextInfo: content.extendedTextMessage?.contextInfo || {},
+            },
+          },
+          messageTimestamp: Math.floor(Date.now()/1000),
+        }],
+        type: 'notify'
+      })
+      return
+    }
+
     // ── ANÁLISIS DE PERFIL TikTok/IG ──
     const profileInfo = detectProfileUrl(fullSearchText)
     const wantsProfileAnalysis = profileInfo && /\b(?:analiza|analyze|opin[ae]s?|rate|rev[ií]sa(?:me)?|qu[eé]\s+tal|qu[eé]\s+(?:te\s+)?parece|c[oó]mo\s+(?:se\s+)?ve|val[óo]ra(?:me)?|examina)\b/i.test(chatMsg)
@@ -10185,7 +10213,7 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
 /resumendiario on/off  /admindelete on/off
 
 ━━━━━━━━━━━━━━━━━
-👉 Usa */menucompleto* para ver TODOS los comandos.
+👉 Usa */menu1* (general) o */menu2* (admin/Ache) para ver TODOS los comandos.
 👉 Usa */menufull* (alias).
 🌐 *Página web con todos los comandos:* /ayudaweb`
 
@@ -10194,7 +10222,8 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
  }
 
             // ── MENU COMPLETO ────────────────────────────
- if (comando === 'menucompleto' || comando === 'menufull') {
+ if (comando === 'menucompleto' || comando === 'menufull' || comando === 'menu1' || comando === 'menu2') {
+  const whichMenu = (comando === 'menu1') ? 1 : (comando === 'menu2') ? 2 : 0 // 0 = ambos
   if (isGroup) await ensureGroupMeta() // poblar LID resolver
   const level = botPersonality(sender)
   const levelLabel = {
@@ -10411,8 +10440,10 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
     `/clonarvoz cancelar — Cancela recolección\n` +
     `/hablarcomo @user [texto] — Audio con voz clonada\n` +
     `/deeproast @user nuclear — Roast IA modo nuclear\n` +
-    `_(Solo Ache autoriza premium con /autorizarpremium)_\n\n` +
+    `_(Solo Ache autoriza premium con /autorizarpremium)_\n\n`
 
+  const menuPart2 = (
+    `🤖 *BOTSITO V4 — MENÚ 2/2 (ADMIN + ACHE)*\n\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `⚙️ *MODOS ESPECIALES* — Solo Admins\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
@@ -10583,37 +10614,56 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
     `💻 *Creado por:* @573106013616 \n` +
     `🤖 *Versión:* Botsito V4\n` +
     `━━━━━━━━━━━━━━━━━━━━`
+  )
 
-  // El menú completo excede el límite de WhatsApp (4096 chars).
-  // Lo partimos por secciones (delimitadas por '━━━━') respetando el límite.
-  const MAX_MSG = 3500
-  const sections = menuText.split(/(?=━━━━━━━━━━━━━━━━━━━━\n)/)
-  const chunks = []
-  let current = ''
-  for (const sec of sections) {
-    if ((current + sec).length > MAX_MSG && current) {
-      chunks.push(current)
-      current = sec
-    } else {
-      current += sec
-    }
-  }
-  if (current.trim()) chunks.push(current)
+  // Cierre del part1 con instrucción de ver el part2
+  const menuPart1 = menuText +
+    `\n\n━━━━━━━━━━━━━━━━━━━━\n` +
+    `📑 Para ADMIN + ACHE: */menu2*\n` +
+    `━━━━━━━━━━━━━━━━━━━━`
 
   const mentions = [sender, '573106013616@s.whatsapp.net']
-  for (let i = 0; i < chunks.length; i++) {
-    const label = chunks.length > 1 ? `\n_📑 Parte ${i + 1}/${chunks.length}_` : ''
-    const isLast = i === chunks.length - 1
-    if (i === 0) {
-      // El primero va con GIF (como antes)
-      await sendGif(sock, from, 'menu', chunks[i] + label, mentions).catch(() => {})
-    } else {
-      await sock.sendMessage(from, {
-        text: chunks[i] + label,
-        mentions: isLast ? mentions : [],
-      }, sendOptions()).catch(e => console.log('Error chunk menu:', e.message))
+  const MAX_MSG = 3500
+
+  // Función auxiliar que parte un texto largo por secciones (delimitadas por ━━━)
+  // y los manda en chunks respetando el límite de WhatsApp.
+  async function sendChunkedMenu(text, opts = {}) {
+    const sections = text.split(/(?=━━━━━━━━━━━━━━━━━━━━\n)/)
+    const chunks = []
+    let current = ''
+    for (const sec of sections) {
+      if ((current + sec).length > MAX_MSG && current) {
+        chunks.push(current)
+        current = sec
+      } else {
+        current += sec
+      }
     }
-    if (!isLast) await new Promise(r => setTimeout(r, 400))
+    if (current.trim()) chunks.push(current)
+    for (let i = 0; i < chunks.length; i++) {
+      const isLast = i === chunks.length - 1
+      const label = chunks.length > 1 ? `\n_📑 ${opts.label || 'Parte'} ${i + 1}/${chunks.length}_` : ''
+      if (i === 0 && opts.withGif) {
+        await sendGif(sock, from, 'menu', chunks[i] + label, mentions).catch(() => {})
+      } else {
+        await sock.sendMessage(from, {
+          text: chunks[i] + label,
+          mentions: isLast ? mentions : [],
+        }, sendOptions()).catch(e => console.log('Error chunk menu:', e.message))
+      }
+      if (!isLast) await new Promise(r => setTimeout(r, 400))
+    }
+  }
+
+  if (whichMenu === 1) {
+    await sendChunkedMenu(menuPart1, { withGif: true, label: 'Parte' })
+  } else if (whichMenu === 2) {
+    await sendChunkedMenu(menuPart2, { withGif: false, label: 'Admin/Ache' })
+  } else {
+    // menucompleto / menufull → manda ambos
+    await sendChunkedMenu(menuPart1, { withGif: true, label: 'Parte 1' })
+    await new Promise(r => setTimeout(r, 600))
+    await sendChunkedMenu(menuPart2, { withGif: false, label: 'Parte 2' })
   }
   return
 }
