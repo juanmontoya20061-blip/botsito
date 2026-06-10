@@ -5771,13 +5771,23 @@ if (CONFIG.fastMode) {
 
   try {
     const file = await prepareCachedGifFile(category)
+    // Verificar que el archivo realmente existe y tiene contenido
+    try {
+      const stat = await fs.stat(file)
+      if (!stat.size || stat.size < 1000) throw new Error(`gif file vacío o muy pequeño: ${stat.size}b`)
+    } catch (fileErr) {
+      throw new Error(`gif file inválido (${file}): ${fileErr.message}`)
+    }
     await sendMessageWithTimeout(sock, from, {
       video: { url: file }, caption, gifPlayback: true, mimetype: 'video/mp4', mentions,
     }, sendOptions())
     return true
   } catch (e) {
     console.log(`Error sendGif (${category}):`, e?.message)
-    await sock.sendMessage(from, { text: caption, mentions }, sendOptions()).catch(err => console.log('Error text fallback:', err.message))
+    // Fallback a texto — sí o sí mandar el caption como mínimo
+    if (caption && String(caption).trim()) {
+      await sock.sendMessage(from, { text: caption, mentions }, sendOptions()).catch(err => console.log('Error text fallback:', err.message))
+    }
     return false
   }
 }
