@@ -231,6 +231,11 @@ const sentPlaySongs = new Map()
 // y convierten el resultado a audio si está activo.
 const audioPendingPerSender = new Map()
 
+// Pending state para '/qué opinas de mí' — esperando confirmación de modo
+// userJid → { ts, askedAt }
+const selfOpinionPending = new Map()
+const SELF_OPINION_TTL_MS = 90_000 // 90s para responder
+
 // Timers de shit test (userJid → setTimeout reference)
 const shitTestTimers = new Map()
 const SHIT_TEST_TIMEOUT_MS = 2 * 60 * 1000 // 2 minutos
@@ -8025,6 +8030,54 @@ const botHasPic = await botHasProfilePic(sock)
       }
     } catch {}
 
+    // ── ¿USER PIDE OPINIÓN DE SÍ MISMO? ──
+    // "qué opinas de mí", "cómo me ves", "qué piensas sobre mí", etc.
+    const askingSelfOpinion = /\b(?:qu[eé]\s+(?:opin[aá]s|piensas|crees|me\s+ves|te\s+parezco|te\s+parece\s+yo|sabes\s+de\s+m[ií])|c[oó]mo\s+me\s+ves|c[oó]mo\s+(?:soy|crees\s+que\s+soy)|opina\s+de\s+m[ií]|qu[eé]\s+(?:tal|onda\s+conmigo)|j[uú]zg[aá]me|val[óo]rame|anal[ií]z[aá]me|describeme|descr[ií]beme)\b/i.test(chatMsg)
+    // Detector si especifica modo en la misma frase
+    const wantsFotoMode = /\b(?:foto|fotito|foto\s+de\s+perfil|perfil|imagen\s+(?:de\s+perfil|m[ií]a)|profile|pic|c[oó]mo\s+(?:luzco|me\s+veo)|mi\s+(?:fachada|aspecto|cara|f[ií]sico|apariencia))\b/i.test(chatMsg)
+    const wantsMensajesMode = /\b(?:mensajes|chats|conversaciones|texto|charlas|lo\s+que\s+(?:digo|escribo|hablo))\b/i.test(chatMsg)
+
+    if (askingSelfOpinion) {
+      // Si ya especificó, ir directo
+      if (wantsFotoMode || wantsMensajesMode) {
+        await processSelfOpinion(sock, from, sender, meta, wantsFotoMode ? 'foto' : 'mensajes', senderName)
+        return
+      }
+      // Sino, preguntar
+      selfOpinionPending.set(safeNormalizeJid(sender), { ts: Date.now() })
+      setTimeout(() => selfOpinionPending.delete(safeNormalizeJid(sender)), SELF_OPINION_TTL_MS)
+      const display = getBestDisplayName(sender, { meta })
+      await sock.sendMessage(from, {
+        text: `🤔 *${display}*, ¿basado en qué quieres mi opinión?\n\n📝 *Mensajes* (default) — analizo lo que has escrito\n📸 *Foto* de perfil — analizo cómo te ves\n\nResponde *mensajes* o *foto* (o no respondas y uso *mensajes*).`,
+        mentions: [sender],
+      }, sendOptions())
+      return
+    }
+
+    // ── ¿RESPONDIENDO A LA PREGUNTA "BASADO EN QUÉ"? ──
+    const senderKey = safeNormalizeJid(sender)
+    const pendingOpinion = selfOpinionPending.get(senderKey)
+    if (pendingOpinion && Date.now() - pendingOpinion.ts < SELF_OPINION_TTL_MS) {
+      const respLower = chatMsg.toLowerCase().trim()
+      // Aceptar respuestas cortas
+      if (/^(?:foto|fotito|perfil|imagen|pic|profile|cara|aspecto)/i.test(respLower) || wantsFotoMode) {
+        selfOpinionPending.delete(senderKey)
+        await processSelfOpinion(sock, from, sender, meta, 'foto', senderName)
+        return
+      }
+      if (/^(?:mensajes|chats|texto|conversaciones|charlas|lo\s+que\s+digo)/i.test(respLower) || /\bmensajes?\b/.test(respLower)) {
+        selfOpinionPending.delete(senderKey)
+        await processSelfOpinion(sock, from, sender, meta, 'mensajes', senderName)
+        return
+      }
+      // Otras respuestas → asumir mensajes
+      if (respLower.length < 50) {
+        selfOpinionPending.delete(senderKey)
+        await processSelfOpinion(sock, from, sender, meta, 'mensajes', senderName)
+        return
+      }
+    }
+
     // 🧠 CONOCIMIENTO DE USUARIOS MENCIONADOS
     // Si el chatMsg menciona nombres ("opina de Emily", "qué sabes de Juan"),
     // buscar en la DB de perfiles globales e inyectar info al system prompt.
@@ -12351,6 +12404,118 @@ function markShitTestInterrupted(groupJid, senderKey) {
     if (meta.groupJid === groupJid) {
       meta.interrupted = true
     }
+  }
+}
+
+/**
+ * Procesa la opinión del bot sobre el usuario, en modo 'mensajes' o 'foto'.
+ */
+async function processSelfOpinion(sock, from, sender, meta, mode, senderName) {
+  const display = getBestDisplayName(sender, { meta })
+  const country = detectCountry(sender)
+  const gender = detectGender(display || senderName || '')
+
+  try {
+    if (mode === 'foto') {
+      // Modo foto: descargar perfil pic + vision AI
+      await sock.sendMessage(from, { text: `📸 *Analizando tu foto de perfil...*`, mentions: [sender] }, sendOptions())
+      const url = await sock.profilePictureUrl(sender, 'image').catch(() => null)
+      if (!url) {
+        await sock.sendMessage(from, { text: `😔 *${display}*, no tienes foto de perfil pública.`, mentions: [sender] }, sendOptions())
+        return
+      }
+      const res = await fetch(url)
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const buf = Buffer.from(await res.arrayBuffer())
+      const resized = await sharp(buf).resize(600, 600, { fit: 'inside' }).jpeg({ quality: 85 }).toBuffer()
+      const b64 = resized.toString('base64')
+
+      const sysPrompt = `Eres Botsito, bot colombiano sarcástico con humor negro. Te dan la foto de perfil de un usuario y opinas con tu personalidad.
+
+REGLAS:
+- Sé directo, con humor pero útil
+- Comenta: vibra que proyecta, estilo, expresión, calidad
+- ${gender === 'F' ? 'La persona es MUJER, trátala así' : 'La persona es HOMBRE, trátalo así'}
+- ${country ? `Es de ${country.name}, usa su vibe: ${country.vibe.slice(0,80)}` : ''}
+- Sé conciso: 3-5 oraciones máximo
+- NO inventes detalles que no estén en la foto
+- NO uses "@" ni números
+
+Termina con una nota motivacional o sarcástica breve.`
+
+      const completion = await groqChatWithFallback({
+        model: 'meta-llama/llama-4-scout-17b-16e-instruct',
+        max_tokens: 400,
+        temperature: 0.85,
+        messages: [
+          { role: 'system', content: sysPrompt },
+          { role: 'user', content: [
+            { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${b64}` } },
+            { type: 'text', text: `Opina sobre la foto de perfil de ${display}.` }
+          ]}
+        ]
+      })
+      const reply = sanitizeForAI(completion.choices[0]?.message?.content) || 'No supe qué decir 😏'
+      await sock.sendMessage(from, {
+        text: `📸 *Mi opinión sobre la foto de ${display}:*\n\n${reply}`,
+        mentions: [sender],
+      }, sendOptions())
+      return
+    }
+
+    // Modo mensajes: analizar sus últimos mensajes
+    await sock.sendMessage(from, { text: `📝 *Analizando lo que has escrito...*`, mentions: [sender] }, sendOptions())
+    const userKey = (resolvePhoneJid(sender) || sender).split('@')[0].split(':')[0]
+    const recentMsgs = await storage.loadUserMessages(userKey, 80).catch(() => [])
+    const profile = getUserProfile(sender)
+    const profileMsgs = (profile.recentMessages || []).slice(-30).map(m => m.text)
+    const allMsgs = [...new Set([...recentMsgs.map(m => m.text), ...profileMsgs])].filter(Boolean).slice(0, 80)
+
+    if (allMsgs.length < 3) {
+      await sock.sendMessage(from, {
+        text: `😔 *${display}*, no tengo suficientes mensajes tuyos para opinar.\n\n_Necesito al menos 3 mensajes registrados. Habla más en los grupos donde estoy._`,
+        mentions: [sender],
+      }, sendOptions())
+      return
+    }
+
+    // Custom facts del user (inyectados por Ache si los hay)
+    const facts = await storage.getCustomFacts({ scope: 'user', targetKey: userKey, limit: 30 }).catch(() => [])
+    const factsBlock = facts.length ? '\nInfo extra:\n' + facts.map(f => '• ' + f.content).join('\n') : ''
+
+    const contexto = sanitizeForAI(allMsgs.map(t => `- ${t}`).join('\n').slice(0, 6000))
+
+    const sysPrompt = `Eres Botsito, bot colombiano sarcástico con humor negro. Te dan los mensajes recientes de un usuario y opinas con tu personalidad sobre cómo es como persona.
+
+REGLAS:
+- Análisis honesto pero con humor
+- Comenta: personalidad, intereses, vibra, patrones
+- ${gender === 'F' ? 'La persona es MUJER, trátala así, concuerda en femenino' : 'La persona es HOMBRE, trátalo así'}
+- ${country ? `Es de ${country.name}, usa su vibe: ${country.vibe.slice(0,80)}` : ''}
+- Sé conciso: 4-6 oraciones máximo
+- NO uses "@" ni números
+- Si tienes "Info extra" inyectada, úsala como si fuera conocimiento tuyo
+
+Termina con una nota tipo veredicto o reflexión corta.`
+
+    const completion = await groqChatWithFallback({
+      max_tokens: 500,
+      temperature: 0.85,
+      messages: [
+        { role: 'system', content: sysPrompt },
+        { role: 'user', content: `Opina sobre ${display} basándote en sus mensajes:\n${contexto}${factsBlock}` }
+      ]
+    })
+    let reply = sanitizeForAI(completion.choices[0]?.message?.content) || 'No supe qué decir 😏'
+    reply = reply.replace(/\b\d{7,}\b/g, display)
+
+    await sock.sendMessage(from, {
+      text: `📝 *Mi opinión sobre ${display}* _(basado en ${allMsgs.length} mensajes)_:\n\n${reply}`,
+      mentions: [sender],
+    }, sendOptions())
+  } catch (e) {
+    console.log('Error processSelfOpinion:', e.message)
+    await sock.sendMessage(from, { text: `❌ Hubo un problema generando la opinión: ${e.message.slice(0,100)}` }, sendOptions())
   }
 }
 
