@@ -142,6 +142,18 @@ function detectCommandIntent(text, knownCommands) {
   m = t.match(/(haz|genera|crea|convi[ée]rteme|quiero)\s+(un\s+)?sticker\s+(de\s+)?(la\s+)?(foto|perfil|pp|imagen)\s+de\s+(.+)/i)
   if (m) return { command: 'sticker', args: '' }
 
+  // ── SHIT TEST ──
+  // "hazme un shit test", "lanzame una prueba", "dame un test", "ponme una situacion"
+  if (/\b(?:hazme|lanza(?:me)?|dame|ponme|tira(?:me)?|env[ií]a(?:me)?)\s+(?:un|una|el|la)?\s*(?:shit\s*test|shittest|sht|test\s+social|prueba\s+social|situaci[oó]n)\b/i.test(t)) {
+    return { command: 'shitest', args: '' }
+  }
+  if (/^(?:quiero|necesito)\s+(?:un|una)\s+(?:shit\s*test|shittest|test\s+social|prueba\s+social)\b/i.test(t)) {
+    return { command: 'shitest', args: '' }
+  }
+  if (/\b(?:mis|tus|mi|nuestro)\s+(?:stats|puntaje|score)\s+(?:de|del|del?\s+)?(?:shit\s*test|test|prueba)/i.test(t)) {
+    return { command: 'shitest', args: 'stats' }
+  }
+
   // ── SAVEINFO — guardar info de un user/grupo en la DB (solo Ache lo ejecuta) ──
   // "guarda que emily X", "recuerda que john Y", "guarda info de que a X le gusta Y"
   // "guarda que a Z no le gusta W", "recuerda sobre X que Y"

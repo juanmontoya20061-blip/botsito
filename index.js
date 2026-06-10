@@ -447,6 +447,8 @@ function extractSummarizeQuery(text, hasQuotedDocument, hasQuotedText, youtubeUr
 // ============================================================
 // Las más recientes ARRIBA. Mantener máx 15 para que el mensaje sea legible.
 const RECENT_FEATURES = [
+  { fecha: '2026-06-10', emoji: '🎯', titulo: '/shitest — Juego de tests sociales. 40+ situaciones, respondes y la IA te califica 1-10 con análisis. También en ! y audio.' },
+  { fecha: '2026-06-10', emoji: '📸', titulo: 'Bot manda su foto de perfil cuando se la piden ("mándame tu foto", también en audio).' },
   { fecha: '2026-06-10', emoji: '🔒', titulo: '/saveinfo (solo Ache): inyectar info de cualquier user o grupo en la DB. El bot la usa como conocimiento propio.' },
   { fecha: '2026-06-10', emoji: '🎨', titulo: 'Stickers mejorados: foto LLENA el sticker (no quedan chiquitas con borde) + metadata Botsito V4 / autor.' },
   { fecha: '2026-06-10', emoji: '👤', titulo: '/quien ahora SIEMPRE muestra el username (no el número). Si nunca habló, sí muestra el número.' },
@@ -2187,6 +2189,7 @@ const { indexParticipants: indexLidParticipants, addMapping: addLidMapping, reso
 const elevenlabs = require('./src/voice/elevenlabs')
 const storage = require('./src/data/storage')
 const rag = require('./src/rag')
+const { SHIT_TEST_SCENARIOS } = require('./src/constants/shittests')
 const { ACHE_NUMBER, ACHE_NUMBERS, isAcheJid, ACHE_HOSTILE_COMMANDS } = require('./src/constants/ache')
 const { PERSONALITY_PRESETS } = require('./src/constants/personalities')
 const { PICANTE_RETOS, PICANTE_VERDADES } = require('./src/constants/picante')
@@ -3273,6 +3276,8 @@ const KNOWN_COMMANDS = new Set([
   'landing','web','pagina','webify','landingmod','landingiterar',
   // save-info (solo Ache)
   'saveinfo','guardarinfo','inyectar','recordarsobre','olvidarinfo','borrarinfo',
+  // shit tests
+  'shitest','shittest','sht','prueba',
   // OCULTO del menú a propósito:
   'removeme','sacame','salirme',
 ])
@@ -5751,6 +5756,12 @@ await loadMarriages()
 await loadChatMemory()
 await loadGroupState()
 
+// Seed de shit tests (idempotente — solo inserta los que faltan)
+try {
+  const inserted = await storage.seedShitTests(SHIT_TEST_SCENARIOS)
+  if (inserted > 0) console.log(`🎯 Seed shit tests: ${inserted} escenarios nuevos insertados`)
+} catch (e) { console.log('Seed shit tests falló:', e.message) }
+
 // ── PRELOAD LID MAPPINGS de auth_info/ ──
 // Baileys guarda lid-mapping-<lid>_reverse.json con el teléfono real.
 // Los cargamos al inicio para que el resolver tenga todo lo que ha visto el bot.
@@ -6619,6 +6630,15 @@ if (!ownMessage && text) {
   addToMemory(from, senderRawNumber, text, 'text', groupNameForMemory)
   // También al perfil global del usuario (cross-group memory)
   recordUserMessage(sender, senderName, text, isGroup ? from : '', 'text')
+
+  // ── ¿Está respondiendo a un shit test activo? ──
+  // (Si dispara, devuelve true y procesamos como handled)
+  if (!parsedEarly && !chatMsg && text.length >= 5 && isGroup) {
+    try {
+      const handled = await handleShitTestResponse(sock, from, sender, text, meta)
+      if (handled) return
+    } catch (e) { console.log('Error shit test interceptor (texto):', e.message) }
+  }
 }
 
 // Recolectar samples de voz si el usuario está en modo /clonarvoz iniciar
@@ -6810,6 +6830,11 @@ if (chatMsg && !ownMessage && chatMsg.length >= 4) {
  // ── CHAT CON EL BOT via / ──────────────────────
 if (chatMsg && !ownMessage) {
   console.log(`💬 Chat !: tipo=${type} from=${from.slice(0,20)} prio=${isPriorityGroup} msg="${chatMsg.slice(0,40)}"`)
+  // ── ¿Está respondiendo a un shit test activo? ──
+  try {
+    const handled = await handleShitTestResponse(sock, from, sender, chatMsg, meta)
+    if (handled) return
+  } catch (e) { console.log('Error shit test interceptor:', e.message) }
   try {
     // Si respondió un audio con !, primero verificar si fue una canción que el bot envió
     const quotedStanzaId = content.extendedTextMessage?.contextInfo?.stanzaId
@@ -9887,6 +9912,16 @@ Estado: ${estadoShort}  |  Karma: ${karmaShort}
     `/misstats · /statsuser · /perfildeep — Aliases\n\n` +
 
     `━━━━━━━━━━━━━━━━━━━━\n` +
+    `🎯 *SHIT TESTS — Juego social*\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `/shitest — Empezar test (40+ situaciones)\n` +
+    `/shitest skip — Saltar el actual\n` +
+    `/shitest stats — Tu promedio + mejores/peores notas\n` +
+    `_Aliases: /shittest /sht /prueba_\n` +
+    `_También vía ! y audio: "lanzame un shit test"_\n` +
+    `_Respondes con lo que dirías y la IA te califica 1-10 con análisis._\n\n` +
+
+    `━━━━━━━━━━━━━━━━━━━━\n` +
     `🔒 *MEMORIA INYECTADA — Solo Ache*\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `/saveinfo @user [info] — Guardar info de un user en la DB\n` +
@@ -11266,6 +11301,151 @@ if (comando === 'antidelete') {
   saveGroupState()
   await sendText(sock, from, val === 'on' ? '🚨 Anti-delete ACTIVADO. Voy a chivatear cuando alguien borre su propio mensaje.' : '🚨 Anti-delete DESACTIVADO.', [], 'menu')
   return
+}
+
+// ════════════════════════════════════════════════════════════
+// SHIT TESTS — juego de pruebas sociales
+// El bot lanza una situación, el usuario responde, la IA califica 1-10
+// ════════════════════════════════════════════════════════════
+if (comando === 'shitest' || comando === 'shittest' || comando === 'sht' || comando === 'test' || comando === 'prueba') {
+  if (!storage.usingPg()) {
+    await sock.sendMessage(from, { text: '⚠️ /shitest requiere Postgres activado.' }, sendOptions())
+    return
+  }
+  const sub = (args[0] || '').toLowerCase()
+
+  // Subcomando: stats
+  if (sub === 'stats' || sub === 'puntaje' || sub === 'score') {
+    const userKey = safeNormalizeJid(sender)
+    const stats = await storage.getShitTestStats(userKey)
+    const display = getBestDisplayName(sender, { meta })
+    if (!stats || !stats.total) {
+      await sock.sendMessage(from, { text: `📊 *${display}*, aún no has hecho ningún shit test.\n\nUsa */shitest* para empezar.` }, sendOptions())
+      return
+    }
+    const emoji = stats.avg_score >= 8 ? '👑' : stats.avg_score >= 6 ? '🔥' : stats.avg_score >= 4 ? '😐' : '💀'
+    await sock.sendMessage(from, {
+      text: `📊 *Stats de ${display}*\n\n${emoji} *Promedio:* ${stats.avg_score}/10\n🏆 *Mejor:* ${stats.best_score}/10\n💀 *Peor:* ${stats.worst_score}/10\n📋 *Total respondidos:* ${stats.total}`,
+      mentions: [sender]
+    }, sendOptions())
+    return
+  }
+
+  // Subcomando: skip (saltar el actual)
+  if (sub === 'skip' || sub === 'salto' || sub === 'pasar') {
+    const userKey = safeNormalizeJid(sender)
+    await storage.endShitTestSession(userKey)
+    await sock.sendMessage(from, { text: '⏭️ Test saltado. Usa */shitest* para uno nuevo.' }, sendOptions())
+    return
+  }
+
+  // Default: empezar un test nuevo
+  try {
+    const userKey = safeNormalizeJid(sender)
+    // Excluir los últimos 20 que ya respondió (para no repetir)
+    const pastIds = await storage.getUserPastTestIds(userKey, 20)
+    const test = await storage.getRandomShitTest(pastIds)
+    if (!test) {
+      await sock.sendMessage(from, { text: '😔 No hay tests disponibles. ¿Postgres no tiene la tabla seedeada?' }, sendOptions())
+      return
+    }
+    await storage.startShitTestSession({ userJid: userKey, testId: test.id, groupJid: from })
+    const display = getBestDisplayName(sender, { meta })
+    const diffEmoji = test.difficulty >= 3 ? '🔴' : test.difficulty >= 2 ? '🟡' : '🟢'
+    await sock.sendMessage(from, {
+      text: `🎯 *SHIT TEST PARA ${display.toUpperCase()}*\n\n${diffEmoji} *Categoría:* ${test.category} · *Dificultad:* ${test.difficulty}/3\n\n💬 *Situación:*\n_"${test.scenario}"_\n\n👉 *Responde con lo que dirías en esa situación.*\nTienes 30 minutos.\n\n_(usa /shitest skip para saltarlo)_`,
+      mentions: [sender]
+    }, sendOptions())
+  } catch (e) {
+    console.log('Error /shitest:', e.message)
+    await sock.sendMessage(from, { text: '❌ Error iniciando el test.' }, sendOptions())
+  }
+  return
+}
+
+// Detector de respuestas a sesiones activas. Se ejecuta ANTES del chat con !
+// porque la sesión puede captar respuestas en mensaje normal (sin !).
+async function handleShitTestResponse(sock, from, sender, replyText, meta) {
+  if (!storage.usingPg() || !replyText || replyText.length < 3) return false
+  const userKey = safeNormalizeJid(sender)
+  const session = await storage.getActiveShitTestSession(userKey)
+  if (!session) return false
+  // Solo respuesta en el mismo grupo
+  if (session.group_jid !== from) return false
+  // Ignorar si el reply parece un comando
+  if (/^[/.!]/.test(replyText.trim())) return false
+
+  try {
+    const display = getBestDisplayName(sender, { meta })
+    // Parsear ideal_examples (puede ser string JSON o array)
+    let idealExamples = []
+    try {
+      idealExamples = typeof session.ideal_examples === 'string'
+        ? JSON.parse(session.ideal_examples)
+        : (session.ideal_examples || [])
+    } catch { idealExamples = [] }
+
+    await sock.sendMessage(from, { text: `🎲 *Evaluando respuesta de ${display}...*`, mentions: [sender] }, sendOptions())
+
+    const sysPrompt = `Eres un coach de social skills y dinámicas de seducción. Te dan una situación de "shit test" (prueba social/desafío), una respuesta del usuario, y ejemplos de respuestas ideales. Tu trabajo:
+
+1. Califica la respuesta del usuario del 1 al 10 según estos criterios:
+   - Mantener el frame (no caerse en la prueba)
+   - Humor / inteligencia
+   - Confianza demostrada
+   - Naturalidad (no sonar a libro)
+   - Apropiado al contexto
+
+2. Justifica la nota brevemente
+3. Si la nota es < 8, sugiere UNA respuesta mejor (puede ser una de las ideales o tu propia versión)
+4. Sin moralizar, sin lecciones. Eres directo y un poco sarcástico.
+
+FORMATO DE RESPUESTA (estricto):
+NOTA: X/10
+TIPO: [una palabra: "🔥 frame fuerte" | "😏 jugado" | "🤝 valida demasiado" | "💀 te caíste" | "👑 maestro" | "😐 neutro"]
+ANÁLISIS: [2-3 oraciones máx]
+MEJOR RESPUESTA: [si nota < 8, una alternativa. Si nota >= 8, di "Va bien, así déjala."]
+
+Sé conciso. Sin emojis extras, sin párrafos largos.`
+
+    const userPrompt = `SITUACIÓN: "${session.scenario}"
+
+RESPUESTA DEL USUARIO: "${replyText.trim()}"
+
+EJEMPLOS DE RESPUESTAS BUENAS (referencia):
+${idealExamples.map((e, i) => `${i+1}. ${e}`).join('\n') || '(sin ejemplos)'}
+
+Califica.`
+
+    const completion = await groqChatWithFallback({
+      messages: [
+        { role: 'system', content: sysPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+      max_tokens: 400,
+      temperature: 0.7,
+    })
+    const raw = (completion.choices?.[0]?.message?.content || '').trim()
+    // Extraer la nota
+    const scoreMatch = raw.match(/NOTA:\s*(\d+)\s*\/\s*10/i)
+    const score = scoreMatch ? Math.min(10, Math.max(0, parseInt(scoreMatch[1], 10))) : 5
+    const scoreEmoji = score >= 9 ? '👑' : score >= 7 ? '🔥' : score >= 5 ? '😐' : score >= 3 ? '😬' : '💀'
+
+    // Guardar histórico y cerrar sesión
+    await storage.saveShitTestResponse({
+      userJid: userKey, testId: session.test_id, response: replyText, score, feedback: raw,
+    })
+    await storage.endShitTestSession(userKey)
+
+    await sock.sendMessage(from, {
+      text: `🎯 *RESULTADO de ${display}* ${scoreEmoji}\n\n💬 *Tu respuesta:*\n_"${replyText.trim().slice(0, 200)}"_\n\n${raw}\n\n_Usa /shitest para otra ronda · /shitest stats para tu promedio_`,
+      mentions: [sender],
+    }, sendOptions())
+    return true
+  } catch (e) {
+    console.log('Error evaluando shit test:', e.message)
+    return false
+  }
 }
 
 // ════════════════════════════════════════════════════════════

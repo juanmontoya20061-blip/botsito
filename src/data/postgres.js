@@ -149,6 +149,38 @@ CREATE TABLE IF NOT EXISTS custom_facts (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS custom_facts_scope_target_idx ON custom_facts(scope, target_key);
+
+-- "Shit tests" — situaciones sociales/pruebas que el bot lanza al usuario.
+-- El usuario responde y el bot califica del 1 al 10.
+CREATE TABLE IF NOT EXISTS shit_tests (
+  id BIGSERIAL PRIMARY KEY,
+  scenario TEXT NOT NULL,
+  category TEXT,
+  ideal_examples TEXT,
+  difficulty INTEGER DEFAULT 2,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS shit_tests_cat_idx ON shit_tests(category);
+
+-- Sesiones activas: un test por usuario a la vez
+CREATE TABLE IF NOT EXISTS shit_test_sessions (
+  user_jid TEXT PRIMARY KEY,
+  test_id BIGINT NOT NULL REFERENCES shit_tests(id) ON DELETE CASCADE,
+  group_jid TEXT NOT NULL,
+  started_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Histórico de respuestas (para stats)
+CREATE TABLE IF NOT EXISTS shit_test_history (
+  id BIGSERIAL PRIMARY KEY,
+  user_jid TEXT NOT NULL,
+  test_id BIGINT,
+  response TEXT,
+  score INTEGER,
+  feedback TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS shit_test_history_user_idx ON shit_test_history(user_jid, created_at DESC);
 `
 
 async function ensureSchema() {
@@ -619,6 +651,113 @@ async function pgDeleteCustomFactById(id) {
   } catch { return false }
 }
 
+// ── SHIT TESTS ──
+
+async function pgSeedShitTests(scenarios) {
+  if (!isEnabled() || !scenarios?.length) return 0
+  try {
+    const count = await query(`SELECT COUNT(*)::int AS c FROM shit_tests`)
+    const existing = count?.rows?.[0]?.c || 0
+    if (existing >= scenarios.length) return 0
+    let inserted = 0
+    for (const s of scenarios) {
+      const exists = await query(`SELECT id FROM shit_tests WHERE scenario = $1 LIMIT 1`, [s.scenario])
+      if (exists?.rows?.length) continue
+      await query(
+        `INSERT INTO shit_tests (scenario, category, ideal_examples, difficulty) VALUES ($1,$2,$3,$4)`,
+        [s.scenario, s.category || 'general', JSON.stringify(s.ideal_examples || []), s.difficulty || 2]
+      )
+      inserted++
+    }
+    return inserted
+  } catch (e) { console.log('pgSeedShitTests error:', e.message); return 0 }
+}
+
+async function pgGetRandomShitTest(excludeIds = []) {
+  if (!isEnabled()) return null
+  try {
+    const exclude = excludeIds?.length ? `AND id NOT IN (${excludeIds.map((_,i) => '$'+(i+1)).join(',')})` : ''
+    const res = await query(
+      `SELECT id, scenario, category, ideal_examples, difficulty FROM shit_tests
+       WHERE 1=1 ${exclude}
+       ORDER BY RANDOM() LIMIT 1`,
+      excludeIds || []
+    )
+    return res?.rows?.[0] || null
+  } catch (e) { console.log('pgGetRandomShitTest:', e.message); return null }
+}
+
+async function pgStartShitTestSession({ userJid, testId, groupJid }) {
+  if (!isEnabled()) return false
+  try {
+    await query(
+      `INSERT INTO shit_test_sessions (user_jid, test_id, group_jid) VALUES ($1,$2,$3)
+       ON CONFLICT (user_jid) DO UPDATE SET test_id = EXCLUDED.test_id, group_jid = EXCLUDED.group_jid, started_at = NOW()`,
+      [userJid, testId, groupJid]
+    )
+    return true
+  } catch (e) { console.log('pgStartShitTestSession:', e.message); return false }
+}
+
+async function pgGetActiveShitTestSession(userJid) {
+  if (!isEnabled() || !userJid) return null
+  try {
+    const res = await query(
+      `SELECT s.user_jid, s.test_id, s.group_jid, s.started_at,
+              t.scenario, t.category, t.ideal_examples
+       FROM shit_test_sessions s
+       JOIN shit_tests t ON t.id = s.test_id
+       WHERE s.user_jid = $1
+       AND s.started_at > NOW() - INTERVAL '30 minutes'`,
+      [userJid]
+    )
+    return res?.rows?.[0] || null
+  } catch { return null }
+}
+
+async function pgEndShitTestSession(userJid) {
+  if (!isEnabled() || !userJid) return false
+  try { await query(`DELETE FROM shit_test_sessions WHERE user_jid = $1`, [userJid]); return true }
+  catch { return false }
+}
+
+async function pgSaveShitTestResponse({ userJid, testId, response, score, feedback }) {
+  if (!isEnabled()) return null
+  try {
+    const res = await query(
+      `INSERT INTO shit_test_history (user_jid, test_id, response, score, feedback) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+      [userJid, testId, String(response).slice(0, 1500), Number(score) || 0, String(feedback || '').slice(0, 2000)]
+    )
+    return res?.rows?.[0]?.id || null
+  } catch (e) { console.log('pgSaveShitTestResponse:', e.message); return null }
+}
+
+async function pgGetShitTestStats(userJid) {
+  if (!isEnabled() || !userJid) return null
+  try {
+    const res = await query(
+      `SELECT COUNT(*)::int AS total,
+              ROUND(AVG(score)::numeric, 2)::float AS avg_score,
+              MAX(score) AS best_score,
+              MIN(score) AS worst_score
+       FROM shit_test_history WHERE user_jid = $1`,
+      [userJid]
+    )
+    return res?.rows?.[0] || null
+  } catch { return null }
+}
+
+async function pgGetUserPastTestIds(userJid, limit = 20) {
+  if (!isEnabled() || !userJid) return []
+  try {
+    const res = await query(
+      `SELECT DISTINCT test_id FROM shit_test_history WHERE user_jid = $1 ORDER BY test_id LIMIT $2`,
+      [userJid, limit]
+    )
+    return res?.rows?.map(r => Number(r.test_id)) || []
+  } catch { return [] }
+}
+
 module.exports = {
   isEnabled,
   getPool,
@@ -633,5 +772,7 @@ module.exports = {
   pgAppendUserMessage, pgLoadUserMessages, pgSearchUserMessages, pgCountUserMessages,
   pgInsertDocument, pgGetLatestDocument, pgGetDocumentChunks, pgDeleteDocument,
   pgInsertCustomFact, pgGetCustomFacts, pgDeleteCustomFactsForTarget, pgDeleteCustomFactById, pgCountCustomFacts,
+  pgSeedShitTests, pgGetRandomShitTest, pgStartShitTestSession, pgGetActiveShitTestSession,
+  pgEndShitTestSession, pgSaveShitTestResponse, pgGetShitTestStats, pgGetUserPastTestIds,
   CUSTOM_FACTS_CAP_PER_TARGET,
 }

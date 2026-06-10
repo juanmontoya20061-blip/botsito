@@ -277,5 +277,14 @@ module.exports = {
   appendUserMessage, loadUserMessages, searchUserMessages, countUserMessages,
   insertDocument, getLatestDocument, getDocumentChunks, deleteDocument,
   insertCustomFact, getCustomFacts, deleteCustomFactsForTarget, countCustomFacts,
+  // shit tests
+  seedShitTests: pg.pgSeedShitTests,
+  getRandomShitTest: pg.pgGetRandomShitTest,
+  startShitTestSession: pg.pgStartShitTestSession,
+  getActiveShitTestSession: pg.pgGetActiveShitTestSession,
+  endShitTestSession: pg.pgEndShitTestSession,
+  saveShitTestResponse: pg.pgSaveShitTestResponse,
+  getShitTestStats: pg.pgGetShitTestStats,
+  getUserPastTestIds: pg.pgGetUserPastTestIds,
   usingPg,
 }
