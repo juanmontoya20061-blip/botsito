@@ -5948,11 +5948,18 @@ if (!msg.message) {
   if (_earlyText) console.log(`🔍 DROP[no-msg.message] text="${_earlyText.slice(0,30)}" id=${msg.key?.id?.slice(-8)}`)
   return
 }
-const msgType = Object.keys(msg.message)[0]
+// msgType es la PRIMERA key del message — pero WhatsApp a veces envuelve
+// el contenido real en senderKeyDistributionMessage / messageContextInfo
+// como wrapper de cifrado. En esos casos hay OTRA key con el contenido real.
+// Saltamos esos wrappers para encontrar el tipo real.
+const WRAPPER_KEYS = ['senderKeyDistributionMessage', 'messageContextInfo']
+let msgType = Object.keys(msg.message).find(k => !WRAPPER_KEYS.includes(k)) || Object.keys(msg.message)[0]
 
 // ── ANTI-DELETE: capturar mensajes ANTES de procesarlos ──
-// Guardamos cada mensaje no-propio para poder restaurarlo si lo borran.
-if (msg.key && !msg.key.fromMe && msg.message && msgType !== 'protocolMessage') {
+// Guardamos TODOS los mensajes (incluso del bot) para poder anunciarlos
+// si los borran. Antes solo guardábamos los ajenos, así que cuando un admin
+// borraba un mensaje DEL BOT no podíamos mostrarlo.
+if (msg.key && msg.message && msgType !== 'protocolMessage') {
   rememberMessage(msg)
 }
 
@@ -5963,19 +5970,29 @@ if (msgType === 'protocolMessage') {
     const original = recallMessage(proto.key.id)
     const groupJid = chatJidFromMessage(msg)
     const deleterJid = msg.key.participant || msg.key.remoteJid
+    console.log(`🗑️ DELETE detected: protoId=${proto.key.id?.slice(-8)} group=${groupJid?.slice(-10)} deleter=${deleterJid?.slice(0,15)} originalFound=${!!original}`)
+    if (!original) {
+      console.log(`   ⚠️ no encontré el mensaje original en buffer (probablemente arrancó el bot después de que se envió)`)
+    }
     if (original && isGroupJid(groupJid)) {
-      const settings = getGroupSettings(groupJid)
       // Determinar si el deleter es DISTINTO del autor → admin borrando ajeno
       const authorJid = original.key?.participant || original.key?.remoteJid || ''
       const authorResolved = resolvePhoneJid(authorJid) || authorJid
       const deleterResolved = resolvePhoneJid(deleterJid) || deleterJid
-      const isAdminDelete = !!(deleterResolved && authorResolved &&
-        deleterResolved.split('@')[0].split(':')[0] !== authorResolved.split('@')[0].split(':')[0])
+      const authorKey = authorResolved.split('@')[0].split(':')[0]
+      const deleterKey = deleterResolved.split('@')[0].split(':')[0]
+      // Caso especial: si el autor era el bot (fromMe), siempre cuenta como admin-delete
+      const wasBotAuthor = !!original.key?.fromMe
+      const isAdminDelete = wasBotAuthor || (authorKey && deleterKey && authorKey !== deleterKey)
+      const settings = getGroupSettings(groupJid)
+
+      console.log(`   🔍 authorKey=${authorKey} deleterKey=${deleterKey} wasBotAuthor=${wasBotAuthor} isAdminDelete=${isAdminDelete}`)
 
       if (isAdminDelete) {
-        // ADMIN borró el mensaje de OTRA persona → SIEMPRE anunciar
+        // ADMIN borró el mensaje de OTRA persona (o del bot) → SIEMPRE anunciar
+        console.log(`   ✅ Disparando announceAdminDelete`)
         await announceAdminDelete(sock, groupJid, original, deleterJid).catch(e =>
-          console.log('Error announceAdminDelete:', e.message))
+          console.log('Error announceAdminDelete:', e.message, e.stack?.split('\n').slice(0,3).join(' | ')))
       } else if (settings.antiDelete) {
         // Usuario borrando su propio mensaje + anti-delete ON
         await announceDeletedMessage(sock, groupJid, original, deleterJid).catch(() => {})
@@ -5989,10 +6006,11 @@ if (msgType === 'protocolMessage') {
   return
 }
 
+// Tipos que son SOLO metadata (sin contenido real) — descartar.
+// senderKeyDistributionMessage / messageContextInfo ya los saltamos arriba
+// cuando son WRAPPERS, así que aquí solo descartamos si NO hay otra key con contenido.
 const ignoredTypes = [
   'reactionMessage',
-  'senderKeyDistributionMessage',
-  'messageContextInfo',
   'pollUpdateMessage',
   'encReactionMessage',
 ]
