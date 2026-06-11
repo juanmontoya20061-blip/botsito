@@ -12579,7 +12579,8 @@ if (comando === 'analizarcompartidos' || comando === 'analizacompartidos' || com
     return
   }
   const mode = detectAnalysisMode(argText)
-  const maxLinks = 8
+  const maxLinks = 50           // máx de links manuales a procesar
+  const maxProfilePosts = 50    // máx de posts cuando expandimos un perfil
 
   // ── EXPAND: si alguna URL es de PERFIL (no de video específico),
   // la expandimos a los N posts más recientes del perfil.
@@ -12592,8 +12593,8 @@ if (comando === 'analizarcompartidos' || comando === 'analizacompartidos' || com
     if (isProfile && socialUrls.length === 1) {
       // Solo 1 link y es perfil → expandir a posts recientes
       try {
-        await sock.sendMessage(from, { text: `🔍 *URL de perfil detectada* — bajando últimos ${maxLinks} posts de @${isProfile.username}...` }, sendOptions())
-        const r = await downloadProfileThumbnails(isProfile.url, maxLinks)
+        await sock.sendMessage(from, { text: `🔍 *URL de perfil detectada* — bajando últimos ${maxProfilePosts} posts de @${isProfile.username}...\n_Tarda 1-3 minutos._` }, sendOptions())
+        const r = await downloadProfileThumbnails(isProfile.url, maxProfilePosts)
         if (r?.thumbnails?.length) {
           profilePicsForGrid = r.thumbnails
           console.log(`🔗 Perfil expandido: ${r.thumbnails.length} posts de @${isProfile.username}`)
@@ -12617,8 +12618,9 @@ if (comando === 'analizarcompartidos' || comando === 'analizacompartidos' || com
   const usingProfileExpansion = profilePicsForGrid.length > 0
   const totalItems = usingProfileExpansion ? profilePicsForGrid.length : toProcess.length
 
+  const _eta = usingProfileExpansion ? '1-3 minutos' : (totalItems > 20 ? '2-4 minutos' : '1-2 minutos')
   await sock.sendMessage(from, {
-    text: `🔍 *Analizando ${totalItems} ${usingProfileExpansion ? 'posts del perfil' : `compartido${totalItems > 1 ? 's' : ''}`}...*\nModo: ${mode}\n_Esto puede tomar 1-2 minutos._`
+    text: `🔍 *Analizando ${totalItems} ${usingProfileExpansion ? 'posts del perfil' : `compartido${totalItems > 1 ? 's' : ''}`}...*\nModo: ${mode}\n_Esto puede tomar ${_eta}._`
   }, sendOptions())
 
   try {
@@ -12679,20 +12681,32 @@ if (comando === 'analizarcompartidos' || comando === 'analizacompartidos' || com
       await sock.sendMessage(from, { text: '😔 No pude descargar ninguno de los links que mandaste.' }, sendOptions())
       return
     }
-    // Componer grid
-    const cols = tiles.length <= 4 ? 2 : tiles.length <= 6 ? 3 : tiles.length <= 9 ? 3 : 4
+    // Componer grid — escala automática según cantidad
+    // Para >16 tiles, usamos celdas más pequeñas (200px) para que el grid total no sea gigante
+    const useSmall = tiles.length > 16
+    const cellSize = useSmall ? 200 : 300
+    const cols = tiles.length <= 4 ? 2
+               : tiles.length <= 9 ? 3
+               : tiles.length <= 16 ? 4
+               : tiles.length <= 25 ? 5
+               : tiles.length <= 36 ? 6
+               : 7
     const rows = Math.ceil(tiles.length / cols)
+    // Si los tiles vienen a 300 pero usamos cellSize=200, los re-escalamos
+    const resizedTiles = useSmall
+      ? await Promise.all(tiles.map(t => sharp(t).resize(cellSize, cellSize, { fit: 'cover' }).jpeg().toBuffer().catch(() => t)))
+      : tiles
     const composite = []
-    for (let i = 0; i < tiles.length; i++) {
+    for (let i = 0; i < resizedTiles.length; i++) {
       composite.push({
-        input: tiles[i],
-        top: Math.floor(i / cols) * 300,
-        left: (i % cols) * 300,
+        input: resizedTiles[i],
+        top: Math.floor(i / cols) * cellSize,
+        left: (i % cols) * cellSize,
       })
     }
     const gridBuf = await sharp({
-      create: { width: cols * 300, height: rows * 300, channels: 3, background: { r: 0, g: 0, b: 0 } }
-    }).composite(composite).jpeg({ quality: 80 }).toBuffer()
+      create: { width: cols * cellSize, height: rows * cellSize, channels: 3, background: { r: 0, g: 0, b: 0 } }
+    }).composite(composite).jpeg({ quality: useSmall ? 75 : 80 }).toBuffer()
 
     const sysPrompt = (ANALYSIS_MODE_PROMPTS[mode] || ANALYSIS_MODE_PROMPTS.alfa) + `
 
