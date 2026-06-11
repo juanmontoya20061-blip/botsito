@@ -257,6 +257,25 @@ async function ensureTelegramSchema() {
     personality TEXT NOT NULL DEFAULT 'toxico',
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
+
+  CREATE TABLE IF NOT EXISTS tg_modes (
+    chat_id BIGINT PRIMARY KEY,
+    narrador BOOLEAN DEFAULT FALSE,
+    juez BOOLEAN DEFAULT FALSE,
+    antiaburrimiento BOOLEAN DEFAULT FALSE,
+    dramadetector BOOLEAN DEFAULT FALSE,
+    chaos_until BIGINT DEFAULT 0,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+
+  CREATE TABLE IF NOT EXISTS tg_bets (
+    chat_id BIGINT PRIMARY KEY,
+    question TEXT NOT NULL,
+    options JSONB NOT NULL DEFAULT '[]'::jsonb,
+    bets JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_by BIGINT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
   `
   const p = getPool()
   if (!p) return false
@@ -1123,24 +1142,33 @@ function getTarget(ctx) {
 }
 
 // ── /codigo — Manda el código fuente del bot ──
-bot.command(['codigo', 'sourcecode', 'source', 'mycode'], async (ctx) => {
-  const arg = (ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim() || 'txt').toLowerCase()
+async function handleCodigo(ctx, rawArg = '') {
+  const arg = (rawArg || 'txt').toLowerCase().trim()
   await ctx.replyWithChatAction('upload_document')
   try {
     const code = await fs.readFile(path.join(__dirname, 'telegram-bot.js'), 'utf8')
-    if (arg === 'pdf') {
+
+    // Detección flexible de formato/explicación
+    const isExplica = /^(?:expl[ií]ca(?:me|nos)?|c[oó]mo\s+(?:funcionas|trabajas|est[aá]s\s+hecho|haces\s+\w+|m[ií]rate)|qu[eé]\s+hace)/i.test(arg)
+    const wantsPdf = /\bpdf\b/i.test(arg) && !isExplica
+    const wantsWord = /\b(?:word|docx)\b/i.test(arg) && !isExplica
+
+    if (wantsPdf) {
       const PDFDocument = require('pdfkit')
       const tmp = path.join(os.tmpdir(), `code_${Date.now()}.pdf`)
       const doc = new PDFDocument({ size: 'A4', margin: 40 })
-      doc.pipe(fsSync.createWriteStream(tmp))
+      const stream = fsSync.createWriteStream(tmp)
+      doc.pipe(stream)
       doc.font('Courier').fontSize(8)
       doc.text(code, { width: 520, lineGap: 1 })
       doc.end()
-      await new Promise(r => setTimeout(r, 600))
+      await new Promise(r => stream.on('finish', r))
       const buf = await fs.readFile(tmp)
       await ctx.replyWithDocument(new InputFile(buf, 'botsito-source.pdf'), { caption: '🧾 Código fuente del bot (PDF)' })
       fs.unlink(tmp).catch(() => {})
-    } else if (arg === 'word' || arg === 'docx') {
+      return
+    }
+    if (wantsWord) {
       const { Document, Packer, Paragraph, TextRun } = require('docx')
       const paragraphs = code.split('\n').map(line => new Paragraph({
         children: [new TextRun({ text: line || ' ', font: 'Courier New', size: 16 })],
@@ -1148,28 +1176,39 @@ bot.command(['codigo', 'sourcecode', 'source', 'mycode'], async (ctx) => {
       const docDoc = new Document({ sections: [{ children: paragraphs }] })
       const buf = await Packer.toBuffer(docDoc)
       await ctx.replyWithDocument(new InputFile(buf, 'botsito-source.docx'), { caption: '📄 Código fuente del bot (Word)' })
-    } else if (arg.startsWith('explica')) {
-      const query = arg.replace(/^explica\s*/, '').trim()
-      if (!query) return ctx.reply('Usá: /codigo explica <función o línea>')
+      return
+    }
+    if (isExplica) {
+      // Quitar prefijos para sacar la consulta real
+      const query = arg.replace(/^(?:expl[ií]ca(?:me|nos)?|c[oó]mo\s+(?:funcionas|trabajas|est[aá]s\s+hecho|haces\s+\w+|m[ií]rate)|qu[eé]\s+hace)\s*/i, '').trim() || 'cómo funciona el bot en general'
       const c = await groq.chat.completions.create({
         max_tokens: 800, temperature: 0.4,
         messages: [
-          { role: 'system', content: `Sos un programador que explica código de manera CLARA y didáctica.` },
-          { role: 'user', content: `Explica esto del bot: "${query}"\n\nCódigo del bot:\n${code.slice(0, 12000)}` }
+          { role: 'system', content: `Sos Botsito V4 (creado por Ache). Explicás tu propio código de manera CLARA, didáctica y honesta. Usás un tono cercano, en español colombiano. Si te preguntan cómo funcionás en general, das un resumen ALTO: qué módulos usás (grammy, groq, postgres), qué hace cada comando, etc. Máximo 10 oraciones.` },
+          { role: 'user', content: `Pregunta: "${query}"\n\n--- CÓDIGO DEL BOT (telegram-bot.js, primeros 14k chars) ---\n${code.slice(0, 14000)}` }
         ]
       })
-      await ctx.reply(`💻 *Explicación:*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
-    } else {
-      // TXT por default
-      await ctx.replyWithDocument(new InputFile(Buffer.from(code, 'utf8'), 'telegram-bot.js'), {
-        caption: '💻 Código fuente del bot\n\n_Usá /codigo pdf, /codigo word o /codigo explica <función>_',
-        parse_mode: 'Markdown',
-      })
+      const reply = c.choices[0]?.message?.content?.trim() || 'No pude explicar eso.'
+      const chunks = chunkText(`💻 *Explicación:*\n\n${reply}`, 3800)
+      for (const ch of chunks) {
+        await ctx.reply(ch, { parse_mode: 'Markdown' }).catch(() => ctx.reply(ch))
+      }
+      return
     }
+    // TXT por default
+    await ctx.replyWithDocument(new InputFile(Buffer.from(code, 'utf8'), 'telegram-bot.js'), {
+      caption: '💻 Código fuente del bot\n\n_Usá /codigo pdf, /codigo word o /codigo explica <consulta>_',
+      parse_mode: 'Markdown',
+    })
   } catch (e) {
     console.log('Err codigo:', e.message)
-    await ctx.reply('❌ No pude mandar el código.')
+    await ctx.reply(`❌ No pude mandar el código: ${e.message.slice(0,100)}`)
   }
+}
+
+bot.command(['codigo', 'sourcecode', 'source', 'mycode'], async (ctx) => {
+  const arg = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  await handleCodigo(ctx, arg)
 })
 
 // ── /karma — Karma por chat ──
@@ -2747,6 +2786,241 @@ bot.use(async (ctx, next) => {
   return next()
 })
 
+// ============================================================
+// 🎭 MODOS AUTOMÁTICOS (narrador, juez, antiaburrimiento, dramadetector)
+// ============================================================
+async function getModes(chatId) {
+  const r = await pgQuery(`SELECT * FROM tg_modes WHERE chat_id = $1`, [chatId])
+  return r?.rows?.[0] || {}
+}
+async function setMode(chatId, field, value) {
+  await pgQuery(
+    `INSERT INTO tg_modes (chat_id, ${field}) VALUES ($1, $2)
+     ON CONFLICT (chat_id) DO UPDATE SET ${field} = $2, updated_at = NOW()`,
+    [chatId, value]
+  )
+}
+
+function toggleArg(text) {
+  const arg = text.replace(/^\/\w+(@\w+)?\s*/i, '').trim().toLowerCase()
+  return arg === 'on' || arg === 'true' || arg === '1'
+}
+
+bot.command(['narrador', 'narrator'], async (ctx) => {
+  if (!await isUserAdmin(ctx)) return ctx.reply('🔒 Solo admins.')
+  const v = toggleArg(ctx.message.text)
+  await setMode(ctx.chat.id, 'narrador', v)
+  await ctx.reply(`🎙️ Narrador: *${v ? 'ON 🟢' : 'OFF 🔴'}*\n\n${v ? '_Comentaré algunos mensajes con tono de narrador anime._' : ''}`, { parse_mode: 'Markdown' })
+})
+
+bot.command(['juez', 'judge'], async (ctx) => {
+  if (!await isUserAdmin(ctx)) return ctx.reply('🔒 Solo admins.')
+  const v = toggleArg(ctx.message.text)
+  await setMode(ctx.chat.id, 'juez', v)
+  await ctx.reply(`⚖️ Juez: *${v ? 'ON 🟢' : 'OFF 🔴'}*\n\n${v ? '_Voy a evaluar algunos mensajes y dar veredictos._' : ''}`, { parse_mode: 'Markdown' })
+})
+
+bot.command(['antiaburrimiento', 'wakeup_mode'], async (ctx) => {
+  if (!await isUserAdmin(ctx)) return ctx.reply('🔒 Solo admins.')
+  const v = toggleArg(ctx.message.text)
+  await setMode(ctx.chat.id, 'antiaburrimiento', v)
+  await ctx.reply(`☕ Antiaburrimiento: *${v ? 'ON 🟢' : 'OFF 🔴'}*\n\n${v ? '_Si el chat lleva +30 min sin actividad, voy a despertar el grupo._' : ''}`, { parse_mode: 'Markdown' })
+})
+
+bot.command(['dramadetector', 'drama'], async (ctx) => {
+  if (!await isUserAdmin(ctx)) return ctx.reply('🔒 Solo admins.')
+  const v = toggleArg(ctx.message.text)
+  await setMode(ctx.chat.id, 'dramadetector', v)
+  await ctx.reply(`🔥 Drama detector: *${v ? 'ON 🟢' : 'OFF 🔴'}*\n\n${v ? '_Si detecto pelea/insultos, voy a mediar._' : ''}`, { parse_mode: 'Markdown' })
+})
+
+bot.command(['caos', 'chaos'], async (ctx) => {
+  if (!await isUserAdmin(ctx)) return ctx.reply('🔒 Solo admins.')
+  const min = parseInt((ctx.message.text.match(/(\d+)/) || [])[1] || '10', 10)
+  const until = Date.now() + min * 60 * 1000
+  await pgQuery(
+    `INSERT INTO tg_modes (chat_id, chaos_until) VALUES ($1, $2)
+     ON CONFLICT (chat_id) DO UPDATE SET chaos_until = $2, updated_at = NOW()`,
+    [ctx.chat.id, until]
+  )
+  await ctx.reply(`🌀 *MODO CAOS ACTIVADO por ${min} min.*\n\n_Reacciones aleatorias + comentarios random._`, { parse_mode: 'Markdown' })
+})
+
+// Hook: en cada mensaje de texto, ejecutar acciones automáticas según modos
+bot.on('message:text', async (ctx, next) => {
+  // No interferir con el flujo normal — ejecutamos en background
+  if (ctx.message.text.startsWith('/')) return next ? next() : null
+  if (ctx.chat.type === 'private') return next ? next() : null
+
+  // Disparar acciones automáticas SIN bloquear el handler principal
+  ;(async () => {
+    try {
+      const modes = await getModes(ctx.chat.id)
+      const text = ctx.message.text
+
+      // CAOS — reacciones random + comentarios
+      if (modes.chaos_until && Number(modes.chaos_until) > Date.now()) {
+        const emojis = ['💀','🔥','😈','🤡','🤯','☠️','👀','😭','🤣']
+        if (Math.random() < 0.5) {
+          try { await ctx.api.setMessageReaction(ctx.chat.id, ctx.message.message_id, [{ type: 'emoji', emoji: emojis[Math.floor(Math.random()*emojis.length)] }]) } catch {}
+        }
+      }
+
+      // NARRADOR — 8% probabilidad
+      if (modes.narrador && Math.random() < 0.08) {
+        const c = await groq.chat.completions.create({
+          max_tokens: 100, temperature: 0.95,
+          messages: [
+            { role: 'system', content: `Sos un narrador anime dramático. Generás UNA línea narrativa (1-2 oraciones) sobre lo que alguien dijo. Tono épico, exagerado, gracioso.` },
+            { role: 'user', content: `${ctx.from.first_name} dijo: "${text.slice(0,150)}"` }
+          ]
+        })
+        const line = c.choices[0]?.message?.content?.trim()
+        if (line) await ctx.reply(`📜 _${line}_`, { parse_mode: 'Markdown' }).catch(() => {})
+      }
+
+      // JUEZ — 5% probabilidad
+      if (modes.juez && Math.random() < 0.05) {
+        const c = await groq.chat.completions.create({
+          max_tokens: 100, temperature: 0.85,
+          messages: [
+            { role: 'system', content: `Sos un juez sarcástico. Evaluás lo que alguien dice con un veredicto corto (1-2 oraciones) — culpable/inocente/sospechoso.` },
+            { role: 'user', content: `${ctx.from.first_name}: "${text.slice(0,150)}"` }
+          ]
+        })
+        const line = c.choices[0]?.message?.content?.trim()
+        if (line) await ctx.reply(`⚖️ ${line}`).catch(() => {})
+      }
+
+      // DRAMA DETECTOR — si hay insultos/agresividad
+      if (modes.dramadetector && /\b(?:hijueputa|hp|gonorrea|estupido|idiota|imbecil|maric[oó]n|puta|pendejo|cabr[oó]n)\b/i.test(text)) {
+        // 30% probabilidad de mediar
+        if (Math.random() < 0.3) {
+          const c = await groq.chat.completions.create({
+            max_tokens: 100, temperature: 0.8,
+            messages: [
+              { role: 'system', content: `Sos un mediador con humor. Hay tensión en el chat. Generá UN mensaje breve (1-2 oraciones) que baje la tensión sin ser predicador.` },
+              { role: 'user', content: `Mensaje agresivo: "${text.slice(0,150)}"` }
+            ]
+          })
+          const line = c.choices[0]?.message?.content?.trim()
+          if (line) await ctx.reply(`🕊️ ${line}`).catch(() => {})
+        }
+      }
+    } catch (e) { console.log('Modo auto err:', e.message?.slice(0,50)) }
+  })()
+
+  return next ? next() : null
+})
+
+// Antiaburrimiento scanner — corre cada 5 min
+setInterval(async () => {
+  try {
+    const r = await pgQuery(`SELECT chat_id FROM tg_modes WHERE antiaburrimiento = TRUE`)
+    for (const row of r?.rows || []) {
+      const chatId = Number(row.chat_id)
+      const lastMsg = await pgQuery(`SELECT MAX(ts) as last FROM tg_user_messages WHERE chat_id = $1`, [chatId])
+      const lastTs = lastMsg?.rows?.[0]?.last ? new Date(lastMsg.rows[0].last).getTime() : 0
+      const idle = Date.now() - lastTs
+      if (idle > 30 * 60 * 1000 && idle < 60 * 60 * 1000) {
+        // 30-60 min sin actividad → despertar
+        try {
+          const c = await groq.chat.completions.create({
+            max_tokens: 100, temperature: 1,
+            messages: [
+              { role: 'system', content: `Sos un bot tratando de despertar un chat aburrido. Generá UN mensaje provocador, divertido (1-2 oraciones) que invite a hablar.` },
+              { role: 'user', content: 'Despertá el chat.' }
+            ]
+          })
+          const msg = c.choices[0]?.message?.content?.trim()
+          if (msg) await bot.api.sendMessage(chatId, `☕ ${msg}`).catch(() => {})
+        } catch {}
+      }
+    }
+  } catch {}
+}, 5 * 60 * 1000)
+
+// ============================================================
+// 🎲 APUESTAS de grupo
+// ============================================================
+bot.command(['apuestacrear', 'crearapuesta'], async (ctx) => {
+  if (ctx.chat.type === 'private') return ctx.reply('Solo en grupos.')
+  if (!await isUserAdmin(ctx)) return ctx.reply('🔒 Solo admins.')
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  const parts = text.split('|').map(s => s.trim()).filter(Boolean)
+  if (parts.length < 3) return ctx.reply('Usá: /apuestacrear pregunta | opción1 | opción2 [| op3...]')
+  const [question, ...opts] = parts
+  await pgQuery(`DELETE FROM tg_bets WHERE chat_id = $1`, [ctx.chat.id])
+  await pgQuery(
+    `INSERT INTO tg_bets (chat_id, question, options, created_by) VALUES ($1,$2,$3,$4)`,
+    [ctx.chat.id, question, JSON.stringify(opts.map(o => ({ text: o }))), ctx.from.id]
+  )
+  await ctx.reply(`🎲 *APUESTA ACTIVA*\n\n${question}\n\nOpciones:\n${opts.map((o, i) => `${i+1}. ${o}`).join('\n')}\n\nApostá: /apostar <karma> <#opción>\nEj: /apostar 5 1`, { parse_mode: 'Markdown' })
+})
+
+bot.command(['apostar', 'bet'], async (ctx) => {
+  const r = await pgQuery(`SELECT question, options, bets FROM tg_bets WHERE chat_id = $1`, [ctx.chat.id])
+  if (!r?.rows?.length) return ctx.reply('No hay apuesta activa.')
+  const { question, options: rawOpts, bets: rawBets } = r.rows[0]
+  const opts = typeof rawOpts === 'string' ? JSON.parse(rawOpts) : rawOpts
+  const bets = typeof rawBets === 'string' ? JSON.parse(rawBets) : (rawBets || {})
+  const m = ctx.message.text.match(/(\d+)\s+(\d+)/)
+  if (!m) return ctx.reply('Usá: /apostar <karma> <#opción>')
+  const amount = parseInt(m[1], 10)
+  const choice = parseInt(m[2], 10) - 1
+  if (choice < 0 || choice >= opts.length) return ctx.reply('Opción inválida.')
+  // Verificar karma
+  const karmaR = await pgQuery('SELECT points FROM tg_karma WHERE chat_id = $1 AND user_id = $2', [ctx.chat.id, ctx.from.id])
+  const karma = karmaR?.rows?.[0]?.points || 0
+  if (karma < amount) return ctx.reply(`💸 Solo tenés ${karma} karma.`)
+  // Si ya apostó, sumar
+  if (bets[ctx.from.id]) return ctx.reply('Ya apostaste. Esperá el resultado.')
+  bets[ctx.from.id] = { choice, amount, name: ctx.from.first_name }
+  await changeKarma(ctx.chat.id, ctx.from.id, -amount)
+  await pgQuery(`UPDATE tg_bets SET bets = $1 WHERE chat_id = $2`, [JSON.stringify(bets), ctx.chat.id])
+  await ctx.reply(`✅ Apuesta registrada: ${amount} karma por *${opts[choice].text}*.`, { parse_mode: 'Markdown' })
+})
+
+bot.command(['cerrarapuesta', 'closebet'], async (ctx) => {
+  if (!await isUserAdmin(ctx)) return ctx.reply('🔒 Solo admins.')
+  const r = await pgQuery(`SELECT question, options, bets, created_by FROM tg_bets WHERE chat_id = $1`, [ctx.chat.id])
+  if (!r?.rows?.length) return ctx.reply('No hay apuesta activa.')
+  const { question, options: rawOpts, bets: rawBets, created_by } = r.rows[0]
+  if (ctx.from.id !== Number(created_by) && !isAche(ctx)) return ctx.reply('Solo el creador o Ache pueden cerrarla.')
+  const opts = typeof rawOpts === 'string' ? JSON.parse(rawOpts) : rawOpts
+  const bets = typeof rawBets === 'string' ? JSON.parse(rawBets) : (rawBets || {})
+  const m = ctx.message.text.match(/(\d+)/)
+  if (!m) return ctx.reply('Usá: /cerrarapuesta <#opción ganadora>')
+  const winner = parseInt(m[1], 10) - 1
+  if (winner < 0 || winner >= opts.length) return ctx.reply('Opción inválida.')
+  // Calcular pozo y ganadores
+  const total = Object.values(bets).reduce((s, b) => s + b.amount, 0)
+  const winners = Object.entries(bets).filter(([, b]) => b.choice === winner)
+  const totalWinners = winners.reduce((s, [, b]) => s + b.amount, 0)
+  let lines = [`🎲 *APUESTA CERRADA*\n\n${question}\nGanadora: *${opts[winner].text}*\nPozo total: ${total} karma\n`]
+  if (winners.length === 0) {
+    lines.push('💀 Nadie acertó. Casa se queda con todo.')
+  } else {
+    for (const [uid, b] of winners) {
+      const payout = Math.floor(total * (b.amount / totalWinners))
+      await changeKarma(ctx.chat.id, parseInt(uid, 10), payout)
+      lines.push(`🏆 ${b.name}: +${payout} karma`)
+    }
+  }
+  await pgQuery(`DELETE FROM tg_bets WHERE chat_id = $1`, [ctx.chat.id])
+  await ctx.reply(lines.join('\n'), { parse_mode: 'Markdown' })
+})
+
+bot.command(['apuesta'], async (ctx) => {
+  const r = await pgQuery(`SELECT question, options, bets FROM tg_bets WHERE chat_id = $1`, [ctx.chat.id])
+  if (!r?.rows?.length) return ctx.reply('No hay apuesta activa.')
+  const { question, options: rawOpts, bets: rawBets } = r.rows[0]
+  const opts = typeof rawOpts === 'string' ? JSON.parse(rawOpts) : rawOpts
+  const bets = typeof rawBets === 'string' ? JSON.parse(rawBets) : (rawBets || {})
+  const total = Object.values(bets).reduce((s, b) => s + b.amount, 0)
+  await ctx.reply(`🎲 *APUESTA ACTIVA*\n\n${question}\n\n${opts.map((o, i) => `${i+1}. ${o.text} (${Object.values(bets).filter(b => b.choice === i).reduce((s,b)=>s+b.amount,0)} karma)`).join('\n')}\n\nTotal pozo: ${total} karma\nApuestas: ${Object.keys(bets).length}`, { parse_mode: 'Markdown' })
+})
+
 bot.command(['id', 'chatid'], async (ctx) => {
   await ctx.reply(
     `🆔 *IDs*\n\nChat: \`${ctx.chat.id}\`\nTu user: \`${ctx.from.id}\`\nTipo: ${ctx.chat.type}`,
@@ -2847,7 +3121,17 @@ bot.on(['message:voice', 'message:audio'], async (ctx) => {
       await ctx.reply(`🎙️ _Escuché:_ "${text.slice(0, 200)}"`, { parse_mode: 'Markdown' }).catch(() => {})
     }
 
-    await aiRespondTo(ctx, text, asAudio)
+    // Limpiar mención del bot del texto transcripto
+    const cleanText = text.replace(/^(?:bot(?:sito|cito)?)\s*[,:]?\s*/i, '').trim()
+
+    // Detector de intent también para audio
+    const intent = detectIntent(cleanText)
+    if (intent) {
+      console.log(`🎯 Intent audio detectado: /${intent.cmd}`)
+      return await dispatchIntent(ctx, intent)
+    }
+
+    await aiRespondTo(ctx, cleanText, asAudio)
   } catch (e) {
     console.log('Err audio:', e.message)
   }
@@ -2880,6 +3164,153 @@ async function replyAiResponse(ctx, replyText, asAudio = false) {
   } catch {
     // Fallback texto si TTS falla
     await ctx.reply(replyText)
+  }
+}
+
+// ============================================================
+// 🎯 DETECTOR DE INTENT (para chats sin /)
+// Cuando el user habla naturalmente (con ! / mención / audio), detectamos
+// si quiere ejecutar un comando y lo dispatchamos.
+// ============================================================
+function detectIntent(text) {
+  if (!text) return null
+  const t = text.toLowerCase().trim()
+  let m
+
+  // /codigo — mandar código
+  if (/\b(?:m[aá]nd[ae](?:me)?|p[aá]s[ae](?:me)?|env[ií][ae](?:me)?|dame|comparte(?:me)?|reg[aá]l[ae](?:me)?|mu[eé]str[ae](?:me)?|tira(?:me)?)\s+(?:tu\s+|el\s+)?(?:c[oó]digo|source|sourcecode|c[oó]digo\s+fuente)/i.test(t)) {
+    if (/\bpdf\b/i.test(t)) return { cmd: 'codigo', args: 'pdf' }
+    if (/\b(?:word|docx)\b/i.test(t)) return { cmd: 'codigo', args: 'word' }
+    return { cmd: 'codigo', args: '' }
+  }
+  // /codigo explica
+  if (/\b(?:expl[ií]ca(?:me|nos)?|c[oó]mo\s+funcionas|c[oó]mo\s+trabajas|c[oó]mo\s+est[aá]s\s+hecho|c[oó]mo\s+te\s+hicieron|qu[eé]\s+hace\s+tu\s+(?:c[oó]digo|funci[oó]n))\b/i.test(t)) {
+    return { cmd: 'codigo', args: 'explica ' + t.slice(0, 200) }
+  }
+  // /tarea
+  if (/\b(?:res[uú]elv[ae](?:me)?|res[uú]elve(?:lo|me)?|ay[uú]da(?:me)?\s+con\s+(?:esta|este|la|el)\s+(?:tarea|examen|problema|ejercicio|enunciado)|h[aá]z(?:me)?\s+(?:la\s+)?tarea|examen)\b/i.test(t)) {
+    return { cmd: 'tarea', args: text.slice(0, 200) }
+  }
+  // /analizarcompartidos (prioridad sobre perfil)
+  if (/\b(?:analiza(?:me)?|opina|eval[uú]a|rate|qu[eé]\s+opinas\s+de)\s+(?:mi(?:s)?\s+)?(?:compartido|compartidos|shared|reposts?|reposteos?)/i.test(t)) {
+    return { cmd: 'analizarcompartidos', args: text.slice(0, 200) }
+  }
+  // /analizarperfil
+  if (/\b(?:analiza(?:me)?|opina|eval[uú]a|rate|rateame|qu[eé]\s+opinas\s+de)\s+(?:mi(?:s)?\s+|el\s+|este\s+|tu)?\s*(?:perfil|cuenta|c[uú]enta|insta|instagram|tiktok)\b/i.test(t)) {
+    return { cmd: 'analizarperfil', args: text.slice(0, 200) }
+  }
+  // /shitest
+  if (/\b(?:hazme|lanza(?:me)?|dame|ponme|tira(?:me)?|quiero|necesito|env[ií]a(?:me)?)\s+(?:un|una|el|la)?\s*(?:shit\s*test|shittest|sht|test\s+social|prueba\s+social|situaci[oó]n\s+social)\b/i.test(t)) {
+    return { cmd: 'shitest', args: '' }
+  }
+  // /chiste, /fact, /trivia, /roast, /consejo, /motivacion, /piropo, /frase, /reto, /verdad
+  if (/\b(?:dame|cu[eé]ntame|hazme|tira(?:me)?|env[ií]a(?:me)?)\s+(?:un\s+)?chiste\b/i.test(t)) return { cmd: 'chiste', args: '' }
+  if (/\b(?:dame|cu[eé]ntame|tira(?:me)?)\s+(?:un\s+)?(?:dato|fact|curiosidad)/i.test(t)) return { cmd: 'fact', args: '' }
+  if (/\b(?:dame|hazme|tira(?:me)?|ponme)\s+(?:una?\s+)?trivia\b/i.test(t)) return { cmd: 'trivia', args: '' }
+  if (/\b(?:dame|tira(?:me)?)\s+(?:un\s+)?(?:acertijo|adivinanza)/i.test(t)) return { cmd: 'acertijo', args: '' }
+  if (/\b(?:dame|tira(?:me)?)\s+(?:un\s+)?consejo\b/i.test(t)) return { cmd: 'consejo', args: '' }
+  if (/\b(?:dame|tira(?:me)?|env[ií]ame)\s+(?:un\s+)?piropo\b/i.test(t)) return { cmd: 'piropo', args: '' }
+  if (/\b(?:dame|tira(?:me)?)\s+(?:una?\s+)?frase\b/i.test(t)) return { cmd: 'frase', args: '' }
+  if (/\b(?:dame|tira(?:me)?)\s+(?:un\s+)?reto\b/i.test(t)) return { cmd: 'reto', args: '' }
+  if (/\b(?:dame|tira(?:me)?)\s+(?:una?\s+)?verdad\b/i.test(t)) return { cmd: 'verdad', args: '' }
+  // /motivacion (con tema opcional)
+  if (m = t.match(/\b(?:motiv[aá]me|dame\s+motivaci[oó]n|necesito\s+motivaci[oó]n|motivaci[oó]n\s+(?:sobre|de|para)\s+(.+))\b/i)) {
+    return { cmd: 'motivacion', args: (m[1] || '').slice(0, 100) }
+  }
+  // /horoscopo
+  if (m = t.match(/\bhor[oó]scopo\s+(?:de\s+|para\s+)?(\w+)?\b/i)) {
+    return { cmd: 'horoscopo', args: m[1] || 'random' }
+  }
+  // /clima
+  if (/\b(?:c[oó]mo\s+est[aá]\s+el\s+(?:clima|chat|grupo)|qu[eé]\s+clima|clima\s+del?\s+(?:chat|grupo))\b/i.test(t)) {
+    return { cmd: 'clima', args: '' }
+  }
+  // /imagen
+  if (m = t.match(/\b(?:imagina|gener[aá](?:me)?\s+(?:una?\s+)?imagen|dame\s+una?\s+imagen|cr[eé]a(?:me)?\s+una?\s+imagen|haz(?:me)?\s+una?\s+imagen|dib[uú]jame)\s+(?:de\s+|que\s+sea\s+|donde\s+|con\s+)?(.+)$/i)) {
+    return { cmd: 'imagen', args: m[1].slice(0, 200) }
+  }
+  // /play (música)
+  if (m = t.match(/\b(?:pon(?:me|gas)?|p[oó]neme|pasa(?:me)?|reproduc[eí](?:me)?|busca(?:me)?|m[aá]nda(?:me)?|tira(?:me)?|dame|consegu[ií](?:me|lo|la)?)\s+(?:la\s+canci[oó]n\s+(?:de\s+)?|m[uú]sica\s+(?:de\s+)?|canci[oó]n\s+(?:de\s+)?|tema\s+(?:de\s+)?)(.+)$/i)) {
+    return { cmd: 'play', args: m[1].slice(0, 100) }
+  }
+  // /play (directo)
+  if (m = t.match(/^play\s+(.+)$/i)) {
+    return { cmd: 'play', args: m[1].slice(0, 100) }
+  }
+  // /roast
+  if (/\b(?:roast(?:e[ao])?(?:me)?|insult[ao](?:me)?|hazme\s+(?:un\s+)?roast)\b/i.test(t)) {
+    return { cmd: 'roast', args: '' }
+  }
+  // /resumen
+  if (/\b(?:res[uú]me|resumi(?:me|nos)?|hazme\s+un\s+resumen|resumen\s+del?\s+(?:chat|grupo|conversaci[oó]n))\b/i.test(t)) {
+    return { cmd: 'resumen', args: '' }
+  }
+  // /predecir, /terapia, /historia, /confesar
+  if (/\b(?:pred[ií]ce|predicci[oó]n|qu[eé]\s+va\s+a\s+pasar|adivina\s+el\s+futuro)/i.test(t)) return { cmd: 'predecir', args: '' }
+  if (/\bterapi[ae]\s+(?:grupal|para\s+(?:el\s+)?grupo|de\s+grupo|para\s+nosotros)?/i.test(t)) return { cmd: 'terapia', args: '' }
+  if (/\b(?:hazme|cu[eé]nta(?:me|nos)?|invent[aá])\s+una?\s+historia\b/i.test(t)) return { cmd: 'historia', args: '' }
+  if (/\b(?:confesi[oó]n|confes[aá]me|invent[aá]\s+un\s+secreto)/i.test(t)) return { cmd: 'confesar', args: '' }
+  // /quien
+  if (m = t.match(/\b(?:qui[eé]n\s+es|qu[eé]\s+sabes\s+de|qu[eé]\s+conoces\s+de|cont[aá]me\s+(?:de|sobre)|h[aá]blame\s+(?:de|sobre))\s+([a-záéíóúñ\s]{2,40})/i)) {
+    return { cmd: 'quien', args: m[1].trim() }
+  }
+  // /landing
+  if (m = t.match(/\b(?:hazme|cr[eé]a(?:me)?|gener[aá](?:me)?|necesito)\s+una?\s+(?:landing|p[aá]gina\s+web|web|sitio)\s+(?:de\s+|para\s+)?(.+)$/i)) {
+    return { cmd: 'landing', args: m[1].slice(0, 200) }
+  }
+  // /encuesta
+  if (m = t.match(/\b(?:hazme|crea(?:me)?|gener[aá](?:me)?)\s+una?\s+encuesta/i)) {
+    return { cmd: 'encuesta', args: text.replace(/^.*?encuesta\s*/i, '').slice(0, 300) }
+  }
+  // /voz (TTS)
+  if (m = t.match(/\b(?:di(?:me|gas|le)?|h[aá]bl[ae](?:me)?|usa\s+(?:tu\s+)?voz|en\s+voz\s+alta)\s+(?:que\s+)?(.+)$/i)) {
+    return { cmd: 'voz', args: m[1].slice(0, 300) }
+  }
+  // /descargar (link social)
+  if (extractSocialUrl(text) && /\b(?:desc[aá]rga(?:me)?|baja(?:me)?|guarda(?:me)?|d[oó]wnload)\b/i.test(t)) {
+    return { cmd: 'descargar', args: text }
+  }
+  // /transcribir (reply a audio)
+  if (/\btransc(?:rib[ei]|ipci[oó]n)/i.test(t)) {
+    return { cmd: 'transcribir', args: '' }
+  }
+  // /sticker (reply a foto)
+  if (/\b(?:h[aá]z(?:me)?\s+(?:un\s+)?sticker|conv[ie]rt[ei]r?\s+(?:esto|esta)\s+en\s+sticker)/i.test(t)) {
+    return { cmd: 'sticker', args: '' }
+  }
+  // /dado, /moneda, /8ball, /ppt
+  if (/\btira(?:me)?\s+(?:un\s+)?dado\b/i.test(t)) return { cmd: 'dado', args: '' }
+  if (/\b(?:moneda|cara\s+o\s+sello)\b/i.test(t)) return { cmd: 'moneda', args: '' }
+  if (/\b8\s*ball|bola\s+m[aá]gica\b/i.test(t)) return { cmd: '8ball', args: '' }
+  if (m = t.match(/\bppt\s+(piedra|papel|tijera)/i)) return { cmd: 'ppt', args: m[1] }
+
+  // /mision
+  if (/\b(?:mi\s+misi[oó]n|misi[oó]n\s+(?:del\s+d[ií]a|de\s+hoy)|qu[eé]\s+misi[oó]n)/i.test(t)) {
+    return { cmd: 'mision', args: '' }
+  }
+  // /tienda, /inventario, /karma
+  if (/\b(?:abrir\s+(?:la\s+)?tienda|mostrarme\s+(?:la\s+)?tienda|qu[eé]\s+hay\s+en\s+(?:la\s+)?tienda)\b/i.test(t)) return { cmd: 'tienda', args: '' }
+  if (/\b(?:mi\s+inventario|mostr[aá]me\s+mi\s+inventario|qu[eé]\s+tengo)\b/i.test(t)) return { cmd: 'inventario', args: '' }
+
+  return null
+}
+
+// Helper para "ejecutar" un intent simulando un comando
+async function dispatchIntent(ctx, intent) {
+  try {
+    // Reescribir text del mensaje y volver a despachar via grammy
+    const fakeText = `/${intent.cmd}${intent.args ? ' ' + intent.args : ''}`
+    // Disparar el comando — simulamos modificando el text del mensaje
+    const original = ctx.message.text
+    ctx.message.text = fakeText
+    // Llamar al dispatcher manualmente: emitimos un nuevo update
+    await bot.handleUpdate({
+      update_id: Date.now(),
+      message: { ...ctx.message, text: fakeText, entities: [{ type: 'bot_command', offset: 0, length: intent.cmd.length + 1 }] }
+    })
+    ctx.message.text = original
+  } catch (e) {
+    console.log('dispatchIntent err:', e.message)
   }
 }
 
@@ -2962,10 +3393,19 @@ bot.on('message:text', async (ctx) => {
   // ── 5. Chat natural — disparadores ──
   if (!startsWithBang && !mentionsBot && !isReplyToBot && !godmode && !allowFreeChat) return
 
-  // Limpiar el ! si lo trae
-  const cleanText = startsWithBang ? text.slice(1).trim() : text
+  // Limpiar el ! si lo trae + quitar mención de "bot/botsito" al inicio
+  let cleanText = startsWithBang ? text.slice(1).trim() : text
+  cleanText = cleanText.replace(/^(?:bot(?:sito|cito)?|@\w+bot)\s*[,:]?\s*/i, '')
   if (!cleanText) return
 
+  // 5a. Detector de intent — si matchea un comando, lo despachamos
+  const intent = detectIntent(cleanText)
+  if (intent) {
+    console.log(`🎯 Intent detectado: /${intent.cmd} ${intent.args.slice(0,40)}`)
+    return await dispatchIntent(ctx, intent)
+  }
+
+  // 5b. Sin intent → chat libre con IA
   const asAudio = wantsAudioReply(cleanText) && !wantsTextReply(cleanText)
   await aiRespondTo(ctx, cleanText, asAudio)
   return
