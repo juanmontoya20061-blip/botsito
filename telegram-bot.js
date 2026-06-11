@@ -4222,16 +4222,25 @@ bot.on('message:text', async (ctx) => {
   cleanText = cleanText.replace(/^(?:bot(?:sito|cito)?|@\w+bot)\s*[,:]?\s*/i, '')
   if (!cleanText) return
 
-  // 5a. Detector de intent — si matchea un comando, lo despachamos
+  // 5a. ¿El user pidió respuesta en audio explícitamente?
+  // Si SÍ, saltamos el dispatcher de comandos y respondemos conversacional en audio.
+  // (Los comandos producen formato media/text que no se convierte limpio a TTS.)
+  const explicitAudio = wantsAudioReply(cleanText)
+  const explicitText = wantsTextReply(cleanText)
+  if (explicitAudio && !explicitText) {
+    console.log(`🎤 Audio explícitamente pedido → bypass intent`)
+    return await aiRespondTo(ctx, cleanText, true)
+  }
+
+  // 5b. Detector de intent — si matchea un comando, lo despachamos
   const intent = detectIntent(cleanText)
   if (intent) {
     console.log(`🎯 Intent detectado: /${intent.cmd} ${intent.args.slice(0,40)}`)
     return await dispatchIntent(ctx, intent)
   }
 
-  // 5b. Sin intent → chat libre con IA
-  const asAudio = wantsAudioReply(cleanText) && !wantsTextReply(cleanText)
-  await aiRespondTo(ctx, cleanText, asAudio)
+  // 5c. Sin intent → chat libre con IA en texto
+  await aiRespondTo(ctx, cleanText, false)
   return
 
   // (Resto antiguo — ya no usado)
