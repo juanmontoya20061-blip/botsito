@@ -3881,6 +3881,435 @@ bot.command(['titulos', 'titles'], async (ctx) => {
   await ctx.reply(`🏆 *TÍTULOS DEL CHAT*\n\n${lines}`, { parse_mode: 'Markdown' })
 })
 
+// ============================================================
+// 🔥 FUNCIONES PELIGROSAS — solo Ache
+// ============================================================
+
+// /nuke — expulsa a TODOS menos Ache y admins
+bot.command(['nuke', 'eliminar_grupo'], async (ctx) => {
+  if (!isAche(ctx)) return ctx.reply('🔒 Solo Ache.')
+  if (ctx.chat.type === 'private') return ctx.reply('Solo en grupos.')
+  if (!await ensureBotIsAdmin(ctx)) return ctx.reply('Necesito ser admin.')
+  // Confirmación previa
+  const conf = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim().toLowerCase()
+  if (conf !== 'confirmar') {
+    return ctx.reply('⚠️ *PELIGRO:* /nuke expulsa a TODOS los miembros del grupo (menos vos y los admins).\n\nUsá: */nuke confirmar* para proceder.', { parse_mode: 'Markdown' })
+  }
+  await ctx.reply('💥 *NUKE iniciado...*', { parse_mode: 'Markdown' })
+  // Obtener todos los users del grupo (los que el bot ha visto)
+  const r = await pgQuery(
+    `SELECT DISTINCT u.user_id, u.first_name FROM tg_user_messages m
+     JOIN tg_users u ON u.user_id = m.user_id WHERE m.chat_id = $1`,
+    [ctx.chat.id]
+  )
+  let kicked = 0, failed = 0
+  for (const row of r?.rows || []) {
+    const uid = Number(row.user_id)
+    if (uid === ACHE_TG_ID || uid === ctx.me.id) continue
+    try {
+      const m = await ctx.api.getChatMember(ctx.chat.id, uid).catch(() => null)
+      if (m?.status === 'administrator' || m?.status === 'creator') continue
+      await ctx.api.banChatMember(ctx.chat.id, uid)
+      await ctx.api.unbanChatMember(ctx.chat.id, uid)
+      kicked++
+    } catch { failed++ }
+    await new Promise(r => setTimeout(r, 400))
+  }
+  await ctx.reply(`💥 *NUKE completado:* ${kicked} expulsados, ${failed} fallaron.`, { parse_mode: 'Markdown' })
+})
+
+// /raid — manda N mensajes random al grupo
+bot.command(['raid'], async (ctx) => {
+  if (!isAche(ctx)) return ctx.reply('🔒 Solo Ache.')
+  const n = Math.min(20, Math.max(1, parseInt(ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim(), 10) || 5))
+  const messages = [
+    '🌀 RAID INICIADO 🌀', '💥💥💥', '⚡ Botsito attacks ⚡', '🔥 Caos al máximo 🔥',
+    '👻 Aparezco y desaparezco 👻', '🎭 Drama en el chat 🎭', '🤖 BEEP BOOP 🤖',
+    '💀 Skull emoji incoming 💀', '🌟 Star power 🌟', '⚔️ Ataque crítico ⚔️',
+    '🎲 Random as fuck 🎲', '🦾 Cyborg mode 🦾', '🚀 To the moon 🚀',
+    '🎯 Target lock 🎯', '🧠 Big brain 🧠', '🔮 Magia oscura 🔮',
+    '🎪 Circo del chat 🎪', '🥷 Ninja attack 🥷', '🐉 Dragón aparece 🐉',
+  ]
+  for (let i = 0; i < n; i++) {
+    await ctx.api.sendMessage(ctx.chat.id, messages[Math.floor(Math.random() * messages.length)]).catch(() => {})
+    await new Promise(r => setTimeout(r, 300))
+  }
+})
+
+// /spamcontrol @user — manda N mensajes al user mencionándolo (max 10)
+bot.command(['spamcontrol', 'spam'], async (ctx) => {
+  if (!isAche(ctx)) return ctx.reply('🔒 Solo Ache.')
+  const t = await getTargetResolved(ctx)
+  if (!t?.user_id) return ctx.reply('Reply al user o @username + /spamcontrol')
+  const n = Math.min(10, Math.max(1, parseInt((ctx.message.text.match(/\d+/) || [])[0], 10) || 5))
+  const msgs = [
+    `🔔 ${t.name}, atención`, `💬 ${t.name}, te llamo`, `🚨 ${t.name}, te buscan`,
+    `📢 ${t.name}, mensaje urgente`, `⚡ ${t.name}, despertá`, `🎯 ${t.name}, conectate`,
+    `🌟 ${t.name}, special delivery`, `💌 ${t.name}, te escribo`, `🔥 ${t.name}, urgente`,
+  ]
+  for (let i = 0; i < n; i++) {
+    await ctx.api.sendMessage(ctx.chat.id, msgs[i % msgs.length], { reply_parameters: { message_id: ctx.message.message_id } }).catch(() => {})
+    await new Promise(r => setTimeout(r, 600))
+  }
+})
+
+// ============================================================
+// 🤖 AUTO-ROAST aleatorio (cada N horas, random user activo)
+// ============================================================
+const autoRoastChats = new Set()
+bot.command(['autoroast', 'autoroastrandom'], async (ctx) => {
+  if (!await isUserAdmin(ctx)) return ctx.reply('🔒 Solo admins.')
+  const arg = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim().toLowerCase()
+  if (arg === 'off') {
+    autoRoastChats.delete(ctx.chat.id)
+    return ctx.reply('🔥 Auto-roast: OFF')
+  }
+  autoRoastChats.add(ctx.chat.id)
+  await ctx.reply('🔥 Auto-roast: ON 🟢\n\n_Cada 4 horas roasteo a un user random activo._')
+})
+
+setInterval(async () => {
+  for (const chatId of autoRoastChats) {
+    try {
+      const r = await pgQuery(
+        `SELECT DISTINCT u.first_name FROM tg_user_messages m
+         JOIN tg_users u ON u.user_id = m.user_id
+         WHERE m.chat_id = $1 AND m.ts > NOW() - INTERVAL '2 days' LIMIT 30`,
+        [chatId]
+      )
+      const users = r?.rows || []
+      if (!users.length) continue
+      const victim = users[Math.floor(Math.random() * users.length)].first_name
+      const c = await groq.chat.completions.create({
+        max_tokens: 200, temperature: 1,
+        messages: [
+          { role: 'system', content: 'Generás UN roast random sobre alguien del chat. 2-3 oraciones. Sin ofensa seria.' },
+          { role: 'user', content: `Roastea a ${victim}.` }
+        ]
+      })
+      const msg = c.choices[0]?.message?.content?.trim()
+      if (msg) await bot.api.sendMessage(chatId, `🔥 *AUTO-ROAST*\n\n${msg}`, { parse_mode: 'Markdown' }).catch(() => {})
+    } catch {}
+  }
+}, 4 * 60 * 60 * 1000) // cada 4 horas
+
+// ============================================================
+// 📦 /scrape <perfil> — Descarga todos los posts como ZIP
+// ============================================================
+bot.command(['scrape', 'scrapeperfil'], async (ctx) => {
+  if (!isAche(ctx)) return ctx.reply('🔒 Solo Ache (puede tardar mucho).')
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  const profile = detectProfileUrl(text)
+  if (!profile) return ctx.reply('Usá: /scrape <URL del perfil>')
+  await ctx.reply(`📦 *Scrapeando ${profile.username} (${profile.platform})...*\n_Puede tardar 2-5 minutos._`, { parse_mode: 'Markdown' })
+  try {
+    const yt = await getYtDlp()
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'tg-scrape-'))
+    await yt.execPromise([
+      profile.url,
+      '--no-check-certificates','--no-warnings','--socket-timeout','30',
+      '--user-agent','Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+      '--retries','2','--playlist-end','50',
+      '--format','best[filesize<30M]/best[height<=720]/best',
+      '-o', path.join(dir, '%(playlist_index)s_%(title).40s.%(ext)s'),
+    ], { windowsHide: true, maxBuffer: 1024 * 1024 * 256 })
+    // Zip
+    const JSZip = require('jszip')
+    const zip = new JSZip()
+    const files = await fs.readdir(dir)
+    for (const f of files) {
+      const buf = await fs.readFile(path.join(dir, f))
+      zip.file(f, buf)
+    }
+    const zipBuf = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 6 } })
+    if (zipBuf.length > 49 * 1024 * 1024) {
+      await ctx.reply(`📦 ZIP excede 50MB. Subiendo en partes no implementado. ZIP tiene ${files.length} archivos.`)
+    } else {
+      await ctx.replyWithDocument(new InputFile(zipBuf, `${profile.username}_${profile.platform}.zip`), { caption: `📦 ${files.length} posts de @${profile.username}` })
+    }
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
+  } catch (e) { await ctx.reply(`❌ ${e.message?.slice(0,100)}`) }
+})
+
+// ============================================================
+// 🎭 /clonarchatbot @user (admin) — Bot habla como user por N min
+// ============================================================
+const clonedPersonas = new Map() // chatId -> { userId, name, until, sample }
+bot.command(['clonarchatbot', 'cloneme'], async (ctx) => {
+  if (!await isUserAdmin(ctx) && !isAche(ctx)) return ctx.reply('🔒 Solo admins.')
+  const t = await getTargetResolved(ctx)
+  if (!t?.user_id) return ctx.reply('Reply al user + /clonarchatbot [min]')
+  const m = ctx.message.text.match(/(\d+)/)
+  const mins = m ? Math.min(60, parseInt(m[1], 10)) : 15
+  const msgs = (await pgQuery(`SELECT text FROM tg_user_messages WHERE user_id = $1 ORDER BY ts DESC LIMIT 50`, [t.user_id]))?.rows || []
+  if (msgs.length < 5) return ctx.reply(`Necesito al menos 5 mensajes guardados de ${t.name}.`)
+  const sample = msgs.slice(0, 40).map(m => m.text).join('\n').slice(0, 2500)
+  clonedPersonas.set(ctx.chat.id, { userId: t.user_id, name: t.name, until: Date.now() + mins * 60_000, sample })
+  await ctx.reply(`🎭 Ahora hablo como *${t.name}* por ${mins} min. Cualquier interacción con el bot (!, mención, reply) sale en su estilo.`, { parse_mode: 'Markdown' })
+})
+
+bot.command(['unclonar', 'stopclone'], async (ctx) => {
+  if (!await isUserAdmin(ctx) && !isAche(ctx)) return ctx.reply('🔒 Solo admins.')
+  clonedPersonas.delete(ctx.chat.id)
+  await ctx.reply('🎭 Vuelvo a ser yo.')
+})
+
+// ============================================================
+// 🧠 /leerpensamiento @user — Inventa qué piensa alguien
+// ============================================================
+bot.command(['leerpensamiento', 'pensamiento', 'mind'], async (ctx) => {
+  const t = await getTargetResolved(ctx) || { name: ctx.from.first_name, user_id: ctx.from.id }
+  if (!t.user_id) return ctx.reply('Reply al user + /leerpensamiento')
+  await ctx.replyWithChatAction('typing')
+  const msgs = (await pgQuery(`SELECT text FROM tg_user_messages WHERE user_id = $1 ORDER BY ts DESC LIMIT 20`, [t.user_id]))?.rows || []
+  const sample = msgs.map(m => m.text).join('\n').slice(0, 1500)
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 250, temperature: 1,
+      messages: [
+        { role: 'system', content: `Sos un lector mental. Te dan mensajes de alguien. Inventás qué está pensando AHORA mismo (3-4 oraciones, con humor, atrevido pero no ofensivo).` },
+        { role: 'user', content: `${t.name}\n\nMensajes recientes:\n${sample}` }
+      ]
+    })
+    await ctx.reply(`🧠 *${t.name} está pensando:*\n\n_"${c.choices[0]?.message?.content?.trim()}"_`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 🔮 /futureself <años> — Cómo será el user en N años
+// ============================================================
+bot.command(['futureself', 'futuro'], async (ctx) => {
+  const m = ctx.message.text.match(/(\d+)/)
+  const years = m ? Math.min(50, Math.max(1, parseInt(m[1], 10))) : 10
+  await ctx.replyWithChatAction('typing')
+  const msgs = (await pgQuery(`SELECT text FROM tg_user_messages WHERE user_id = $1 ORDER BY ts DESC LIMIT 30`, [ctx.from.id]))?.rows || []
+  const sample = msgs.map(m => m.text).join('\n').slice(0, 1500)
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 400, temperature: 0.95,
+      messages: [
+        { role: 'system', content: `Sos un futurólogo. Te dan mensajes de alguien y predecís cómo será su vida en ${years} años (carrera, relaciones, manías, look). 5-6 oraciones con humor.` },
+        { role: 'user', content: `${ctx.from.first_name}\n\n${sample}` }
+      ]
+    })
+    await ctx.reply(`🔮 *${ctx.from.first_name} en ${years} años:*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+    // Generar imagen futurista con Pollinations
+    try {
+      const prompt = `portrait of a person in ${years} years from now, futuristic style, retrofuturism, cyberpunk vibes, detailed face`
+      const imgUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=512&height=512&nologo=true`
+      const imgRes = await axios.get(imgUrl, { responseType: 'arraybuffer', timeout: 60_000 })
+      if (imgRes.data?.byteLength > 1000) {
+        await ctx.replyWithPhoto(new InputFile(Buffer.from(imgRes.data), 'future.jpg'))
+      }
+    } catch {}
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 💞 /shipdetailed — Ship con análisis profundo
+// ============================================================
+bot.command(['shipdetailed', 'shipdeep', 'shipx'], async (ctx) => {
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  const mentions = [...text.matchAll(/@(\w{3,32})/g)].map(m => m[1])
+  let a, b, aId, bId
+  if (mentions.length >= 2) { a = mentions[0]; b = mentions[1] }
+  else if (mentions.length === 1 && ctx.message.reply_to_message?.from) {
+    a = ctx.message.reply_to_message.from.first_name
+    aId = ctx.message.reply_to_message.from.id
+    b = mentions[0]
+  } else return ctx.reply('Usá: /shipdetailed @user1 @user2  (o reply a uno + @user2)')
+  await ctx.replyWithChatAction('typing')
+  // Sacar mensajes de ambos si tenemos IDs
+  let sampleA = '', sampleB = ''
+  if (aId) {
+    const r = await pgQuery(`SELECT text FROM tg_user_messages WHERE user_id = $1 ORDER BY ts DESC LIMIT 20`, [aId])
+    sampleA = (r?.rows || []).map(m => m.text).join(' | ').slice(0, 600)
+  }
+  const userB = await resolveUsernameToId(b)
+  if (userB?.user_id) {
+    const r = await pgQuery(`SELECT text FROM tg_user_messages WHERE user_id = $1 ORDER BY ts DESC LIMIT 20`, [userB.user_id])
+    sampleB = (r?.rows || []).map(m => m.text).join(' | ').slice(0, 600)
+  }
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 600, temperature: 0.9,
+      messages: [
+        { role: 'system', content: `Sos un analista de relaciones. Calificás 4 categorías 0-100: 💕 Química, 🧠 Compatibilidad mental, 🛏️ Sex appeal, 🏠 Largo plazo. Después un veredicto final.\nFORMATO:\nQUÍMICA: X/100\nMENTAL: X/100\nSEX APPEAL: X/100\nLARGO PLAZO: X/100\nVEREDICTO: 2 oraciones con humor.` },
+        { role: 'user', content: `${a}: "${sampleA || 'sin datos'}"\n\n${b}: "${sampleB || 'sin datos'}"` }
+      ]
+    })
+    const final = Math.floor(Math.random() * 30) + 50
+    await ctx.reply(`💞 *SHIP DETALLADO*\n\n*${a}* ❤️ *${b}*\n\n${c.choices[0]?.message?.content?.trim()}\n\n🎯 *Compatibilidad global: ${final}%*`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 🎂 /aniversariogrupo — Celebra fecha del grupo
+// ============================================================
+bot.command(['aniversariogrupo', 'cumpleanios'], async (ctx) => {
+  if (ctx.chat.type === 'private') return ctx.reply('Solo en grupos.')
+  const r = await pgQuery(`SELECT MIN(ts) as first FROM tg_user_messages WHERE chat_id = $1`, [ctx.chat.id])
+  const first = r?.rows?.[0]?.first
+  if (!first) return ctx.reply('No tengo registro de cuándo arrancó.')
+  const days = Math.floor((Date.now() - new Date(first).getTime()) / 86400000)
+  const years = (days / 365).toFixed(2)
+  await ctx.reply(`🎂 *Este grupo lleva ${days} días (${years} años) desde el primer mensaje que registré.*\n\n_${new Date(first).toLocaleDateString('es-CO')}_`, { parse_mode: 'Markdown' })
+})
+
+// ============================================================
+// 🎬 /transcribirvideo (reply a video) — Extrae audio + transcribe
+// ============================================================
+bot.command(['transcribirvideo', 'transcribevideo'], async (ctx) => {
+  const reply = ctx.message.reply_to_message
+  const video = reply?.video || reply?.video_note
+  const doc = reply?.document
+  const fileId = video?.file_id || (doc && /^video\//i.test(doc.mime_type || '') ? doc.file_id : null)
+  if (!fileId) return ctx.reply('🎬 Respondé a un video con /transcribirvideo')
+  await ctx.replyWithChatAction('typing')
+  try {
+    const buf = await downloadTelegramFile(ctx, fileId)
+    const tmpIn = path.join(os.tmpdir(), `vid_${Date.now()}.mp4`)
+    const tmpMp3 = path.join(os.tmpdir(), `vid_${Date.now()}.mp3`)
+    await fs.writeFile(tmpIn, buf)
+    await new Promise((res, rej) => {
+      const ff = spawn(ffmpegPath, ['-y', '-i', tmpIn, '-vn', '-ar', '16000', '-ac', '1', '-c:a', 'libmp3lame', '-q:a', '6', tmpMp3], { windowsHide: true })
+      const t = setTimeout(() => { ff.kill('SIGKILL'); rej(new Error('timeout')) }, 30_000)
+      ff.on('close', code => { clearTimeout(t); code === 0 ? res() : rej(new Error('ff fail')) })
+    })
+    const transcription = await groq.audio.transcriptions.create({
+      file: fsSync.createReadStream(tmpMp3),
+      model: 'whisper-large-v3',
+      language: 'es',
+    })
+    const text = transcription.text || ''
+    fs.unlink(tmpIn).catch(() => {})
+    fs.unlink(tmpMp3).catch(() => {})
+    for (const chunk of chunkText(`🎬 *Transcripción del video:*\n\n${text}`, 3800)) {
+      await ctx.reply(chunk, { parse_mode: 'Markdown' }).catch(() => ctx.reply(chunk))
+    }
+  } catch (e) { await ctx.reply(`❌ ${e.message?.slice(0,100)}`) }
+})
+
+// ============================================================
+// 📜 /subtitular (reply a video) — Subtítulos con timestamps
+// ============================================================
+bot.command(['subtitular', 'subs', 'subtitulos'], async (ctx) => {
+  const reply = ctx.message.reply_to_message
+  const video = reply?.video || reply?.video_note
+  const doc = reply?.document
+  const fileId = video?.file_id || (doc && /^video\//i.test(doc.mime_type || '') ? doc.file_id : null)
+  if (!fileId) return ctx.reply('📜 Respondé a un video con /subtitular')
+  await ctx.replyWithChatAction('typing')
+  try {
+    const buf = await downloadTelegramFile(ctx, fileId)
+    const tmpIn = path.join(os.tmpdir(), `sub_${Date.now()}.mp4`)
+    const tmpMp3 = path.join(os.tmpdir(), `sub_${Date.now()}.mp3`)
+    await fs.writeFile(tmpIn, buf)
+    await new Promise((res, rej) => {
+      const ff = spawn(ffmpegPath, ['-y', '-i', tmpIn, '-vn', '-ar', '16000', '-ac', '1', '-c:a', 'libmp3lame', '-q:a', '6', tmpMp3], { windowsHide: true })
+      const t = setTimeout(() => { ff.kill('SIGKILL'); rej(new Error('timeout')) }, 30_000)
+      ff.on('close', code => { clearTimeout(t); code === 0 ? res() : rej(new Error('ff fail')) })
+    })
+    const transcription = await groq.audio.transcriptions.create({
+      file: fsSync.createReadStream(tmpMp3),
+      model: 'whisper-large-v3',
+      language: 'es',
+      response_format: 'verbose_json',
+    })
+    fs.unlink(tmpIn).catch(() => {})
+    fs.unlink(tmpMp3).catch(() => {})
+    const segments = transcription.segments || []
+    if (!segments.length) {
+      return ctx.reply(`📜 *Sin segmentos detectados.*\n\n${transcription.text || ''}`, { parse_mode: 'Markdown' })
+    }
+    // Generar SRT
+    const fmtTime = s => {
+      const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = Math.floor(s % 60), ms = Math.floor((s % 1) * 1000)
+      return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')},${String(ms).padStart(3,'0')}`
+    }
+    const srt = segments.map((s, i) => `${i+1}\n${fmtTime(s.start)} --> ${fmtTime(s.end)}\n${s.text.trim()}`).join('\n\n')
+    await ctx.replyWithDocument(new InputFile(Buffer.from(srt, 'utf8'), 'subtitulos.srt'), { caption: `📜 *${segments.length} subtítulos*`, parse_mode: 'Markdown' })
+  } catch (e) { await ctx.reply(`❌ ${e.message?.slice(0,100)}`) }
+})
+
+// ============================================================
+// 🥊 /aibattle <tema> — Dos IAs debaten
+// ============================================================
+bot.command(['aibattle', 'debate', 'batalla'], async (ctx) => {
+  const tema = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim() || 'el sentido de la vida'
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 800, temperature: 0.95,
+      messages: [
+        { role: 'system', content: `Sos dos IAs distintas (🤖A y 🤖B) debatiendo. Generá un debate de 3 rondas alternando A y B con posturas opuestas. Final con conclusión.` },
+        { role: 'user', content: `Tema: ${tema}` }
+      ]
+    })
+    await ctx.reply(`🥊 *DEBATE — ${tema}*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 📖 /vidatomada @user — La vida del user contada por el bot
+// ============================================================
+bot.command(['vidatomada', 'lifestory'], async (ctx) => {
+  const t = await getTargetResolved(ctx) || { name: ctx.from.first_name, user_id: ctx.from.id }
+  if (!t.user_id) return ctx.reply('Reply al user + /vidatomada')
+  await ctx.replyWithChatAction('typing')
+  const msgs = (await pgQuery(`SELECT text FROM tg_user_messages WHERE user_id = $1 ORDER BY ts DESC LIMIT 100`, [t.user_id]))?.rows || []
+  if (msgs.length < 10) return ctx.reply(`Necesito al menos 10 mensajes de ${t.name}.`)
+  const sample = msgs.map(m => m.text).join('\n').slice(0, 3000)
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 600, temperature: 0.95,
+      messages: [
+        { role: 'system', content: `Sos un biógrafo creativo. Te dan mensajes de alguien. Inventás su biografía dramática en 6-8 oraciones, basado en lo que escribió. Con humor.` },
+        { role: 'user', content: `${t.name}\n\n${sample}` }
+      ]
+    })
+    await ctx.reply(`📖 *LA VIDA DE ${t.name}*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 🎭 /personajes <escena> — IA improvisa diálogo de personajes
+// ============================================================
+bot.command(['personajes', 'characters', 'escena'], async (ctx) => {
+  const escena = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim() || 'un bar a las 3am'
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 600, temperature: 1,
+      messages: [
+        { role: 'system', content: `Generás una escena de diálogo entre 3 personajes inventados. Cada uno con su voz distinta. Formato:\n[Personaje]: línea\n[Personaje]: línea\n...\n8-10 líneas total. Con humor o drama.` },
+        { role: 'user', content: `Escena: ${escena}` }
+      ]
+    })
+    await ctx.reply(`🎭 *ESCENA — ${escena}*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 🃏 /encuestapro <preg> | op1 | op2 — Encuesta con timer + stats
+// ============================================================
+const proPolls = new Map()
+bot.command(['encuestapro', 'pollpro'], async (ctx) => {
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  const parts = text.split('|').map(s => s.trim()).filter(Boolean)
+  if (parts.length < 3) return ctx.reply('Usá: /encuestapro pregunta | op1 | op2 ...\n_Default 5 min de duración._')
+  const [pregunta, ...opciones] = parts
+  if (opciones.length > 10) return ctx.reply('Max 10 opciones.')
+  const poll = await ctx.api.sendPoll(ctx.chat.id, pregunta, opciones.map(o => ({ text: o })), { is_anonymous: false, allows_multiple_answers: false })
+  proPolls.set(poll.poll.id, { chat_id: ctx.chat.id, msg_id: poll.message_id, ts: Date.now() })
+  // Cerrar a los 5 min
+  setTimeout(async () => {
+    try { await ctx.api.stopPoll(ctx.chat.id, poll.message_id) } catch {}
+    proPolls.delete(poll.poll.id)
+  }, 5 * 60 * 1000)
+  await ctx.reply(`📊 *Encuesta PRO activa por 5 minutos.*`, { parse_mode: 'Markdown' })
+})
+
 bot.command(['id', 'chatid'], async (ctx) => {
   await ctx.reply(
     `🆔 *IDs*\n\nChat: \`${ctx.chat.id}\`\nTu user: \`${ctx.from.id}\`\nTipo: ${ctx.chat.type}`,
@@ -4241,6 +4670,21 @@ async function dispatchIntent(ctx, intent) {
 async function aiRespondTo(ctx, userText, asAudio = false) {
   await ctx.replyWithChatAction(asAudio ? 'record_voice' : 'typing')
   try {
+    // 🎭 Clone persona active? (clonarchatbot)
+    const persona = clonedPersonas?.get?.(ctx.chat.id)
+    if (persona && Date.now() < persona.until) {
+      const c = await groq.chat.completions.create({
+        model: 'llama-3.3-70b-versatile',
+        temperature: 0.95, max_tokens: 300,
+        messages: [
+          { role: 'system', content: `Respondé como si fueras ${persona.name}. Imitá su estilo:\n\n${persona.sample}\n\nMáximo 2 oraciones.${asAudio ? ' Texto plano.' : ''}` },
+          { role: 'user', content: userText }
+        ]
+      })
+      const reply = c.choices[0]?.message?.content?.trim() || '...'
+      await replyAiResponse(ctx, reply, asAudio)
+      return
+    }
     const userId = ctx.from.id
     await appendMemory(userId, 'user', userText)
     const history = await getUserMemory(userId)
