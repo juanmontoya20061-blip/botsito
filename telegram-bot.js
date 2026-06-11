@@ -4990,6 +4990,407 @@ bot.command(['dashboard', 'web', 'panel'], async (ctx) => {
 // Extender intent: detectar pedido de dashboard
 // (No bloquea otros patrones)
 
+// ============================================================
+// 🔮 /tarot — Lectura de 3 cartas (pasado/presente/futuro)
+// ============================================================
+const TAROT = ['🃏 El Loco','🪄 El Mago','👸 La Sacerdotisa','👑 La Emperatriz','🤴 El Emperador','📜 El Hierofante','💕 Los Enamorados','⚔️ El Carro','💪 La Fuerza','🕯️ El Ermitaño','🎡 La Rueda','⚖️ La Justicia','🙃 El Colgado','💀 La Muerte','⚗️ La Templanza','😈 El Diablo','🗼 La Torre','⭐ La Estrella','🌙 La Luna','☀️ El Sol','📯 El Juicio','🌍 El Mundo']
+bot.command(['tarot', 'cartas'], async (ctx) => {
+  const shuffled = [...TAROT].sort(() => Math.random() - 0.5)
+  const [p, n, f] = shuffled
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 500, temperature: 0.95,
+      messages: [
+        { role: 'system', content: `Sos lector de tarot. Te dan 3 cartas (pasado/presente/futuro) y hacés una lectura mística pero práctica. Cada carta 2-3 oraciones. Final con un consejo.` },
+        { role: 'user', content: `Pasado: ${p}\nPresente: ${n}\nFuturo: ${f}` }
+      ]
+    })
+    await ctx.reply(`🔮 *LECTURA DE TAROT*\n\n🕰️ *Pasado:* ${p}\n⏰ *Presente:* ${n}\n🔮 *Futuro:* ${f}\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 🔢 /numerologia <fecha YYYY-MM-DD> — Número de vida
+// ============================================================
+bot.command(['numerologia', 'numerology'], async (ctx) => {
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  const m = text.match(/(\d{4})-(\d{2})-(\d{2})/)
+  if (!m) return ctx.reply('Usá: /numerologia <YYYY-MM-DD>\n\nEj: /numerologia 1995-08-22')
+  let n = (m[1] + m[2] + m[3]).split('').reduce((s, d) => s + parseInt(d, 10), 0)
+  while (n > 9 && ![11, 22, 33].includes(n)) n = String(n).split('').reduce((s, d) => s + parseInt(d, 10), 0)
+  const sig = {1:'Líder, independiente, pionero',2:'Diplomático, sensible, cooperador',3:'Creativo, sociable, expresivo',4:'Trabajador, ordenado, estable',5:'Aventurero, libre, curioso',6:'Cuidador, responsable, hogareño',7:'Místico, analítico, espiritual',8:'Ambicioso, material, poderoso',9:'Humanitario, generoso, sabio',11:'Visionario maestro',22:'Constructor maestro',33:'Maestro espiritual'}
+  await ctx.reply(`🔢 *Número de vida: ${n}*\n\n_${sig[n] || 'Energía única'}_`, { parse_mode: 'Markdown' })
+})
+
+// ============================================================
+// 🧒 /eli5 <tema> — Explica como a un niño de 5
+// 🎓 /eli50 <tema> — Explica nivel doctorado
+// ============================================================
+bot.command(['eli5', 'comoa5'], async (ctx) => {
+  const tema = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  if (!tema) return ctx.reply('Usá: /eli5 <tema>')
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 350, temperature: 0.7,
+      messages: [
+        { role: 'system', content: `Explicás cosas COMO A UN NIÑO DE 5 AÑOS. Analogías simples, lenguaje básico, sin tecnicismos. Máximo 4 oraciones.` },
+        { role: 'user', content: tema }
+      ]
+    })
+    await ctx.reply(`🧒 *Eli5 — ${tema}*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
+bot.command(['eli50', 'comoa50'], async (ctx) => {
+  const tema = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  if (!tema) return ctx.reply('Usá: /eli50 <tema>')
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 500, temperature: 0.5,
+      messages: [
+        { role: 'system', content: `Explicás cosas a nivel ACADÉMICO DOCTORADO. Tecnicismos correctos, referencias, profundidad. Máximo 5 oraciones densas.` },
+        { role: 'user', content: tema }
+      ]
+    })
+    await ctx.reply(`🎓 *Nivel PhD — ${tema}*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 🤲 /palma (reply a foto de mano) — Lectura de palma
+// ============================================================
+bot.command(['palma', 'palmistry'], async (ctx) => {
+  const reply = ctx.message.reply_to_message
+  const photo = reply?.photo?.[reply.photo.length - 1]
+  if (!photo) return ctx.reply('🤲 Reply a una foto de tu mano + /palma')
+  await ctx.replyWithChatAction('typing')
+  try {
+    const buf = await downloadTelegramFile(ctx, photo.file_id)
+    const b64 = (await sharp(buf).resize(800, 800, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer()).toString('base64')
+    const c = await groq.chat.completions.create({
+      model: 'meta-llama/llama-4-scout-17b-16e-instruct',
+      max_tokens: 400, temperature: 0.85,
+      messages: [
+        { role: 'system', content: `Sos quiromántico. Te muestran una mano y leés las líneas (vida/corazón/cabeza/destino). 4-5 oraciones, místico pero entretenido.` },
+        { role: 'user', content: [
+          { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${b64}` } },
+          { type: 'text', text: 'Lee mi palma.' }
+        ]}
+      ]
+    })
+    await ctx.reply(`🤲 *LECTURA DE PALMA*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch (e) { await ctx.reply(`❌ ${e.message?.slice(0,100)}`) }
+})
+
+// ============================================================
+// 💼 /entrevista <puesto> — Simulación de entrevista de trabajo
+// ============================================================
+const entrevistaState = new Map()
+bot.command(['entrevista', 'mockinterview'], async (ctx) => {
+  const puesto = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim() || 'desarrollador'
+  entrevistaState.set(ctx.from.id, { puesto, count: 0, history: [] })
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 200, temperature: 0.8,
+      messages: [
+        { role: 'system', content: `Sos entrevistador de RRHH. Hacé UNA pregunta inicial de entrevista para el puesto. Profesional.` },
+        { role: 'user', content: `Puesto: ${puesto}` }
+      ]
+    })
+    const q = c.choices[0]?.message?.content?.trim()
+    entrevistaState.get(ctx.from.id).history.push(`Entrevistador: ${q}`)
+    await ctx.reply(`💼 *ENTREVISTA — ${puesto}*\n\n${q}\n\n_Respondé y haré la siguiente. /finentrevista para terminar._`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
+bot.command(['finentrevista'], async (ctx) => {
+  const s = entrevistaState.get(ctx.from.id)
+  if (!s) return ctx.reply('No hay entrevista activa.')
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 350, temperature: 0.6,
+      messages: [
+        { role: 'system', content: `Sos coach de carrera. Evaluás una entrevista. Da score 1-10, fortalezas (2), mejoras (2), conclusión.` },
+        { role: 'user', content: s.history.join('\n') }
+      ]
+    })
+    await ctx.reply(`💼 *EVALUACIÓN*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+    entrevistaState.delete(ctx.from.id)
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 📄 /cv (reply a texto/PDF) — Review de CV
+// ============================================================
+bot.command(['cv', 'resumereview'], async (ctx) => {
+  const reply = ctx.message.reply_to_message
+  let cvText = reply?.text || ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  if (reply?.document && /pdf/i.test(reply.document.mime_type || '')) {
+    try {
+      const buf = await downloadTelegramFile(ctx, reply.document.file_id)
+      const pdfParse = require('pdf-parse').default || require('pdf-parse')
+      cvText = (await pdfParse(buf)).text || ''
+    } catch (e) { return ctx.reply(`❌ ${e.message}`) }
+  }
+  if (!cvText || cvText.length < 50) return ctx.reply('Reply a tu CV (texto largo o PDF) + /cv')
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 800, temperature: 0.5,
+      messages: [
+        { role: 'system', content: `Sos coach de carrera. Revisás un CV y das:\n✅ Fortalezas (3 bullets)\n⚠️ Mejoras (3 bullets)\n💡 Sugerencias concretas (2-3)\n🎯 Score: X/10\nProfesional, directo, accionable.` },
+        { role: 'user', content: cvText.slice(0, 6000) }
+      ]
+    })
+    for (const chunk of chunkText(`📄 *REVIEW DE TU CV*\n\n${c.choices[0]?.message?.content?.trim()}`, 3800)) {
+      await ctx.reply(chunk, { parse_mode: 'Markdown' }).catch(() => ctx.reply(chunk))
+    }
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 💻 /coderev (reply a código) — Review técnico
+// ============================================================
+bot.command(['coderev', 'codereview', 'revisa'], async (ctx) => {
+  const reply = ctx.message.reply_to_message
+  let code = reply?.text || ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  if (reply?.document) {
+    try { const buf = await downloadTelegramFile(ctx, reply.document.file_id); code = buf.toString('utf8') } catch {}
+  }
+  if (!code || code.length < 20) return ctx.reply('Reply al código + /coderev')
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 800, temperature: 0.3,
+      messages: [
+        { role: 'system', content: `Sos senior dev. Revisás código y das:\n🐛 Bugs (si los hay)\n⚡ Performance issues\n🎨 Mejoras de estilo\n🔒 Seguridad\n💡 Refactor sugerido (snippet corto si aplica)\nDirecto, profesional.` },
+        { role: 'user', content: code.slice(0, 8000) }
+      ]
+    })
+    for (const chunk of chunkText(`💻 *CODE REVIEW*\n\n${c.choices[0]?.message?.content?.trim()}`, 3800)) {
+      await ctx.reply(chunk, { parse_mode: 'Markdown' }).catch(() => ctx.reply(chunk))
+    }
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 💡 /ideas <industria> — Genera 5 ideas de startup
+// ============================================================
+bot.command(['ideas', 'startupideas'], async (ctx) => {
+  const industria = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim() || 'cualquier industria'
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 600, temperature: 1,
+      messages: [
+        { role: 'system', content: `Generás 5 ideas de startup para la industria dada. Cada idea: nombre + 1 oración de pitch. Originales, no obvias.` },
+        { role: 'user', content: `Industria: ${industria}` }
+      ]
+    })
+    await ctx.reply(`💡 *IDEAS DE STARTUP — ${industria}*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 🎯 /habits — Tracker de hábitos diarios
+// ============================================================
+bot.command(['habits', 'habitos'], async (ctx) => {
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  const r = (await pgQuery(`SELECT self_notes FROM tg_user_notes WHERE user_id = $1`, [ctx.from.id]))?.rows?.[0]
+  let notes = r?.self_notes || []
+  if (!text) {
+    const habits = notes.filter(n => n.startsWith('HABIT|'))
+    if (!habits.length) return ctx.reply('🎯 Sin hábitos. Usá /habits <nombre> para añadir.')
+    const today = new Date().toISOString().slice(0,10)
+    const list = habits.map(h => {
+      const [, name, done] = h.split('|')
+      return `${done === today ? '✅' : '⬜'} ${name}`
+    }).join('\n')
+    return ctx.reply(`🎯 *Tus hábitos (hoy):*\n\n${list}\n\n_Marcá con /habit_done <nombre>_`, { parse_mode: 'Markdown' })
+  }
+  notes.push(`HABIT|${text.slice(0, 50)}|`)
+  while (notes.length > 50) notes.shift()
+  await pgQuery(`INSERT INTO tg_user_notes (user_id, self_notes) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET self_notes = $2`, [ctx.from.id, JSON.stringify(notes)])
+  await ctx.reply(`✅ Hábito agregado: *${text}*`, { parse_mode: 'Markdown' })
+})
+
+bot.command(['habit_done', 'habito_hecho'], async (ctx) => {
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim().toLowerCase()
+  if (!text) return ctx.reply('Usá: /habit_done <nombre>')
+  const r = (await pgQuery(`SELECT self_notes FROM tg_user_notes WHERE user_id = $1`, [ctx.from.id]))?.rows?.[0]
+  let notes = r?.self_notes || []
+  const today = new Date().toISOString().slice(0,10)
+  let found = false
+  notes = notes.map(n => {
+    if (n.startsWith('HABIT|') && n.toLowerCase().includes(text)) {
+      const parts = n.split('|')
+      parts[2] = today
+      found = true
+      return parts.join('|')
+    }
+    return n
+  })
+  if (!found) return ctx.reply('No encontré ese hábito.')
+  await pgQuery(`INSERT INTO tg_user_notes (user_id, self_notes) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET self_notes = $2`, [ctx.from.id, JSON.stringify(notes)])
+  await ctx.reply('✅ Marcado como hecho hoy.')
+})
+
+// ============================================================
+// 🍅 /pomodoro [min] — Timer pomodoro
+// ============================================================
+bot.command(['pomodoro', 'timer'], async (ctx) => {
+  const m = ctx.message.text.match(/(\d+)/)
+  const mins = m ? Math.min(60, parseInt(m[1], 10)) : 25
+  await ctx.reply(`🍅 *Pomodoro iniciado: ${mins} min.*\n\n_Te aviso cuando termine._`, { parse_mode: 'Markdown' })
+  setTimeout(async () => {
+    try { await ctx.api.sendMessage(ctx.chat.id, `🔔 *${ctx.from.first_name}*, tu pomodoro de ${mins} min terminó. ¡Descansá 5 min!`, { parse_mode: 'Markdown', reply_parameters: { message_id: ctx.message.message_id } }) } catch {}
+  }, mins * 60 * 1000)
+})
+
+// ============================================================
+// ⏰ /recordatorio [tiempo] [texto] — Schedule reminders
+// ============================================================
+bot.command(['recordatorio', 'remind'], async (ctx) => {
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  const m = text.match(/^(\d+)\s*(m|min|h|hora|hr|s|sec)\s+(.+)$/i)
+  if (!m) return ctx.reply('Usá: /recordatorio <N> <m|h|s> <mensaje>\n\nEj: /recordatorio 30 m sacar la basura')
+  const n = parseInt(m[1], 10)
+  const unit = m[2].toLowerCase()
+  const ms = unit.startsWith('s') ? n * 1000 : unit.startsWith('m') ? n * 60_000 : n * 3600_000
+  if (ms > 24 * 3600_000) return ctx.reply('Max 24 horas.')
+  await ctx.reply(`⏰ *Recordatorio agendado* en ${n}${unit[0]}:\n${m[3]}`, { parse_mode: 'Markdown' })
+  setTimeout(async () => {
+    try { await ctx.api.sendMessage(ctx.chat.id, `⏰ *RECORDATORIO* (${ctx.from.first_name}):\n\n${m[3]}`, { parse_mode: 'Markdown', reply_parameters: { message_id: ctx.message.message_id } }) } catch {}
+  }, ms)
+})
+
+// ============================================================
+// 💑 /compat <signo1> <signo2> — Compatibilidad signos
+// ============================================================
+bot.command(['compat', 'compatibility'], async (ctx) => {
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim().toLowerCase()
+  const signos = text.split(/\s+/).slice(0, 2)
+  if (signos.length < 2) return ctx.reply('Usá: /compat <signo1> <signo2>\n\nEj: /compat aries leo')
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 350, temperature: 0.9,
+      messages: [
+        { role: 'system', content: `Sos astrólogo. Calculás compatibilidad entre 2 signos: 0-100%. FORMATO:\n💕 Compatibilidad: X%\n🔥 Lo bueno: ...\n💔 Lo conflictivo: ...\n💡 Tip: ...` },
+        { role: 'user', content: `${signos[0]} + ${signos[1]}` }
+      ]
+    })
+    await ctx.reply(`💑 *${signos[0].toUpperCase()} + ${signos[1].toUpperCase()}*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 🎬 /pelicula — Recomienda peli según vibe
+// ============================================================
+bot.command(['pelicula', 'movie', 'peli'], async (ctx) => {
+  const vibe = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim() || 'sorprenderme'
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 300, temperature: 0.9,
+      messages: [
+        { role: 'system', content: `Recomendás UNA película según el vibe pedido. Título + año + 2 oraciones del por qué. NO uses Mainstream conocido — algo bueno pero no obvio.` },
+        { role: 'user', content: `Vibe: ${vibe}` }
+      ]
+    })
+    await ctx.reply(`🎬 ${c.choices[0]?.message?.content?.trim()}`)
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 📚 /libro — Recomienda libro
+// ============================================================
+bot.command(['libro', 'book'], async (ctx) => {
+  const vibe = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim() || 'sorprenderme'
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 300, temperature: 0.9,
+      messages: [
+        { role: 'system', content: `Recomendás UN libro según el vibe pedido. Título + autor + 2 oraciones del por qué. Algo bueno pero no obvio.` },
+        { role: 'user', content: `Vibe: ${vibe}` }
+      ]
+    })
+    await ctx.reply(`📚 ${c.choices[0]?.message?.content?.trim()}`)
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 🌐 /summarize_url <url> — Resume una página web
+// ============================================================
+bot.command(['summarize_url', 'resumeweb', 'resumirurl'], async (ctx) => {
+  const url = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  if (!/^https?:\/\//.test(url)) return ctx.reply('Usá: /summarize_url <url>')
+  await ctx.reply('🌐 *Bajando y resumiendo...*', { parse_mode: 'Markdown' })
+  try {
+    const res = await axios.get(url, { timeout: 15000, headers: { 'User-Agent': 'Mozilla/5.0' } })
+    const html = String(res.data || '')
+    // Extraer texto plano del HTML
+    const text = html.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 8000)
+    if (text.length < 100) return ctx.reply('No pude extraer texto.')
+    const c = await groq.chat.completions.create({
+      max_tokens: 500, temperature: 0.5,
+      messages: [
+        { role: 'system', content: `Resumís páginas web. 3-5 puntos clave + 1 oración de conclusión.` },
+        { role: 'user', content: text }
+      ]
+    })
+    await ctx.reply(`🌐 *Resumen:*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch (e) { await ctx.reply(`❌ ${e.message?.slice(0,100)}`) }
+})
+
+// ============================================================
+// 🦁 /animalspirit @user — Animal que te representa
+// ============================================================
+bot.command(['animalspirit', 'animal'], async (ctx) => {
+  const t = await getTargetResolved(ctx) || { name: ctx.from.first_name, user_id: ctx.from.id }
+  if (!t.user_id) return ctx.reply('Reply al user + /animalspirit')
+  const msgs = (await pgQuery(`SELECT text FROM tg_user_messages WHERE user_id = $1 ORDER BY ts DESC LIMIT 30`, [t.user_id]))?.rows || []
+  const sample = msgs.map(m => m.text).join(' | ').slice(0, 1000)
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 250, temperature: 0.95,
+      messages: [
+        { role: 'system', content: `Sos chamán. Asignás UN animal espiritual basado en mensajes. Animal + emoji + 3 oraciones explicando por qué.` },
+        { role: 'user', content: `${t.name}: ${sample}` }
+      ]
+    })
+    await ctx.reply(`🦁 *Animal espiritual de ${t.name}:*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 🏰 /casaharrypotter @user — Sorting Hat
+// ============================================================
+bot.command(['casaharrypotter', 'sortinghat', 'casa'], async (ctx) => {
+  const t = await getTargetResolved(ctx) || { name: ctx.from.first_name, user_id: ctx.from.id }
+  if (!t.user_id) return ctx.reply('Reply al user + /casaharrypotter')
+  const msgs = (await pgQuery(`SELECT text FROM tg_user_messages WHERE user_id = $1 ORDER BY ts DESC LIMIT 30`, [t.user_id]))?.rows || []
+  const sample = msgs.map(m => m.text).join(' | ').slice(0, 1000)
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 250, temperature: 0.9,
+      messages: [
+        { role: 'system', content: `Sos el Sombrero Seleccionador. Asignás UNA casa de Hogwarts (Gryffindor 🦁, Slytherin 🐍, Ravenclaw 🦅, Hufflepuff 🦡) basado en personalidad. Veredicto + razón en 3 oraciones.` },
+        { role: 'user', content: `${t.name}: ${sample}` }
+      ]
+    })
+    await ctx.reply(`🎩 *Sombrero Seleccionador a ${t.name}:*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
 bot.command(['id', 'chatid'], async (ctx) => {
   await ctx.reply(
     `🆔 *IDs*\n\nChat: \`${ctx.chat.id}\`\nTu user: \`${ctx.from.id}\`\nTipo: ${ctx.chat.type}`,
@@ -5478,6 +5879,65 @@ function detectIntent(text) {
   if (/\b(?:dashboard|panel|web\s+del\s+grupo)\b/i.test(t)) {
     return { cmd: 'dashboard', args: '' }
   }
+
+  // /tarot
+  if (/\b(?:tarot|cartas|lectura\s+de\s+cartas)\b/i.test(t)) return { cmd: 'tarot', args: '' }
+  // /numerologia
+  if (m = t.match(/\b(?:numerolog[ií]a|n[uú]mero\s+de\s+vida)\s+(?:de\s+)?(\d{4}-\d{2}-\d{2})/i)) {
+    return { cmd: 'numerologia', args: m[1] }
+  }
+  // /eli5
+  if (m = t.match(/\b(?:explica(?:me)?|expl[ií]came)\s+(?:como\s+(?:si\s+fuera|a)\s+(?:un\s+)?ni[ñn]o|para\s+ni[ñn]os|simple)\s+(.+)$/i)) {
+    return { cmd: 'eli5', args: m[1].slice(0, 200) }
+  }
+  if (m = t.match(/\beli5\s+(.+)$/i)) return { cmd: 'eli5', args: m[1].slice(0, 200) }
+  // /eli50
+  if (m = t.match(/\b(?:explica(?:me)?\s+(?:t[eé]cnico|nivel\s+(?:phd|doctorado)|acad[eé]mico))\s+(.+)$/i)) {
+    return { cmd: 'eli50', args: m[1].slice(0, 200) }
+  }
+  if (m = t.match(/\beli50\s+(.+)$/i)) return { cmd: 'eli50', args: m[1].slice(0, 200) }
+  // /palma
+  if (/\b(?:lee(?:me)?\s+(?:la\s+)?palma|palmistr[yi]|quiromancia)\b/i.test(t)) return { cmd: 'palma', args: '' }
+  // /entrevista
+  if (m = t.match(/\b(?:entrev[ií]sta(?:me)?|mock\s*interview|simul[aá]\s+entrevista)\s+(?:de\s+|para\s+)?(.+)$/i)) {
+    return { cmd: 'entrevista', args: m[1].slice(0, 100) }
+  }
+  // /cv
+  if (/\b(?:revisa(?:me)?\s+mi\s+cv|review\s+(?:de\s+)?cv|analiza(?:me)?\s+mi\s+cv)\b/i.test(t)) return { cmd: 'cv', args: '' }
+  // /coderev
+  if (/\b(?:revisa(?:me)?\s+(?:este\s+|mi\s+)?c[oó]digo|code\s*review|analiza\s+(?:este\s+)?c[oó]digo)\b/i.test(t)) return { cmd: 'coderev', args: '' }
+  // /ideas
+  if (m = t.match(/\b(?:dame|gener[aá](?:me)?)\s+ideas\s+(?:de\s+|para\s+)?(?:startup|negocio|emprendimiento)?\s*(?:de\s+|sobre\s+|para\s+)?(.+)$/i)) {
+    return { cmd: 'ideas', args: m[1].slice(0, 100) }
+  }
+  // /habits
+  if (/\b(?:mis\s+h[aá]bitos|tracker\s+(?:de\s+)?h[aá]bitos)\b/i.test(t)) return { cmd: 'habits', args: '' }
+  // /pomodoro
+  if (m = t.match(/\b(?:pomodoro|timer)\s+(?:de\s+)?(\d+)\s*(?:min)?/i)) return { cmd: 'pomodoro', args: m[1] }
+  // /recordatorio
+  if (m = t.match(/\b(?:record[aá]rme(?:lo)?|reminder|aviso?)\s+(?:en\s+)?(\d+)\s*(m|min|h|hora|s|sec)\s+(.+)$/i)) {
+    return { cmd: 'recordatorio', args: `${m[1]} ${m[2]} ${m[3]}` }
+  }
+  // /compat
+  if (m = t.match(/\bcompatibilidad\s+(?:entre\s+)?(\w+)\s+(?:y|con)\s+(\w+)/i)) {
+    return { cmd: 'compat', args: `${m[1]} ${m[2]}` }
+  }
+  // /pelicula
+  if (m = t.match(/\b(?:recomi[eé]ndame|dame|sug[eé]reme)\s+una?\s+(?:pel[ií]cula|peli|movie)\s+(?:de\s+|sobre\s+|que\s+sea\s+)?(.+)?$/i)) {
+    return { cmd: 'pelicula', args: (m[1] || '').slice(0, 100) }
+  }
+  // /libro
+  if (m = t.match(/\b(?:recomi[eé]ndame|dame|sug[eé]reme)\s+un\s+(?:libro|book)\s+(?:de\s+|sobre\s+|que\s+sea\s+)?(.+)?$/i)) {
+    return { cmd: 'libro', args: (m[1] || '').slice(0, 100) }
+  }
+  // /summarize_url
+  if (m = t.match(/\b(?:resume(?:me)?|sumar[ií]za(?:me)?)\s+(?:la\s+)?(?:web|p[aá]gina|url)\s+(https?:\/\/\S+)/i)) {
+    return { cmd: 'summarize_url', args: m[1] }
+  }
+  // /animalspirit
+  if (/\b(?:animal\s+(?:espiritual|interior|tot[eé]mico)|spirit\s+animal)\b/i.test(t)) return { cmd: 'animalspirit', args: '' }
+  // /casaharrypotter
+  if (/\b(?:casa\s+de\s+harry\s+potter|hogwarts|sombrero\s+seleccionador|sorting\s*hat)\b/i.test(t)) return { cmd: 'casaharrypotter', args: '' }
 
   return null
 }

@@ -1,4 +1,20 @@
 require('dotenv').config()
+
+// ============================================================
+// 🛑 KILL SWITCH — Para apagar el bot de WhatsApp en Railway
+// Setear WHATSAPP_BOT_DISABLED=true en Railway → el bot sale de inmediato
+// (útil cuando WhatsApp manda warnings y querés mantener apagada la cuenta)
+// ============================================================
+if (process.env.WHATSAPP_BOT_DISABLED === 'true' || process.env.WHATSAPP_BOT_DISABLED === '1') {
+  console.log('🛑 ===========================================')
+  console.log('🛑 WhatsApp bot DISABLED via WHATSAPP_BOT_DISABLED env var')
+  console.log('🛑 Para reactivar: poné WHATSAPP_BOT_DISABLED=false en Railway')
+  console.log('🛑 ===========================================')
+  // Mantener proceso vivo para que Railway no lo restart-loop
+  setInterval(() => {}, 1 << 30)
+  return
+}
+
 // ============================================================
 //  BOTSITO V4 — index.js (entry point)
 //
@@ -9167,38 +9183,9 @@ if (type === 'notify' && isGroup && !ownMessage) {
   }
 }
 
-if (type === 'notify' && !ownMessage && text) {
-  const esBotMencionado = /bot(s|c|z|si|ci|zi)?(to|ito)?/i.test(text)
-  const esChatMsg = text.startsWith('!')
-  const esComando = text.startsWith('/')
-  const esRespuestaAlBot = content.extendedTextMessage?.contextInfo?.participant &&
-    getBotJids(sock, state).some(j => sameJid(j, content.extendedTextMessage?.contextInfo?.participant))
-
-  // No reaccionar con emoji random si es /comando — el dispatcher de comandos
-  // se encarga (válido = no reacciona, inválido = ❌). Si reaccionamos antes,
-  // WhatsApp solo permite UNA reacción por mensaje, perdemos el ❌.
-  if ((esBotMencionado || esChatMsg || esRespuestaAlBot) && !esComando) {
-    try {
-      // Elegir emoji según el tono del mensaje
-      const t = text.toLowerCase()
-      let emoji = '😏'
-      if (/jaja|jeje|lol|xd|gracioso|chistoso/.test(t)) emoji = '😂'
-      else if (/te quiero|amor|bonito|hermoso|lindo|bello/.test(t)) emoji = '🥰'
-      else if (/odio|mierda|puta|asco|feo|horrible/.test(t)) emoji = '💀'
-      else if (/gracias|thank|excelente|genial|bueno/.test(t)) emoji = '🔥'
-      else if (/triste|llorar|mal|depre|solo/.test(t)) emoji = '😭'
-      else if (/wow|increible|impresionante|no puede ser/.test(t)) emoji = '😱'
-      else if (/pls|porfa|ayuda|necesito/.test(t)) emoji = '🫣'
-      else if (/si|claro|obvio|exacto|verdad/.test(t)) emoji = '💯'
-      else if (/no|mentira|falso|imposible/.test(t)) emoji = '😌'
-      else emoji = ['😏','🔥','💀','👀','😈','🫦'][Math.floor(Math.random() * 6)]
-
-      await sock.sendMessage(from, {
-        react: { text: emoji, key: msg.key }
-      })
-    } catch (e) {}
-  }
-}
+// 🛡️ Reacción automática DESACTIVADA — antes el bot reaccionaba con emoji
+// cuando alguien decía "bot" o usaba "!". Era patrón típico de bot detectable.
+// (Si se quiere reactivar, restaurar el bloque desde git history)
 
 // ── RESPONDER CUANDO LO MENCIONAN CON @ ──────────────────
 // IMPORTANTE: si el mensaje es un /comando, NO interceptar con IA.
