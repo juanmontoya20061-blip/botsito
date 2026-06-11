@@ -12580,14 +12580,59 @@ if (comando === 'analizarcompartidos' || comando === 'analizacompartidos' || com
   }
   const mode = detectAnalysisMode(argText)
   const maxLinks = 8
-  const toProcess = socialUrls.slice(0, maxLinks)
+
+  // ── EXPAND: si alguna URL es de PERFIL (no de video específico),
+  // la expandimos a los N posts más recientes del perfil.
+  // Esto es lo que pasa cuando user manda "https://tiktok.com/@user" + "analiza mis compartidos"
+  // — debe analizar los videos del perfil, no tratarlos como 1 solo link.
+  let toProcess = []
+  let profilePicsForGrid = []
+  for (const url of socialUrls.slice(0, maxLinks)) {
+    const isProfile = detectProfileUrl(url)
+    if (isProfile && socialUrls.length === 1) {
+      // Solo 1 link y es perfil → expandir a posts recientes
+      try {
+        await sock.sendMessage(from, { text: `🔍 *URL de perfil detectada* — bajando últimos ${maxLinks} posts de @${isProfile.username}...` }, sendOptions())
+        const r = await downloadProfileThumbnails(isProfile.url, maxLinks)
+        if (r?.thumbnails?.length) {
+          profilePicsForGrid = r.thumbnails
+          console.log(`🔗 Perfil expandido: ${r.thumbnails.length} posts de @${isProfile.username}`)
+          // Limpieza diferida del dir temporal
+          if (r.dir) setTimeout(() => fs.rm(r.dir, { recursive: true, force: true }).catch(() => {}), 30_000)
+        }
+        // Foto de perfil también
+        try {
+          const pic = await downloadProfilePicture(isProfile.url)
+          if (pic) profilePicsForGrid.unshift(pic) // foto de perfil va primera
+        } catch {}
+      } catch (e) {
+        console.log(`Error expandiendo perfil:`, e.message?.slice(0, 100))
+      }
+    } else {
+      toProcess.push(url)
+    }
+  }
+
+  // Si expandimos un perfil, NO procesamos URLs individuales — solo los thumbnails ya descargados
+  const usingProfileExpansion = profilePicsForGrid.length > 0
+  const totalItems = usingProfileExpansion ? profilePicsForGrid.length : toProcess.length
+
   await sock.sendMessage(from, {
-    text: `🔍 *Analizando ${toProcess.length} compartido${toProcess.length > 1 ? 's' : ''}...*\nModo: ${mode}\n_Esto puede tomar 1-2 minutos._`
+    text: `🔍 *Analizando ${totalItems} ${usingProfileExpansion ? 'posts del perfil' : `compartido${totalItems > 1 ? 's' : ''}`}...*\nModo: ${mode}\n_Esto puede tomar 1-2 minutos._`
   }, sendOptions())
 
   try {
     // Descargar cada link, extraer 1 frame por video (o usar la imagen si es post)
     const tiles = []
+    // Si expandimos perfil, las pics ya son thumbs/foto de perfil — solo normalizar tamaño
+    if (usingProfileExpansion) {
+      for (const buf of profilePicsForGrid) {
+        try {
+          const tile = await sharp(buf).resize(300, 300, { fit: 'cover' }).jpeg().toBuffer()
+          if (tile.length > 1000) tiles.push(tile)
+        } catch {}
+      }
+    }
     for (const url of toProcess) {
       try {
         const dlResult = await downloadSocialMedia(url, 'Social').catch(() => null)
