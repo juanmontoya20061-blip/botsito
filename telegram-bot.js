@@ -3851,6 +3851,7 @@ bot.on(['message:photo', 'message:document'], async (ctx) => {
 // ── Audio / nota de voz (sin comando) → transcribe y responde ──
 // PRIVADO: requiere mención de bot/botsito en audio O whitelist O Ache.
 // GRUPO: requiere mención de bot/botsito en audio O reply al bot.
+// Default: si entró por AUDIO, sale por AUDIO (salvo que pida "en texto").
 bot.on(['message:voice', 'message:audio'], async (ctx) => {
   const audio = ctx.message.voice || ctx.message.audio
   if (!audio) return
@@ -3858,54 +3859,77 @@ bot.on(['message:voice', 'message:audio'], async (ctx) => {
   const isReplyToBot = ctx.message.reply_to_message?.from?.is_bot
 
   await ctx.replyWithChatAction('typing')
+  let text = ''
   try {
     const buf = await downloadTelegramFile(ctx, audio.file_id)
-    const text = await transcribeAudio(buf, audio.mime_type || 'audio/ogg')
+    text = await transcribeAudio(buf, audio.mime_type || 'audio/ogg')
+    console.log(`🎙️ Audio transcrito de ${ctx.from.id}: "${text.slice(0,100)}"`)
 
-    const mentionsBot = /\bbot(?:sito|cito|si|cit)?\b/i.test(text)
+    // Detección de mención FLEXIBLE: cubre transcripciones imperfectas de Whisper
+    const mentionsBot = /\bbot(?:s|c|z)?(?:i?(?:t|ci)?o?)?\b/i.test(text)
+                     || /\bbosc?ito\b/i.test(text)
+                     || /\bvot(?:s|c)?ito\b/i.test(text)
     let allowFreeChat = false
     if (isPrivate) {
       if (isAcheId(ctx.from.id)) allowFreeChat = true
       else allowFreeChat = await isWhitelisted(ctx.from.id)
     }
 
-    if (!mentionsBot && !isReplyToBot && !allowFreeChat) return
+    console.log(`🎙️ mentions=${mentionsBot} replyBot=${isReplyToBot} freeChat=${allowFreeChat} private=${isPrivate}`)
 
-    if (text.length < 5) {
-      if (isPrivate) await ctx.reply('🎙️ No entendí, ¿podés repetir?')
+    if (!mentionsBot && !isReplyToBot && !allowFreeChat) {
+      // En privado, igual respondemos avisando si no detectamos mención
+      if (isPrivate) await ctx.reply(`🎙️ Te escuché decir: "${text.slice(0,150)}"\n\n_Para que te conteste, mencioná "bot" o "botsito" en el audio. Ej: "botsito, cuánto es 2+2"._`, { parse_mode: 'Markdown' }).catch(() => {})
       return
     }
 
-    const asAudio = wantsAudioReply(text) && !wantsTextReply(text)
+    if (text.length < 3) {
+      await ctx.reply('🎙️ No entendí, ¿podés repetir?')
+      return
+    }
+
+    // Audio in → audio out por DEFAULT (salvo que pida "en texto")
+    const explicitText = wantsTextReply(text)
+    const explicitAudio = wantsAudioReply(text)
+    const asAudio = explicitAudio ? true : (explicitText ? false : true) // default audio
 
     if (isPrivate) {
       await ctx.reply(`🎙️ _Escuché:_ "${text.slice(0, 200)}"`, { parse_mode: 'Markdown' }).catch(() => {})
     }
 
     // Limpiar mención del bot del texto transcripto
-    const cleanText = text.replace(/^(?:bot(?:sito|cito)?)\s*[,:]?\s*/i, '').trim()
+    const cleanText = text.replace(/^(?:bot(?:sito|cito|sci?to|vot\w*)|botsito|bot)\s*[,:.\s]+/i, '').trim()
 
     // Detector de intent también para audio
     const intent = detectIntent(cleanText)
     if (intent) {
-      console.log(`🎯 Intent audio detectado: /${intent.cmd}`)
+      console.log(`🎯 Intent audio detectado: /${intent.cmd} ${intent.args?.slice(0,40)}`)
       return await dispatchIntent(ctx, intent)
     }
 
     await aiRespondTo(ctx, cleanText, asAudio)
   } catch (e) {
-    console.log('Err audio:', e.message)
+    console.log('Err audio:', e.message, e.stack?.slice(0,300))
+    if (isPrivate || isReplyToBot) {
+      await ctx.reply(`❌ Falló procesar el audio. ${text ? `Te escuché: "${text.slice(0,100)}"` : ''}`)
+    }
   }
 })
 
 // ── Detector de si el user pide audio o texto ──
 function wantsAudioReply(text) {
   if (!text) return false
-  return /\b(?:respond[eé](?:me)?|cont[eé]sta(?:me)?|d[ií]me(?:lo)?|m[aá]nda(?:me)?|env[ií]a(?:me)?|h[aá]bla(?:me)?)\s+(?:en\s+|con\s+|usando\s+)?(?:audio|voz|nota\s+de\s+voz|hablado|hablando)\b/i.test(text)
-       || /\b(?:audio|voz|en\s+voz\s+alta)\b/i.test(text) && /\b(?:respond|cont[ée]sta|h[aá]bla(?:me)?|d[ií]melo|cuenta)/i.test(text)
+  // Patrón 1: "respondeme/contestame/dime/hablame en/con audio/voz"
+  if (/\b(?:respond[eé](?:me)?|cont[eé]sta(?:me)?|d[ií]me(?:lo)?|m[aá]nda(?:me)?|env[ií]a(?:me)?|h[aá]bla(?:me)?|cu[eé]nta(?:me|lo)?)\s+(?:en\s+|con\s+|usando\s+|por\s+)?(?:audio|voz|nota\s+de\s+voz|hablado|hablando)\b/i.test(text)) return true
+  // Patrón 2: contiene "audio/voz" + un verbo de comunicación
+  if (/\b(?:audio|voz|en\s+voz\s+alta|por\s+voz)\b/i.test(text) && /\b(?:respond|cont[ée]sta|h[aá]bla(?:me)?|d[ií]melo|cu[eé]nta|m[aá]ndame)/i.test(text)) return true
+  return false
 }
 function wantsTextReply(text) {
-  return /\b(?:respond[eé](?:me)?|cont[eé]sta(?:me)?)\s+(?:en\s+|con\s+|por\s+)?(?:texto|escrito|escribi[eé]ndo(?:me)?)\b/i.test(text || '')
+  if (!text) return false
+  // "respondeme/contestame en texto/escrito"
+  return /\b(?:respond[eé](?:me)?|cont[eé]sta(?:me)?|d[ií]melo|m[aá]nda(?:me)?|env[ií]a(?:me)?)\s+(?:en\s+|con\s+|por\s+|usando\s+)?(?:texto|escrito|escribi[eé]ndo(?:me)?|tipead[ao]|por\s+escrito)\b/i.test(text)
+       || /\b(?:no\s+(?:en\s+)?audio|sin\s+audio|en\s+texto)\b/i.test(text)
 }
 
 // Helper para responder en audio o texto según pedido
@@ -4052,6 +4076,45 @@ function detectIntent(text) {
   // /tienda, /inventario, /karma
   if (/\b(?:abrir\s+(?:la\s+)?tienda|mostrarme\s+(?:la\s+)?tienda|qu[eé]\s+hay\s+en\s+(?:la\s+)?tienda)\b/i.test(t)) return { cmd: 'tienda', args: '' }
   if (/\b(?:mi\s+inventario|mostr[aá]me\s+mi\s+inventario|qu[eé]\s+tengo)\b/i.test(t)) return { cmd: 'inventario', args: '' }
+
+  // /calc — expresiones matemáticas
+  // "cuanto es 2+2", "calcula 5*8", "2+2", "raíz de 64", "cuanto es 15 por ciento de 200"
+  const _spokenToOp = s => s
+    .replace(/\bm[aá]s\b/gi, '+')
+    .replace(/\bmenos\b/gi, '-')
+    .replace(/\bpor\b/gi, '*')
+    .replace(/\b(?:dividido(?:\s+(?:en|entre|por))?|entre)\b/gi, '/')
+    .replace(/\b(?:al\s+cuadrado|cuadrado)\b/gi, '^2')
+    .replace(/\b(?:al\s+cubo)\b/gi, '^3')
+    .replace(/\bra[ií]z\s+(?:de\s+)?(\d+)/gi, 'sqrt($1)')
+    .replace(/\bporcentaje\s+de\s+(\d+)/gi, '/100*$1')
+  if (/\bcu[aá]nto\s+es\b/i.test(t) || /^calcul[aá]/i.test(t)) {
+    let expr = t.replace(/^(?:cu[aá]nto\s+es|calcul[aá](?:me)?|calcula)\s+/i, '').trim()
+    expr = _spokenToOp(expr)
+    expr = expr.replace(/\?/g, '').trim()
+    if (/[\d]/.test(expr)) return { cmd: 'calc', args: expr.slice(0, 100) }
+  }
+  // Expresión matemática pura (ej: "2+2", "5*8")
+  if (/^[\d\s+\-*/().^]+$/.test(t) && /[+\-*/^]/.test(t) && /\d/.test(t)) {
+    return { cmd: 'calc', args: t.slice(0, 100) }
+  }
+
+  // /qr — código QR
+  if (m = t.match(/\b(?:gener[aá]|hazme|cr[eé]a(?:me)?|dame|tira(?:me)?)\s+(?:un\s+)?(?:c[oó]digo\s+)?qr\s+(?:de\s+|para\s+|con\s+)?(.+)$/i)) {
+    return { cmd: 'qr', args: m[1].slice(0, 200) }
+  }
+  // /traduce
+  if (m = t.match(/\btraduc[ei](?:me|lo)?\s+(?:al?\s+\w+\s+)?(.+)$/i)) {
+    return { cmd: 'traduce', args: m[1].slice(0, 300) }
+  }
+  // /clima_real ciudad
+  if (m = t.match(/\b(?:qu[eé]\s+tiempo\s+hace|c[oó]mo\s+est[aá]\s+el\s+tiempo|temperatura\s+(?:en|de)\s+)\s*(.+?)$/i)) {
+    return { cmd: 'climareal', args: m[1].slice(0, 100) }
+  }
+  // /miedo
+  if (m = t.match(/\bhistoria\s+de\s+(?:terror|miedo)/i)) {
+    return { cmd: 'miedo', args: '' }
+  }
 
   return null
 }
