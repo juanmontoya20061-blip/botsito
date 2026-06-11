@@ -184,6 +184,67 @@ async function ensureTelegramSchema() {
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
   CREATE INDEX IF NOT EXISTS tg_pdf_chat_idx ON tg_pdf_docs(chat_id, created_at DESC);
+
+  CREATE TABLE IF NOT EXISTS tg_marriages (
+    user_a BIGINT NOT NULL,
+    user_b BIGINT NOT NULL,
+    chat_id BIGINT NOT NULL,
+    children INTEGER DEFAULT 0,
+    since TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (user_a, user_b, chat_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS tg_marriage_proposals (
+    proposer BIGINT NOT NULL,
+    target BIGINT NOT NULL,
+    chat_id BIGINT NOT NULL,
+    ts TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (proposer, target, chat_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS tg_stories (
+    chat_id BIGINT PRIMARY KEY,
+    theme TEXT,
+    lines JSONB NOT NULL DEFAULT '[]'::jsonb,
+    started_by BIGINT,
+    started_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+
+  CREATE TABLE IF NOT EXISTS tg_games (
+    chat_id BIGINT PRIMARY KEY,
+    game_type TEXT,
+    state JSONB NOT NULL DEFAULT '{}'::jsonb,
+    started_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+
+  CREATE TABLE IF NOT EXISTS tg_inventory (
+    user_id BIGINT NOT NULL,
+    chat_id BIGINT NOT NULL,
+    item TEXT NOT NULL,
+    qty INTEGER DEFAULT 1,
+    PRIMARY KEY (user_id, chat_id, item)
+  );
+
+  CREATE TABLE IF NOT EXISTS tg_warnings (
+    id SERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    chat_id BIGINT NOT NULL,
+    reason TEXT,
+    issued_by BIGINT,
+    ts TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS tg_warn_user_idx ON tg_warnings(user_id, chat_id);
+
+  CREATE TABLE IF NOT EXISTS tg_missions (
+    user_id BIGINT NOT NULL,
+    chat_id BIGINT NOT NULL,
+    day DATE NOT NULL,
+    mission TEXT NOT NULL,
+    target_count INTEGER DEFAULT 1,
+    progress INTEGER DEFAULT 0,
+    completed BOOLEAN DEFAULT FALSE,
+    PRIMARY KEY (user_id, chat_id, day)
+  );
   `
   const p = getPool()
   if (!p) return false
@@ -1795,6 +1856,511 @@ bot.command(['todos', 'all'], async (ctx) => {
   const mentions = r.rows.map(u => u.username ? `@${u.username}` : `[${u.first_name}](tg://user?id=${u.user_id})`).join(' ')
   await ctx.reply(`📣 *Atención:*\n\n${mentions}`, { parse_mode: 'Markdown' })
 })
+
+// ============================================================
+// 💍 MATRIMONIO
+// ============================================================
+bot.command(['casarse', 'casarme', 'marry'], async (ctx) => {
+  const t = getTarget(ctx)
+  if (!t?.user_id) return ctx.reply('💍 Reply al user con quien querés casarte + /casarse')
+  if (t.user_id === ctx.from.id) return ctx.reply('No podés casarte con vos mismo 😅')
+  // Verificar si ya casado
+  const already = await pgQuery(
+    `SELECT 1 FROM tg_marriages WHERE chat_id = $1 AND (user_a = $2 OR user_b = $2 OR user_a = $3 OR user_b = $3)`,
+    [ctx.chat.id, ctx.from.id, t.user_id]
+  )
+  if (already?.rows?.length) return ctx.reply('💔 Uno de los dos ya está casado/a en este chat. /divorciarse primero.')
+  // Ver si target ya propuso
+  const reverse = await pgQuery(
+    `SELECT 1 FROM tg_marriage_proposals WHERE proposer = $1 AND target = $2 AND chat_id = $3`,
+    [t.user_id, ctx.from.id, ctx.chat.id]
+  )
+  if (reverse?.rows?.length) {
+    const a = Math.min(ctx.from.id, t.user_id), b = Math.max(ctx.from.id, t.user_id)
+    await pgQuery(`INSERT INTO tg_marriages (user_a, user_b, chat_id) VALUES ($1,$2,$3)`, [a, b, ctx.chat.id])
+    await pgQuery(`DELETE FROM tg_marriage_proposals WHERE chat_id = $1 AND ((proposer=$2 AND target=$3) OR (proposer=$3 AND target=$2))`, [ctx.chat.id, ctx.from.id, t.user_id])
+    return ctx.reply(`💍🎉 *¡MATRIMONIO!*\n\n${ctx.from.first_name} y ${t.name} ahora están casados/as.\n_Pueden tener hijos con /hijos._`, { parse_mode: 'Markdown' })
+  }
+  await pgQuery(
+    `INSERT INTO tg_marriage_proposals (proposer, target, chat_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`,
+    [ctx.from.id, t.user_id, ctx.chat.id]
+  )
+  await ctx.reply(`💍 *${ctx.from.first_name}* le propuso matrimonio a *${t.name}*.\n${t.name}, respondé con /casarse (reply al sender) para aceptar.`, { parse_mode: 'Markdown' })
+})
+
+bot.command(['divorciarse', 'divorcio', 'divorce'], async (ctx) => {
+  const r = await pgQuery(
+    `DELETE FROM tg_marriages WHERE chat_id = $1 AND (user_a = $2 OR user_b = $2) RETURNING user_a, user_b`,
+    [ctx.chat.id, ctx.from.id]
+  )
+  if (!r?.rows?.length) return ctx.reply('No estás casado/a en este chat.')
+  await ctx.reply(`💔 *DIVORCIO* — ${ctx.from.first_name} disuelve su matrimonio.`, { parse_mode: 'Markdown' })
+})
+
+bot.command(['matrimonio', 'matrimonios', 'esposo', 'esposa'], async (ctx) => {
+  const t = getTarget(ctx) || { user_id: ctx.from.id, name: ctx.from.first_name }
+  const r = await pgQuery(
+    `SELECT CASE WHEN user_a = $1 THEN user_b ELSE user_a END as other, children, since
+     FROM tg_marriages WHERE chat_id = $2 AND (user_a = $1 OR user_b = $1)`,
+    [t.user_id, ctx.chat.id]
+  )
+  if (!r?.rows?.length) return ctx.reply(`${t.name} no está casado/a en este chat.`)
+  const m = r.rows[0]
+  const otherUser = (await pgQuery(`SELECT first_name, username FROM tg_users WHERE user_id = $1`, [m.other]))?.rows?.[0]
+  const days = Math.floor((Date.now() - new Date(m.since).getTime()) / 86400000)
+  const otherName = otherUser?.first_name || `@${otherUser?.username}` || 'misterio'
+  await ctx.reply(`💍 *${t.name}*\n\n👰 Casado/a con: *${otherName}*\n📅 Hace ${days} días\n👶 Hijos: ${m.children}`, { parse_mode: 'Markdown' })
+})
+
+bot.command(['hijos', 'hijo'], async (ctx) => {
+  const t = getTarget(ctx) || { user_id: ctx.from.id, name: ctx.from.first_name }
+  const r = await pgQuery(
+    `SELECT children FROM tg_marriages WHERE chat_id = $1 AND (user_a = $2 OR user_b = $2)`,
+    [ctx.chat.id, t.user_id]
+  )
+  if (!r?.rows?.length) return ctx.reply(`${t.name} no está casado/a — los hijos requieren matrimonio 😅`)
+  const hijos = r.rows[0].children
+  await ctx.reply(`👶 *${t.name}* tiene *${hijos}* hijo${hijos === 1 ? '' : 's'} en este chat.\n\nUsá /tenerhijo (siendo casado/a) para tener uno más.`, { parse_mode: 'Markdown' })
+})
+
+bot.command(['tenerhijo', 'hijonuevo'], async (ctx) => {
+  const r = await pgQuery(
+    `UPDATE tg_marriages SET children = children + 1 WHERE chat_id = $1 AND (user_a = $2 OR user_b = $2) RETURNING children`,
+    [ctx.chat.id, ctx.from.id]
+  )
+  if (!r?.rows?.length) return ctx.reply('💍 Tenés que estar casado/a primero. Usá /casarse.')
+  await ctx.reply(`👶 ¡Es un/una hijo/a! Total: *${r.rows[0].children}*.`, { parse_mode: 'Markdown' })
+})
+
+bot.command(['aniversario'], async (ctx) => {
+  const r = await pgQuery(
+    `SELECT since FROM tg_marriages WHERE chat_id = $1 AND (user_a = $2 OR user_b = $2)`,
+    [ctx.chat.id, ctx.from.id]
+  )
+  if (!r?.rows?.length) return ctx.reply('No estás casado/a.')
+  const days = Math.floor((Date.now() - new Date(r.rows[0].since).getTime()) / 86400000)
+  const years = (days / 365).toFixed(2)
+  await ctx.reply(`💍 Llevás *${days} días* (${years} años) de casado/a.`, { parse_mode: 'Markdown' })
+})
+
+// ============================================================
+// 📖 HISTORIAS COLABORATIVAS
+// ============================================================
+bot.command(['iniciarhistoria', 'historiaempezar'], async (ctx) => {
+  const theme = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim() || 'cualquier tema'
+  const existing = await pgQuery(`SELECT 1 FROM tg_stories WHERE chat_id = $1`, [ctx.chat.id])
+  if (existing?.rows?.length) return ctx.reply('📖 Ya hay una historia activa. Cerrala con /cerrarhistoria primero.')
+  await pgQuery(
+    `INSERT INTO tg_stories (chat_id, theme, started_by, lines) VALUES ($1, $2, $3, $4)`,
+    [ctx.chat.id, theme, ctx.from.id, JSON.stringify([])]
+  )
+  // Generar inicio
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 250, temperature: 0.95,
+      messages: [
+        { role: 'system', content: `Escribís el ARRANQUE de una historia (2-3 oraciones, intrigante, no cierres). Tono colombiano. Sin marcar "capítulo".` },
+        { role: 'user', content: `Tema: ${theme}` }
+      ]
+    })
+    const inicio = c.choices[0]?.message?.content?.trim() || 'Y así comenzaba todo...'
+    const lines = [{ author: 'Botsito', text: inicio }]
+    await pgQuery(`UPDATE tg_stories SET lines = $1 WHERE chat_id = $2`, [JSON.stringify(lines), ctx.chat.id])
+    await ctx.reply(`📖 *HISTORIA COLABORATIVA — "${theme}"*\n\n${inicio}\n\n_Usá /sigue <tu aporte> para añadir. /cerrarhistoria para terminar._`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌ No pude arrancar la historia.') }
+})
+
+bot.command(['sigue', 'agregalinea'], async (ctx) => {
+  const aporte = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  if (!aporte) return ctx.reply('Usá: /sigue <tu línea>')
+  const r = await pgQuery(`SELECT lines FROM tg_stories WHERE chat_id = $1`, [ctx.chat.id])
+  if (!r?.rows?.length) return ctx.reply('📖 No hay historia activa. Usá /iniciarhistoria <tema>.')
+  const lines = typeof r.rows[0].lines === 'string' ? JSON.parse(r.rows[0].lines) : r.rows[0].lines
+  lines.push({ author: ctx.from.first_name, text: aporte.slice(0, 300) })
+  await pgQuery(`UPDATE tg_stories SET lines = $1 WHERE chat_id = $2`, [JSON.stringify(lines), ctx.chat.id])
+  await ctx.reply(`✍️ *${ctx.from.first_name}* añadió. Líneas: ${lines.length}\n\n_/sigue para más, /cerrarhistoria para final._`, { parse_mode: 'Markdown' })
+})
+
+bot.command(['cerrarhistoria', 'finalizarhistoria'], async (ctx) => {
+  const r = await pgQuery(`SELECT theme, lines FROM tg_stories WHERE chat_id = $1`, [ctx.chat.id])
+  if (!r?.rows?.length) return ctx.reply('No hay historia activa.')
+  const { theme, lines: rawLines } = r.rows[0]
+  const lines = typeof rawLines === 'string' ? JSON.parse(rawLines) : rawLines
+  const fullStory = lines.map(l => l.text).join(' ')
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 400, temperature: 0.9,
+      messages: [
+        { role: 'system', content: `Cerrás historias. Te dan la historia hasta ahora y generás un FINAL impactante en 3-5 oraciones.` },
+        { role: 'user', content: `Tema: ${theme}\n\nHistoria:\n${fullStory}` }
+      ]
+    })
+    const final = c.choices[0]?.message?.content?.trim() || '...y así terminó.'
+    const fullText = lines.map(l => `[${l.author}] ${l.text}`).join('\n\n') + `\n\n[Botsito — Final] ${final}`
+    await pgQuery(`DELETE FROM tg_stories WHERE chat_id = $1`, [ctx.chat.id])
+    await ctx.reply(`📖 *FIN — "${theme}"*\n\n${final}\n\n📑 _${lines.length} aportes._`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 🎮 JUEGOS
+// ============================================================
+
+// Trivia
+bot.command(['trivia'], async (ctx) => {
+  const existing = await pgQuery(`SELECT state FROM tg_games WHERE chat_id = $1 AND game_type = 'trivia'`, [ctx.chat.id])
+  if (existing?.rows?.length) return ctx.reply('🎯 Ya hay trivia activa. Respondé.')
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 200, temperature: 0.9,
+      messages: [
+        { role: 'system', content: `Generás UNA pregunta de trivia interesante. FORMATO ESTRICTO:\nP: <pregunta>\nR: <respuesta corta exacta>` },
+        { role: 'user', content: 'Dame una trivia.' }
+      ]
+    })
+    const raw = c.choices[0]?.message?.content?.trim() || ''
+    const pMatch = raw.match(/P:\s*(.+)/i)
+    const rMatch = raw.match(/R:\s*(.+)/i)
+    if (!pMatch || !rMatch) throw new Error('formato')
+    const pregunta = pMatch[1].trim()
+    const respuesta = rMatch[1].trim()
+    await pgQuery(`INSERT INTO tg_games (chat_id, game_type, state) VALUES ($1, 'trivia', $2) ON CONFLICT (chat_id) DO UPDATE SET game_type = 'trivia', state = $2`, [ctx.chat.id, JSON.stringify({ pregunta, respuesta })])
+    await ctx.reply(`🎯 *TRIVIA*\n\n${pregunta}\n\n_Respondé en el chat. Hay 5 min._`, { parse_mode: 'Markdown' })
+    setTimeout(async () => {
+      const still = await pgQuery(`SELECT state FROM tg_games WHERE chat_id = $1 AND game_type = 'trivia'`, [ctx.chat.id])
+      if (still?.rows?.length) {
+        await pgQuery(`DELETE FROM tg_games WHERE chat_id = $1`, [ctx.chat.id])
+        ctx.api.sendMessage(ctx.chat.id, `⏰ *Tiempo agotado.* La respuesta era: *${respuesta}*`, { parse_mode: 'Markdown' }).catch(() => {})
+      }
+    }, 5 * 60 * 1000)
+  } catch { await ctx.reply('❌') }
+})
+
+// Ahorcado
+bot.command(['ahorcado', 'hangman'], async (ctx) => {
+  const existing = await pgQuery(`SELECT 1 FROM tg_games WHERE chat_id = $1 AND game_type = 'ahorcado'`, [ctx.chat.id])
+  if (existing?.rows?.length) return ctx.reply('🪢 Ya hay ahorcado activo. Usá /letra <letra>.')
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 30, temperature: 1,
+      messages: [
+        { role: 'system', content: `Generás UNA palabra simple en español (6-12 letras, sin acentos ni espacios). Solo la palabra, nada más.` },
+        { role: 'user', content: 'Dame una palabra.' }
+      ]
+    })
+    const palabra = c.choices[0]?.message?.content?.trim().toLowerCase().replace(/[^a-z]/g, '')
+    if (palabra.length < 4 || palabra.length > 15) throw new Error('bad word')
+    const state = { palabra, descubiertas: [], erroneas: [], vidas: 6 }
+    await pgQuery(`INSERT INTO tg_games (chat_id, game_type, state) VALUES ($1, 'ahorcado', $2) ON CONFLICT (chat_id) DO UPDATE SET game_type = 'ahorcado', state = $2`, [ctx.chat.id, JSON.stringify(state)])
+    const display = palabra.split('').map(() => '_').join(' ')
+    await ctx.reply(`🪢 *AHORCADO*\n\n${display}\n\n_${palabra.length} letras. 6 vidas._\n_Usá /letra <letra o palabra>_`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
+bot.command(['letra'], async (ctx) => {
+  const arg = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim().toLowerCase()
+  if (!arg) return ctx.reply('Usá: /letra <letra o palabra completa>')
+  const r = await pgQuery(`SELECT state FROM tg_games WHERE chat_id = $1 AND game_type = 'ahorcado'`, [ctx.chat.id])
+  if (!r?.rows?.length) return ctx.reply('No hay ahorcado activo. /ahorcado para empezar.')
+  const state = typeof r.rows[0].state === 'string' ? JSON.parse(r.rows[0].state) : r.rows[0].state
+  if (arg.length > 1) {
+    if (arg === state.palabra) {
+      await pgQuery(`DELETE FROM tg_games WHERE chat_id = $1`, [ctx.chat.id])
+      await changeKarma(ctx.chat.id, ctx.from.id, 3).catch(() => {})
+      return ctx.reply(`🎉 *${ctx.from.first_name} acertó!* La palabra era *${state.palabra}*. +3 karma.`, { parse_mode: 'Markdown' })
+    }
+    state.vidas--
+    if (state.vidas <= 0) {
+      await pgQuery(`DELETE FROM tg_games WHERE chat_id = $1`, [ctx.chat.id])
+      return ctx.reply(`💀 *Sin vidas.* La palabra era *${state.palabra}*.`, { parse_mode: 'Markdown' })
+    }
+    await pgQuery(`UPDATE tg_games SET state = $1 WHERE chat_id = $2`, [JSON.stringify(state), ctx.chat.id])
+    return ctx.reply(`❌ No era. ${state.vidas} vidas restantes.`)
+  }
+  // Una letra
+  if (state.descubiertas.includes(arg) || state.erroneas.includes(arg)) return ctx.reply('Esa letra ya la probaste.')
+  if (state.palabra.includes(arg)) state.descubiertas.push(arg)
+  else { state.erroneas.push(arg); state.vidas-- }
+  const display = state.palabra.split('').map(c => state.descubiertas.includes(c) ? c : '_').join(' ')
+  if (!display.includes('_')) {
+    await pgQuery(`DELETE FROM tg_games WHERE chat_id = $1`, [ctx.chat.id])
+    await changeKarma(ctx.chat.id, ctx.from.id, 2).catch(() => {})
+    return ctx.reply(`🎉 *Adivinaron!* Era *${state.palabra}*. +2 karma a ${ctx.from.first_name}.`, { parse_mode: 'Markdown' })
+  }
+  if (state.vidas <= 0) {
+    await pgQuery(`DELETE FROM tg_games WHERE chat_id = $1`, [ctx.chat.id])
+    return ctx.reply(`💀 *Sin vidas.* La palabra era *${state.palabra}*.`, { parse_mode: 'Markdown' })
+  }
+  await pgQuery(`UPDATE tg_games SET state = $1 WHERE chat_id = $2`, [JSON.stringify(state), ctx.chat.id])
+  await ctx.reply(`${state.palabra.includes(arg) ? '✅' : '❌'} ${display}\n_Vidas: ${state.vidas} · Erróneas: ${state.erroneas.join(',')||'—'}_`, { parse_mode: 'Markdown' })
+})
+
+// Piedra papel tijera
+bot.command(['ppt', 'piedra', 'papel', 'tijera'], async (ctx) => {
+  const arg = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim().toLowerCase()
+  const opts = ['piedra', 'papel', 'tijera']
+  let userChoice = opts.find(o => arg.includes(o))
+  if (!userChoice) return ctx.reply('Usá: /ppt piedra | papel | tijera')
+  const botChoice = opts[Math.floor(Math.random() * 3)]
+  const winMap = { piedra: 'tijera', papel: 'piedra', tijera: 'papel' }
+  const emoji = { piedra: '🪨', papel: '📄', tijera: '✂️' }
+  let result
+  if (userChoice === botChoice) result = '🤝 *EMPATE*'
+  else if (winMap[userChoice] === botChoice) { result = '🎉 *GANASTE*'; await changeKarma(ctx.chat.id, ctx.from.id, 1).catch(() => {}) }
+  else result = '💀 *PERDISTE*'
+  await ctx.reply(`${emoji[userChoice]} *Vos:* ${userChoice}\n${emoji[botChoice]} *Bot:* ${botChoice}\n\n${result}`, { parse_mode: 'Markdown' })
+})
+
+// Número
+bot.command(['numero', 'guess'], async (ctx) => {
+  const existing = await pgQuery(`SELECT state FROM tg_games WHERE chat_id = $1 AND game_type = 'numero'`, [ctx.chat.id])
+  if (existing?.rows?.length) return ctx.reply('🎯 Ya hay juego de número activo.')
+  const target = Math.floor(Math.random() * 100) + 1
+  const state = { target, intentos: 0, max: 7 }
+  await pgQuery(`INSERT INTO tg_games (chat_id, game_type, state) VALUES ($1, 'numero', $2) ON CONFLICT (chat_id) DO UPDATE SET game_type = 'numero', state = $2`, [ctx.chat.id, JSON.stringify(state)])
+  await ctx.reply(`🎯 *NÚMERO* — adiviná uno entre 1 y 100\n\nTenés ${state.max} intentos. Usá /n <número>`, { parse_mode: 'Markdown' })
+})
+
+bot.command(['n', 'numguess'], async (ctx) => {
+  const arg = parseInt(ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim(), 10)
+  if (isNaN(arg)) return ctx.reply('Usá: /n <número>')
+  const r = await pgQuery(`SELECT state FROM tg_games WHERE chat_id = $1 AND game_type = 'numero'`, [ctx.chat.id])
+  if (!r?.rows?.length) return ctx.reply('No hay juego. /numero para empezar.')
+  const state = typeof r.rows[0].state === 'string' ? JSON.parse(r.rows[0].state) : r.rows[0].state
+  state.intentos++
+  if (arg === state.target) {
+    await pgQuery(`DELETE FROM tg_games WHERE chat_id = $1`, [ctx.chat.id])
+    await changeKarma(ctx.chat.id, ctx.from.id, 5).catch(() => {})
+    return ctx.reply(`🎉 *ACERTASTE!* Era ${state.target}. +5 karma.`, { parse_mode: 'Markdown' })
+  }
+  if (state.intentos >= state.max) {
+    await pgQuery(`DELETE FROM tg_games WHERE chat_id = $1`, [ctx.chat.id])
+    return ctx.reply(`💀 *Sin intentos.* Era *${state.target}*.`, { parse_mode: 'Markdown' })
+  }
+  await pgQuery(`UPDATE tg_games SET state = $1 WHERE chat_id = $2`, [JSON.stringify(state), ctx.chat.id])
+  await ctx.reply(`${arg < state.target ? '⬆️ más alto' : '⬇️ más bajo'} · Intentos: ${state.intentos}/${state.max}`)
+})
+
+// Acertijo
+bot.command(['acertijo', 'riddle'], async (ctx) => {
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 200, temperature: 0.95,
+      messages: [
+        { role: 'system', content: `Generás UN acertijo en español. FORMATO:\nP: <acertijo>\nR: <respuesta>` },
+        { role: 'user', content: 'Dame un acertijo.' }
+      ]
+    })
+    const raw = c.choices[0]?.message?.content?.trim() || ''
+    const p = raw.match(/P:\s*(.+)/i)?.[1]
+    const r = raw.match(/R:\s*(.+)/i)?.[1]
+    if (!p || !r) throw new Error()
+    await ctx.reply(`🤔 *ACERTIJO*\n\n${p}\n\n_Respuesta:_ ||${r}||`, { parse_mode: 'MarkdownV2' }).catch(async () => {
+      await ctx.reply(`🤔 *ACERTIJO*\n\n${p}\n\n_(spoiler):_ ${r}`, { parse_mode: 'Markdown' })
+    })
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 🛒 TIENDA + INVENTARIO + APUESTAS
+// ============================================================
+const TIENDA = {
+  escudo: { precio: 10, desc: '🛡️ Escudo — bloquea 1 ataque' },
+  vidaextra: { precio: 15, desc: '🌱 Vida extra — 1 uso' },
+  boost: { precio: 8, desc: '⚡ Boost — duplica próximo karma ganado' },
+  nuclear: { precio: 30, desc: '☢️ Tarjeta nuclear — roast nuclear desbloqueado' },
+  amuleto: { precio: 12, desc: '🍀 Amuleto — +20% prob de ganar juegos' },
+}
+
+bot.command(['tienda', 'shop'], async (ctx) => {
+  const list = Object.entries(TIENDA).map(([id, it]) => `• ${it.desc} — *${it.precio} karma*\n  Usá: /comprar ${id}`).join('\n')
+  await ctx.reply(`🛒 *TIENDA*\n\n${list}\n\n_Tu karma: usá /karma_`, { parse_mode: 'Markdown' })
+})
+
+bot.command(['comprar', 'buy'], async (ctx) => {
+  const item = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim().toLowerCase()
+  const it = TIENDA[item]
+  if (!it) return ctx.reply(`No existe ese item. Usá /tienda para ver opciones.`)
+  const karmaR = await pgQuery('SELECT points FROM tg_karma WHERE chat_id = $1 AND user_id = $2', [ctx.chat.id, ctx.from.id])
+  const karma = karmaR?.rows?.[0]?.points || 0
+  if (karma < it.precio) return ctx.reply(`💸 Te faltan ${it.precio - karma} karma para *${item}*.`, { parse_mode: 'Markdown' })
+  await changeKarma(ctx.chat.id, ctx.from.id, -it.precio)
+  await pgQuery(
+    `INSERT INTO tg_inventory (user_id, chat_id, item, qty) VALUES ($1, $2, $3, 1)
+     ON CONFLICT (user_id, chat_id, item) DO UPDATE SET qty = tg_inventory.qty + 1`,
+    [ctx.from.id, ctx.chat.id, item]
+  )
+  await ctx.reply(`✅ Compraste *${it.desc}*. Te quedan ${karma - it.precio} karma.`, { parse_mode: 'Markdown' })
+})
+
+bot.command(['inventario', 'inv'], async (ctx) => {
+  const t = getTarget(ctx) || { user_id: ctx.from.id, name: ctx.from.first_name }
+  const r = await pgQuery(`SELECT item, qty FROM tg_inventory WHERE user_id = $1 AND chat_id = $2`, [t.user_id, ctx.chat.id])
+  if (!r?.rows?.length) return ctx.reply(`🎒 ${t.name} no tiene items. Usá /tienda.`)
+  const list = r.rows.map(x => `${TIENDA[x.item]?.desc || x.item} ×${x.qty}`).join('\n')
+  await ctx.reply(`🎒 *Inventario de ${t.name}:*\n\n${list}`, { parse_mode: 'Markdown' })
+})
+
+// ============================================================
+// 🎯 MISIÓN DIARIA
+// ============================================================
+async function getOrCreateMision(userId, chatId) {
+  const today = new Date().toISOString().slice(0, 10)
+  const existing = await pgQuery(`SELECT * FROM tg_missions WHERE user_id = $1 AND chat_id = $2 AND day = $3`, [userId, chatId, today])
+  if (existing?.rows?.length) return existing.rows[0]
+  const opciones = [
+    { m: 'Ganá 5 karma hoy', t: 5 },
+    { m: 'Hacé /trivia y respondé bien', t: 1 },
+    { m: 'Mandá 10 mensajes en el chat', t: 10 },
+    { m: 'Completá un /shitest con nota ≥7', t: 1 },
+    { m: 'Ganá 2 partidas de /ppt', t: 2 },
+    { m: 'Comprá algo en la /tienda', t: 1 },
+  ]
+  const pick = opciones[Math.floor(Math.random() * opciones.length)]
+  await pgQuery(`INSERT INTO tg_missions (user_id, chat_id, day, mission, target_count) VALUES ($1,$2,$3,$4,$5)`, [userId, chatId, today, pick.m, pick.t])
+  return { user_id: userId, chat_id: chatId, day: today, mission: pick.m, target_count: pick.t, progress: 0, completed: false }
+}
+
+bot.command(['mision', 'mission'], async (ctx) => {
+  const arg = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim().toLowerCase()
+  const m = await getOrCreateMision(ctx.from.id, ctx.chat.id)
+  if (arg === 'completar' || arg === 'complete') {
+    if (m.completed) return ctx.reply('Ya cobraste hoy.')
+    await pgQuery(`UPDATE tg_missions SET completed = TRUE WHERE user_id = $1 AND chat_id = $2 AND day = $3`, [ctx.from.id, ctx.chat.id, m.day])
+    await changeKarma(ctx.chat.id, ctx.from.id, 5).catch(() => {})
+    return ctx.reply(`🎉 Misión completada. +5 karma.`)
+  }
+  await ctx.reply(`🎯 *MISIÓN DEL DÍA*\n\n${m.mission}\n\nProgreso: ${m.progress}/${m.target_count}\n\n_Usá /mision completar cuando creas que la cumpliste._`, { parse_mode: 'Markdown' })
+})
+
+// ============================================================
+// 🛡️ WARNINGS
+// ============================================================
+bot.command(['warn', 'warning'], async (ctx) => {
+  if (ctx.chat.type === 'private') return ctx.reply('Solo en grupos.')
+  if (!await isUserAdmin(ctx)) return ctx.reply('🔒 Solo admins.')
+  const t = getTarget(ctx)
+  if (!t?.user_id) return ctx.reply('Reply al user + /warn [razón]')
+  const reason = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim() || 'sin razón'
+  await pgQuery(`INSERT INTO tg_warnings (user_id, chat_id, reason, issued_by) VALUES ($1,$2,$3,$4)`, [t.user_id, ctx.chat.id, reason, ctx.from.id])
+  const r = await pgQuery(`SELECT COUNT(*)::int as c FROM tg_warnings WHERE user_id = $1 AND chat_id = $2`, [t.user_id, ctx.chat.id])
+  const count = r?.rows?.[0]?.c || 0
+  let action = ''
+  if (count >= 3 && await ensureBotIsAdmin(ctx)) {
+    try { await ctx.api.banChatMember(ctx.chat.id, t.user_id); action = '\n🔨 Ban automático (3 warnings).' } catch {}
+  }
+  await ctx.reply(`⚠️ Warning ${count}/3 a *${t.name}*: ${reason}${action}`, { parse_mode: 'Markdown' })
+})
+
+bot.command(['unwarn'], async (ctx) => {
+  if (!await isUserAdmin(ctx)) return ctx.reply('🔒 Solo admins.')
+  const t = getTarget(ctx)
+  if (!t?.user_id) return ctx.reply('Reply al user + /unwarn')
+  const r = await pgQuery(`DELETE FROM tg_warnings WHERE id = (SELECT id FROM tg_warnings WHERE user_id = $1 AND chat_id = $2 ORDER BY ts DESC LIMIT 1) RETURNING id`, [t.user_id, ctx.chat.id])
+  if (!r?.rows?.length) return ctx.reply(`${t.name} no tenía warnings.`)
+  await ctx.reply(`✅ Warning removido de ${t.name}.`)
+})
+
+bot.command(['warnings', 'warns'], async (ctx) => {
+  const t = getTarget(ctx) || { user_id: ctx.from.id, name: ctx.from.first_name }
+  const r = await pgQuery(`SELECT reason, ts FROM tg_warnings WHERE user_id = $1 AND chat_id = $2 ORDER BY ts DESC`, [t.user_id, ctx.chat.id])
+  if (!r?.rows?.length) return ctx.reply(`${t.name} no tiene warnings 🟢`)
+  const list = r.rows.map((w, i) => `${i+1}. ${w.reason} _(${new Date(w.ts).toLocaleDateString('es-CO')})_`).join('\n')
+  await ctx.reply(`⚠️ *Warnings de ${t.name}* (${r.rows.length}):\n\n${list}`, { parse_mode: 'Markdown' })
+})
+
+// ============================================================
+// 🔥 ROAST AVANZADO
+// ============================================================
+bot.command(['deeproast'], async (ctx) => {
+  const t = getTarget(ctx)
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  const niveles = ['suave', 'normal', 'nuclear']
+  const nivel = niveles.find(n => text.toLowerCase().includes(n)) || 'normal'
+  if (!t) return ctx.reply('Reply al user + /deeproast [suave|normal|nuclear]')
+  if (nivel === 'nuclear') {
+    // Verificar inventario nuclear
+    const inv = await pgQuery(`SELECT qty FROM tg_inventory WHERE user_id = $1 AND chat_id = $2 AND item = 'nuclear'`, [ctx.from.id, ctx.chat.id])
+    if (!inv?.rows?.[0]?.qty) return ctx.reply('☢️ Necesitás tarjeta nuclear. Comprala en /tienda.')
+    await pgQuery(`UPDATE tg_inventory SET qty = qty - 1 WHERE user_id = $1 AND chat_id = $2 AND item = 'nuclear' AND qty > 0`, [ctx.from.id, ctx.chat.id])
+  }
+  await ctx.replyWithChatAction('typing')
+  try {
+    const tone = {
+      suave: 'Roast LIGERO, con cariño, 2-3 oraciones.',
+      normal: 'Roast estándar, sarcástico, 3-4 oraciones.',
+      nuclear: 'Roast NUCLEAR — máximo nivel, brutal pero NO ofensivo a familia/raza/sexualidad. Solo personalidad y decisiones. 4-5 oraciones devastadoras.',
+    }[nivel]
+    const c = await groq.chat.completions.create({
+      max_tokens: 400, temperature: 1,
+      messages: [
+        { role: 'system', content: tone },
+        { role: 'user', content: `Roast a ${t.name}.` }
+      ]
+    })
+    await ctx.reply(`${nivel === 'nuclear' ? '☢️' : '🔥'} *DEEP ROAST (${nivel.toUpperCase()}) — ${t.name}*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
+bot.command(['roastbattle'], async (ctx) => {
+  const t = getTarget(ctx)
+  if (!t) return ctx.reply('Reply al rival + /roastbattle')
+  await ctx.reply('⚔️ *ROAST BATTLE — 3 rondas*', { parse_mode: 'Markdown' })
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 800, temperature: 1,
+      messages: [
+        { role: 'system', content: `Generás un roast battle de 3 rondas entre dos personas, alternando roasts. Al final declarás ganador. Sin ofensas serias.` },
+        { role: 'user', content: `Battle: ${ctx.from.first_name} vs ${t.name}.` }
+      ]
+    })
+    await ctx.reply(c.choices[0]?.message?.content?.trim() || '❌')
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 😂 +20 INTERACCIONES MÁS
+// ============================================================
+const INTERACCIONES_EXTRA = {
+  bailar: { emoji: '💃', frases: ['{s} se pone a bailar como si nadie mirara'] },
+  dormir: { emoji: '😴', frases: ['{s} cae rendido al sueño'] },
+  llorar2: { emoji: '😭', frases: ['{s} llora a lágrima viva'] },
+  facepalm: { emoji: '🤦', frases: ['{s} hace facepalm tan fuerte que se escucha en el chat'] },
+  feliz: { emoji: '😊', frases: ['{s} está feliz como nunca'] },
+  sonreir: { emoji: '😏', frases: ['{s} sonríe con maldad'] },
+  reir: { emoji: '😂', frases: ['{s} se ríe hasta llorar'] },
+  asentir: { emoji: '👍', frases: ['{s} asiente con la cabeza'] },
+  pulgar: { emoji: '👍', frases: ['{s} levanta el pulgar en aprobación'] },
+  mirar: { emoji: '👀', frases: ['{s} mira fijamente'] },
+  aburrir: { emoji: '🥱', frases: ['{s} bosteza de aburrimiento'] },
+  emocionar: { emoji: '🤩', frases: ['{s} está emocionado/a como niño/a en Navidad'] },
+  nervios: { emoji: '😰', frases: ['{s} se pone nervioso/a y comienza a temblar'] },
+  orgullo: { emoji: '😎', frases: ['{s} levanta la cabeza con orgullo'] },
+  asustar: { emoji: '😱', frases: ['{s} grita asustado/a'] },
+  sorprender: { emoji: '😲', frases: ['{s} queda boquiabierto/a'] },
+  enojar: { emoji: '😠', frases: ['{s} se pone furioso/a'] },
+  waifu: { emoji: '🥰', frases: ['{s} encontró una waifu en este chat'] },
+  cringe: { emoji: '😬', frases: ['{s} hace cringe a lo que acaba de leer'] },
+  cafecito: { emoji: '☕', frases: ['{s} invita a {t} un cafecito'] },
+}
+
+for (const [cmd, def] of Object.entries(INTERACCIONES_EXTRA)) {
+  bot.command(cmd, async (ctx) => {
+    const t = getTarget(ctx)
+    const senderName = ctx.from.first_name || 'alguien'
+    const tName = t?.name || ''
+    const frase = def.frases[Math.floor(Math.random() * def.frases.length)]
+      .replace('{s}', `*${senderName}*`)
+      .replace('{t}', tName ? `*${tName}*` : '')
+    await ctx.reply(`${def.emoji} ${frase}`, { parse_mode: 'Markdown' })
+  })
+}
 
 // ── /godmode on/off — Bot responde a CUALQUIER mensaje en el grupo ──
 bot.command(['godmode', 'modo_god'], async (ctx) => {
