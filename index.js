@@ -2552,7 +2552,7 @@ const gameState = new Map()  // groupJid -> { type, word, hint, attempts, catego
 const CHAT_MEMORY_FILE = path.join(DATA_DIR, 'chat_memory.json')
 
 // ── MÓDULOS EXTRAÍDOS A src/ ─────────────────────────────────
-const { applyStealth, alreadyProcessed, STEALTH, getOutgoingHistory, isAfk, isSleepHour, isPanicMode, enterPanicMode, enterAfk } = require('./src/stealth')
+const { applyStealth, alreadyProcessed, STEALTH, getOutgoingHistory, isAfk, isSleepHour, isPanicMode, enterPanicMode, enterAfk, cancelAfk } = require('./src/stealth')
 const { indexParticipants: indexLidParticipants, addMapping: addLidMapping, resolvePhoneJid } = require('./src/utils/lidResolver')
 const elevenlabs = require('./src/voice/elevenlabs')
 const storage = require('./src/data/storage')
@@ -3808,7 +3808,7 @@ const KNOWN_COMMANDS = new Set([
   'analizarcompartidos','analizacompartidos','compartidos','misshared','sharedanalysis',
   // debug Ache
   'lastsends','lastsent','historial',
-  'panic','panico','panicmode','stealthstatus','stealthon','stealthoff',
+  'panic','panico','panicmode','stealthstatus','stealthon','stealthoff','unafk','wakeup','despierta',
   // código del bot
   'codigo','sourcecode','source','mycode',
   // tareas estudiantiles
@@ -7176,7 +7176,7 @@ const ensureGroupMeta = async () => {
             const ACHE_BYPASS_COMMANDS = new Set([
               'autorizargrupo','desautorizargrupo',
               'panic','panico','panicmode',
-              'afk',
+              'afk','unafk','wakeup','despierta',
               'stealthstatus',
               'botoff','boton','botoffhere','botonhere',
             ])
@@ -12576,21 +12576,24 @@ Tono profesional y claro. Si es matemática, química, física, usa notación co
 // 🛡️ /afk [min] — fuerza AFK por X minutos (default 60)
 if (comando === 'panic' || comando === 'panico' || comando === 'panicmode') {
   if (!isAcheJid(sender) && !isOwner) {
-    await sock.sendMessage(from, { text: '🔒 Solo Ache puede activar pánico.' }, sendOptions())
+    await sock.sendMessage(from, { text: '🔒 Solo Ache puede activar pánico.', __bypassStealth: true }, sendOptions())
     return
   }
+  cancelAfk() // por si estaba AFK, cancela para poder responder
   const hours = Math.max(1, Math.min(24, Number(args[0]) || 4))
   enterPanicMode(hours * 60 * 60 * 1000)
   await sock.sendMessage(from, {
-    text: `🚨 *PANIC MODE ACTIVADO* por ${hours} horas.\n\nEl bot va a:\n• Ignorar ~90% de los mensajes\n• Sleep extra largo entre respuestas\n• Read receipts apagados\n• Presence offline\n\nEsto es para que WhatsApp NO restrinja la cuenta cuando ve actividad sospechosa.`
+    text: `🚨 *PANIC MODE ACTIVADO* por ${hours} horas.\n\nEl bot va a:\n• Ignorar ~90% de los mensajes\n• Sleep extra largo entre respuestas\n• Read receipts apagados\n• Presence offline\n\nEsto es para que WhatsApp NO restrinja la cuenta cuando ve actividad sospechosa.`,
+    __bypassStealth: true,
   }, sendOptions())
   return
 }
 if (comando === 'stealthstatus') {
   if (!isAcheJid(sender) && !isOwner) {
-    await sock.sendMessage(from, { text: '🔒 Solo Ache.' }, sendOptions())
+    await sock.sendMessage(from, { text: '🔒 Solo Ache.', __bypassStealth: true }, sendOptions())
     return
   }
+  cancelAfk()
   const afk = isAfk()
   const sleeping = isSleepHour()
   const panic = isPanicMode()
@@ -12610,21 +12613,32 @@ if (comando === 'stealthstatus') {
     `• Lectura previa: ${STEALTH.readingPauseMin}-${STEALTH.readingPauseMax}ms`,
     `• Read receipts: ${(STEALTH.readReceiptProbability*100).toFixed(0)}%`,
     ``,
-    `_Usa /panic [horas] si recibiste warning de WhatsApp_\n_Usa /afk [min] para silencio forzado_`,
+    `_Usa /panic [horas] si recibiste warning de WhatsApp_\n_Usa /afk [min] para silencio forzado_\n_Usa /unafk para cancelar AFK actual_`,
   ].join('\n')
-  await sock.sendMessage(from, { text: txt }, sendOptions())
+  await sock.sendMessage(from, { text: txt, __bypassStealth: true }, sendOptions())
   return
 }
 if (comando === 'afk') {
   if (!isAcheJid(sender) && !isOwner) {
-    await sock.sendMessage(from, { text: '🔒 Solo Ache.' }, sendOptions())
+    await sock.sendMessage(from, { text: '🔒 Solo Ache.', __bypassStealth: true }, sendOptions())
     return
   }
   const mins = Math.max(1, Math.min(360, Number(args[0]) || 60))
-  enterAfk(mins * 60 * 1000, 'manual /afk')
+  // Mandar respuesta ANTES de entrar en AFK
   await sock.sendMessage(from, {
-    text: `💤 AFK forzado por ${mins} minutos. El bot quedará silencioso.`
+    text: `💤 AFK forzado por ${mins} minutos. El bot quedará silencioso.`,
+    __bypassStealth: true,
   }, sendOptions())
+  enterAfk(mins * 60 * 1000, 'manual /afk')
+  return
+}
+if (comando === 'unafk' || comando === 'wakeup' || comando === 'despierta') {
+  if (!isAcheJid(sender) && !isOwner) {
+    await sock.sendMessage(from, { text: '🔒 Solo Ache.', __bypassStealth: true }, sendOptions())
+    return
+  }
+  cancelAfk()
+  await sock.sendMessage(from, { text: '👋 AFK cancelado. Bot activo.', __bypassStealth: true }, sendOptions())
   return
 }
 

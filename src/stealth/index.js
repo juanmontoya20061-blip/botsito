@@ -95,7 +95,10 @@ function enterPanicMode(durationMs = 4 * 60 * 60_000) {
 
 // ── 🆕 Decide si DEBE saltar el envío ──
 // (Sleep mode + panic mode + AFK ya gestionado por gate)
-function shouldDropMessage() {
+// Si el content tiene `__bypassStealth: true`, NUNCA se dropea (respuestas
+// críticas: /panic, /afk, /stealthstatus, /botoff, /boton, errores, etc.)
+function shouldDropMessage(content) {
+  if (content && content.__bypassStealth === true) return { drop: false }
   // AFK total: bloquea TODO
   if (isAfk()) return { drop: true, reason: 'afk' }
   // Panic: drop 90%
@@ -200,18 +203,33 @@ function getOutgoingHistory(jidFilter = null, limit = 30) {
 }
 
 // 🆕 Scheduler de AFK — corre indefinidamente
+// Tiene grace period: NO entra en AFK durante los primeros 20 min de arranque
+// (para que el dueño tenga ventana de hacer pruebas / mandar /panic /afk).
 let afkSchedulerStarted = false
+let afkSchedulerStartedAt = 0
+const AFK_GRACE_MS = 20 * 60 * 1000 // 20 min
 function startAfkScheduler() {
   if (afkSchedulerStarted) return
   afkSchedulerStarted = true
+  afkSchedulerStartedAt = Date.now()
   setInterval(() => {
+    // Grace period: no AFK los primeros 20 min
+    if (Date.now() - afkSchedulerStartedAt < AFK_GRACE_MS) return
     if (isAfk()) return
     if (Math.random() < STEALTH.afkProbability) {
       const dur = STEALTH.afkMinMs + Math.floor(Math.random() * (STEALTH.afkMaxMs - STEALTH.afkMinMs))
       enterAfk(dur, 'random distraction')
     }
   }, STEALTH.afkCheckIntervalMs)
-  console.log(`💤 STEALTH AFK scheduler iniciado (chequea c/${STEALTH.afkCheckIntervalMs/1000}s, ${(STEALTH.afkProbability*100).toFixed(0)}% chance)`)
+  console.log(`💤 STEALTH AFK scheduler iniciado (grace ${AFK_GRACE_MS/60000}min, después c/${STEALTH.afkCheckIntervalMs/1000}s, ${(STEALTH.afkProbability*100).toFixed(0)}% chance)`)
+}
+
+// 🆕 Cancela AFK actual — útil cuando Ache manda /panic o /afk para responder
+function cancelAfk() {
+  if (afkUntil > Date.now()) {
+    console.log(`💤 STEALTH AFK cancelado (estaba hasta ${new Date(afkUntil).toLocaleTimeString('es-CO')})`)
+  }
+  afkUntil = 0
 }
 
 function applyStealth(sock, opts = {}) {
@@ -298,12 +316,14 @@ function applyStealth(sock, opts = {}) {
     const isDelete   = !!content?.delete
     const isPoll     = !!content?.poll
     if (!isReaction && !isDelete) {
-      const dropCheck = shouldDropMessage()
+      const dropCheck = shouldDropMessage(content)
       if (dropCheck.drop) {
         console.log(`🤫 STEALTH DROP[${dropCheck.reason}] jid=${(jid||'?').slice(-15)}`)
         return Promise.resolve(null)
       }
     }
+    // Limpiar la flag antes de enviar a Baileys (no debe ir en el wire)
+    if (content && content.__bypassStealth) delete content.__bypassStealth
 
     // Resolucion de LIDs en mentions y texto
     content = rewriteContentForMentions(content)
@@ -396,4 +416,5 @@ module.exports = {
   isPanicMode,
   enterPanicMode,
   enterAfk,
+  cancelAfk,
 }
