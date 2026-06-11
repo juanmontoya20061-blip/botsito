@@ -2552,7 +2552,7 @@ const gameState = new Map()  // groupJid -> { type, word, hint, attempts, catego
 const CHAT_MEMORY_FILE = path.join(DATA_DIR, 'chat_memory.json')
 
 // ── MÓDULOS EXTRAÍDOS A src/ ─────────────────────────────────
-const { applyStealth, alreadyProcessed, STEALTH, getOutgoingHistory } = require('./src/stealth')
+const { applyStealth, alreadyProcessed, STEALTH, getOutgoingHistory, isAfk, isSleepHour, isPanicMode, enterPanicMode, enterAfk } = require('./src/stealth')
 const { indexParticipants: indexLidParticipants, addMapping: addLidMapping, resolvePhoneJid } = require('./src/utils/lidResolver')
 const elevenlabs = require('./src/voice/elevenlabs')
 const storage = require('./src/data/storage')
@@ -3808,6 +3808,7 @@ const KNOWN_COMMANDS = new Set([
   'analizarcompartidos','analizacompartidos','compartidos','misshared','sharedanalysis',
   // debug Ache
   'lastsends','lastsent','historial',
+  'panic','panico','panicmode','stealthstatus','stealthon','stealthoff',
   // código del bot
   'codigo','sourcecode','source','mycode',
   // tareas estudiantiles
@@ -6446,7 +6447,7 @@ console.log('[startBot] prepareAnimeImages OK')
     cachedGroupMetadata: async jid => groupMetaCache.get(jid)?.meta,
     emitOwnEvents: true,
     fireInitQueries: true,
-    markOnlineOnConnect: true,
+    markOnlineOnConnect: false, // 🛡️ stealth: no anunciar online al conectar
     syncFullHistory: false,
     shouldSyncHistoryMessage: () => false,
     getMessage: async () => ({ conversation: '' }),
@@ -6488,9 +6489,28 @@ console.log('[startBot] prepareAnimeImages OK')
 
       syncAllGroupMetadata(sock).catch(e => console.log('Sync grupos:', e.message))
       resumeAllTempbans(sock)
-      sock.sendPresenceUpdate('available').catch(() => {})
+      // 🆕 Presence inicial: 'unavailable' al arrancar (parece offline)
+      // Solo cuando se manda algo se actualiza a 'composing' brevemente.
+      sock.sendPresenceUpdate('unavailable').catch(() => {})
       if (keepAliveTimer) clearInterval(keepAliveTimer)
-      keepAliveTimer = setInterval(() => sock.sendPresenceUpdate('available').catch(() => {}), 55*1000)
+      // 🆕 KeepAlive con jitter aleatorio 3-12 min (no exactamente cada 55s)
+      // y alterna entre 'available' (poco) y 'unavailable' (la mayoría) para parecer real.
+      const _scheduleNextKa = () => {
+        const nextMs = (3 * 60 * 1000) + Math.floor(Math.random() * 9 * 60 * 1000)
+        keepAliveTimer = setTimeout(() => {
+          try {
+            // 30% de chance de aparecer 'available' brevemente, el resto sigue offline
+            const wantAvail = Math.random() < 0.30
+            sock.sendPresenceUpdate(wantAvail ? 'available' : 'unavailable').catch(() => {})
+            if (wantAvail) {
+              // Vuelve a offline en 30-90s (como si abriera y cerrara el chat)
+              setTimeout(() => sock.sendPresenceUpdate('unavailable').catch(() => {}), 30_000 + Math.random() * 60_000)
+            }
+          } catch {}
+          _scheduleNextKa()
+        }, nextMs)
+      }
+      _scheduleNextKa()
       // Anti-aburrimiento scanner: cada 5 min revisa grupos
       if (boredomScanTimer) clearInterval(boredomScanTimer)
       boredomScanTimer = setInterval(() => scanBoredGroups(sock).catch(() => {}), 5 * 60 * 1000)
@@ -12535,6 +12555,65 @@ Tono profesional y claro. Si es matemática, química, física, usa notación co
     console.log('Error /tarea:', e.message)
     await sock.sendMessage(from, { text: `❌ Error: ${e.message.slice(0,150)}` }, sendOptions())
   }
+  return
+}
+
+// 🛡️ /panic [horas] — modo pánico: dropea 90% mensajes + sleep N horas (default 4h)
+//   /panic 8 → activa por 8 horas
+//   /panic off → desactiva (no implementado, espera el timer)
+// 🛡️ /stealthstatus — estado actual del stealth
+// 🛡️ /afk [min] — fuerza AFK por X minutos (default 60)
+if (comando === 'panic' || comando === 'panico' || comando === 'panicmode') {
+  if (!isAcheJid(sender) && !isOwner) {
+    await sock.sendMessage(from, { text: '🔒 Solo Ache puede activar pánico.' }, sendOptions())
+    return
+  }
+  const hours = Math.max(1, Math.min(24, Number(args[0]) || 4))
+  enterPanicMode(hours * 60 * 60 * 1000)
+  await sock.sendMessage(from, {
+    text: `🚨 *PANIC MODE ACTIVADO* por ${hours} horas.\n\nEl bot va a:\n• Ignorar ~90% de los mensajes\n• Sleep extra largo entre respuestas\n• Read receipts apagados\n• Presence offline\n\nEsto es para que WhatsApp NO restrinja la cuenta cuando ve actividad sospechosa.`
+  }, sendOptions())
+  return
+}
+if (comando === 'stealthstatus') {
+  if (!isAcheJid(sender) && !isOwner) {
+    await sock.sendMessage(from, { text: '🔒 Solo Ache.' }, sendOptions())
+    return
+  }
+  const afk = isAfk()
+  const sleeping = isSleepHour()
+  const panic = isPanicMode()
+  const txt = [
+    `🛡️ *STEALTH STATUS*`,
+    ``,
+    `💤 AFK: ${afk ? '🔴 SÍ (silencioso)' : '🟢 NO'}`,
+    `🌙 Sleep hour (${STEALTH.sleepStartHour}:${String(STEALTH.sleepStartMin).padStart(2,'0')}-${STEALTH.sleepEndHour}:${String(STEALTH.sleepEndMin).padStart(2,'0')}): ${sleeping ? '🔴 SÍ (drop 92%)' : '🟢 NO'}`,
+    `🚨 Panic mode: ${panic ? `🔴 SÍ (hasta ${new Date(STEALTH.panicUntilTs).toLocaleString('es-CO')})` : '🟢 NO'}`,
+    ``,
+    `📊 *Rate limits actuales:*`,
+    `• Per chat: ${STEALTH.rateLimitPerChat} msg/min`,
+    `• Global: ${STEALTH.globalRateLimit} msg/min`,
+    ``,
+    `⏱️ *Delays:*`,
+    `• Min: ${STEALTH.minDelayMs}ms / Max: ${STEALTH.maxDelayMs}ms`,
+    `• Lectura previa: ${STEALTH.readingPauseMin}-${STEALTH.readingPauseMax}ms`,
+    `• Read receipts: ${(STEALTH.readReceiptProbability*100).toFixed(0)}%`,
+    ``,
+    `_Usa /panic [horas] si recibiste warning de WhatsApp_\n_Usa /afk [min] para silencio forzado_`,
+  ].join('\n')
+  await sock.sendMessage(from, { text: txt }, sendOptions())
+  return
+}
+if (comando === 'afk') {
+  if (!isAcheJid(sender) && !isOwner) {
+    await sock.sendMessage(from, { text: '🔒 Solo Ache.' }, sendOptions())
+    return
+  }
+  const mins = Math.max(1, Math.min(360, Number(args[0]) || 60))
+  enterAfk(mins * 60 * 1000, 'manual /afk')
+  await sock.sendMessage(from, {
+    text: `💤 AFK forzado por ${mins} minutos. El bot quedará silencioso.`
+  }, sendOptions())
   return
 }
 
