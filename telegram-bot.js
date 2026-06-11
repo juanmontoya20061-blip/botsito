@@ -144,6 +144,29 @@ async function ensureTelegramSchema() {
     ts TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
   CREATE INDEX IF NOT EXISTS tg_um_user_idx ON tg_user_messages(user_id, ts DESC);
+
+  CREATE TABLE IF NOT EXISTS tg_user_notes (
+    user_id BIGINT NOT NULL,
+    nickname TEXT,
+    self_notes JSONB NOT NULL DEFAULT '[]'::jsonb,
+    PRIMARY KEY (user_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS tg_alliances (
+    user_a BIGINT NOT NULL,
+    user_b BIGINT NOT NULL,
+    chat_id BIGINT NOT NULL,
+    since TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (user_a, user_b, chat_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS tg_alliance_requests (
+    requester BIGINT NOT NULL,
+    target BIGINT NOT NULL,
+    chat_id BIGINT NOT NULL,
+    ts TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (requester, target, chat_id)
+  );
   `
   const p = getPool()
   if (!p) return false
@@ -1338,6 +1361,406 @@ bot.on('my_chat_member', async (ctx) => {
         { parse_mode: 'Markdown' })
     } catch {}
   }
+})
+
+// ── /clima — Clima del chat (IA inventa estado del grupo) ──
+bot.command(['clima', 'climadelchat'], async (ctx) => {
+  const buf = resumenBuffer.get(ctx.chat.id) || []
+  if (buf.length < 3) return ctx.reply('🌤️ Necesito al menos 3 mensajes en el chat para leer el clima.')
+  const sample = buf.slice(-15).map(m => `${m.author}: ${m.text}`).join('\n')
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 250, temperature: 0.9,
+      messages: [
+        { role: 'system', content: `Sos un meteorólogo del chat. Te dan los últimos mensajes y describís el "clima" emocional del grupo de forma poética y divertida (tormenta de drama, brisa de risas, etc). Máximo 4 oraciones. Terminá con un pronóstico para las próximas horas.` },
+        { role: 'user', content: sample }
+      ]
+    })
+    await ctx.reply(`🌤️ *CLIMA DEL CHAT*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌ Sin reporte.') }
+})
+
+// ── /miperfil [@user|reply] — Stats profundos ──
+bot.command(['miperfil', 'mistats', 'perfildeep'], async (ctx) => {
+  const t = getTarget(ctx) || { user_id: ctx.from.id, name: ctx.from.first_name }
+  if (!t.user_id) return ctx.reply('Reply al user o @username + /miperfil')
+  await ctx.replyWithChatAction('typing')
+
+  // Stats DB
+  const u = (await pgQuery('SELECT * FROM tg_users WHERE user_id = $1', [t.user_id]))?.rows?.[0]
+  const msgs = (await pgQuery('SELECT text, EXTRACT(HOUR FROM ts AT TIME ZONE \'America/Bogota\') as h FROM tg_user_messages WHERE user_id = $1 ORDER BY ts DESC LIMIT 200', [t.user_id]))?.rows || []
+  const factsCount = (await pgQuery('SELECT COUNT(*)::int as c FROM tg_custom_facts WHERE target_id = $1', [t.user_id]))?.rows?.[0]?.c || 0
+  const karma = (await pgQuery('SELECT SUM(points)::int as p FROM tg_karma WHERE user_id = $1', [t.user_id]))?.rows?.[0]?.p || 0
+  const shitStats = (await pgQuery('SELECT COUNT(*)::int as total, AVG(score)::int as avg FROM tg_shit_history WHERE user_id = $1', [t.user_id]))?.rows?.[0] || {}
+
+  // Hora pico
+  const hours = {}
+  for (const m of msgs) hours[m.h] = (hours[m.h] || 0) + 1
+  const peakHour = Object.entries(hours).sort((a,b) => b[1]-a[1])[0]?.[0] || '—'
+
+  // Top palabras
+  const wordCount = {}
+  const stop = new Set(['que','la','de','en','el','y','a','un','no','es','los','las','con','para','por','se','me','te','lo','le','si','o','del','al','su','sus','mi','mis','tu','tus','este','esta','esto','eso','ese','esa','pero','jajajaja','jaja','jajaj','jajajaj','xd','ya','muy','mas','más','como','cuando','donde','porque','aun','aunque','aqui','aquí','ahi','ahí','asi','así'])
+  for (const m of msgs.slice(0, 100)) {
+    for (const w of (m.text || '').toLowerCase().split(/[^a-záéíóúñ]+/i)) {
+      if (w.length >= 4 && !stop.has(w)) wordCount[w] = (wordCount[w] || 0) + 1
+    }
+  }
+  const topWords = Object.entries(wordCount).sort((a,b) => b[1]-a[1]).slice(0, 5).map(([w,n]) => `${w}(${n})`).join(', ')
+
+  await ctx.reply(
+    `📊 *MIPERFIL — ${t.name}*\n\n` +
+    `📝 Mensajes guardados: ${msgs.length}\n` +
+    `⏰ Hora pico: ${peakHour}:00\n` +
+    `🌟 Karma total: ${karma}\n` +
+    `🎯 Shitests: ${shitStats.total || 0} (avg ${shitStats.avg || '—'}/10)\n` +
+    `📌 Facts en mi memoria: ${factsCount}\n` +
+    `🆔 User ID: ${t.user_id}\n` +
+    `🔠 *Palabras top:* ${topWords || '—'}`,
+    { parse_mode: 'Markdown' }
+  )
+})
+
+// ── /perfilbot — Qué recuerda el bot de vos ──
+bot.command(['perfilbot', 'whatuknow'], async (ctx) => {
+  const userId = ctx.from.id
+  const facts = (await pgQuery('SELECT fact, created_at FROM tg_custom_facts WHERE target_id = $1 ORDER BY created_at DESC LIMIT 30', [userId]))?.rows || []
+  const memory = await getUserMemory(userId)
+  const recentMsgs = (await pgQuery('SELECT text FROM tg_user_messages WHERE user_id = $1 ORDER BY ts DESC LIMIT 5', [userId]))?.rows || []
+  let txt = `🧠 *Lo que recuerdo de vos:*\n\n`
+  if (facts.length) txt += `📌 *Facts inyectados (${facts.length}):*\n${facts.slice(0,10).map(f => `• ${f.fact}`).join('\n')}\n\n`
+  else txt += `📌 No tengo facts tuyos. Ache puede agregar con /saveinfo.\n\n`
+  txt += `💬 *Conversación reciente conmigo:* ${memory.length} mensajes\n`
+  if (recentMsgs.length) txt += `📝 *Últimos mensajes del chat:*\n${recentMsgs.map(m => `• "${m.text.slice(0,60)}"`).join('\n')}`
+  await ctx.reply(txt, { parse_mode: 'Markdown' })
+})
+
+// ── /apodo [nuevo] — Setear nickname ──
+bot.command(['apodo', 'nick', 'nickname'], async (ctx) => {
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  if (!text) {
+    const r = (await pgQuery('SELECT nickname FROM tg_user_notes WHERE user_id = $1', [ctx.from.id]))?.rows?.[0]
+    return ctx.reply(`📛 Tu apodo: *${r?.nickname || '— (sin apodo)'}*\n\nUsá /apodo <nuevo> para cambiar, /apodo reset para borrar.`, { parse_mode: 'Markdown' })
+  }
+  if (text === 'reset') {
+    await pgQuery(`INSERT INTO tg_user_notes (user_id, nickname) VALUES ($1, NULL) ON CONFLICT (user_id) DO UPDATE SET nickname = NULL`, [ctx.from.id])
+    return ctx.reply('🧹 Apodo borrado.')
+  }
+  const nick = text.slice(0, 30)
+  await pgQuery(
+    `INSERT INTO tg_user_notes (user_id, nickname) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET nickname = $2`,
+    [ctx.from.id, nick]
+  )
+  await ctx.reply(`📛 Apodo seteado: *${nick}*`, { parse_mode: 'Markdown' })
+})
+
+// ── /analizar (reply o @user) — Análisis de personalidad ──
+bot.command(['analizar', 'analyze', 'analizame'], async (ctx) => {
+  const t = getTarget(ctx) || { user_id: ctx.from.id, name: ctx.from.first_name }
+  if (!t.user_id) return ctx.reply('Reply al user + /analizar')
+  await ctx.replyWithChatAction('typing')
+  const msgs = (await pgQuery('SELECT text FROM tg_user_messages WHERE user_id = $1 ORDER BY ts DESC LIMIT 50', [t.user_id]))?.rows || []
+  if (msgs.length < 5) return ctx.reply(`Necesito al menos 5 mensajes guardados de ${t.name}. Que escriba más en chats donde yo esté.`)
+  const sample = msgs.map(m => m.text).join('\n').slice(0, 2500)
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 500, temperature: 0.8,
+      messages: [
+        { role: 'system', content: `Sos un analista de personalidad. Te dan mensajes de alguien. Hacés un análisis profundo con humor: rasgos detectados, fortalezas, debilidades, vibe general. Sin moralizar. Máximo 6 oraciones.` },
+        { role: 'user', content: `Mensajes de ${t.name}:\n\n${sample}` }
+      ]
+    })
+    await ctx.reply(`🧠 *ANÁLISIS — ${t.name}*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌ Sin análisis.') }
+})
+
+// ── /insulto, /elogio (reply o @user) ──
+bot.command(['insulto', 'roastear'], async (ctx) => {
+  const t = getTarget(ctx) || { name: ctx.from.first_name }
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 200, temperature: 1,
+      messages: [
+        { role: 'system', content: `Generás UN insulto creativo y gracioso. Sin tocar familia, sexualidad, raza, religión. Solo carácter/decisiones. 1-2 oraciones. Directo.` },
+        { role: 'user', content: `Insultá a ${t.name}.` }
+      ]
+    })
+    await ctx.reply(`💀 ${c.choices[0]?.message?.content?.trim()}`)
+  } catch { await ctx.reply('❌') }
+})
+
+bot.command(['elogio', 'piropo2'], async (ctx) => {
+  const t = getTarget(ctx) || { name: ctx.from.first_name }
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 200, temperature: 0.95,
+      messages: [
+        { role: 'system', content: `Generás UN elogio sincero y caliente para alguien. 1-2 oraciones. Tono colombiano coqueto.` },
+        { role: 'user', content: `Elogiá a ${t.name}.` }
+      ]
+    })
+    await ctx.reply(`💖 ${c.choices[0]?.message?.content?.trim()}`)
+  } catch { await ctx.reply('❌') }
+})
+
+// ── /historia — Historia con miembros del chat como personajes ──
+bot.command(['historia', 'story'], async (ctx) => {
+  const buf = resumenBuffer.get(ctx.chat.id) || []
+  if (buf.length < 5) return ctx.reply('📖 Necesito gente activa en el chat para hacer historia.')
+  const personajes = [...new Set(buf.slice(-30).map(m => m.author))].slice(0, 5).join(', ')
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 600, temperature: 1,
+      messages: [
+        { role: 'system', content: `Inventás UNA historia corta, dramática y graciosa con los personajes que te paso. Máximo 8 oraciones. Final inesperado.` },
+        { role: 'user', content: `Personajes: ${personajes}. Hacé una historia.` }
+      ]
+    })
+    await ctx.reply(`📖 *HISTORIA*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
+// ── /confesar — Secreto inventado de alguien ──
+bot.command(['confesar', 'confession'], async (ctx) => {
+  const t = getTarget(ctx) || (() => {
+    const buf = resumenBuffer.get(ctx.chat.id) || []
+    if (!buf.length) return null
+    return { name: buf[Math.floor(Math.random() * buf.length)].author }
+  })()
+  if (!t) return ctx.reply('Reply a alguien o esperá actividad en el chat.')
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 150, temperature: 1,
+      messages: [
+        { role: 'system', content: `Inventás UN secreto gracioso, vergonzoso pero inocente, sobre la persona. 1-2 oraciones. Sin temas serios.` },
+        { role: 'user', content: `Inventá un secreto de ${t.name}.` }
+      ]
+    })
+    await ctx.reply(`🤫 *CONFESIÓN ANÓNIMA*\n\n_${t.name}: ${c.choices[0]?.message?.content?.trim()}_`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
+// ── /predecir — Predicción del grupo ──
+bot.command(['predecir', 'prediccion'], async (ctx) => {
+  const buf = resumenBuffer.get(ctx.chat.id) || []
+  if (buf.length < 5) return ctx.reply('🔮 Necesito más actividad.')
+  const sample = buf.slice(-15).map(m => `${m.author}: ${m.text.slice(0,60)}`).join('\n')
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 300, temperature: 1,
+      messages: [
+        { role: 'system', content: `Sos un vidente. Te dan los últimos mensajes y predecís lo que va a pasar en este grupo: 3 predicciones cortas, con humor.` },
+        { role: 'user', content: sample }
+      ]
+    })
+    await ctx.reply(`🔮 *PREDICCIONES*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
+// ── /terapia — Sesión de terapia grupal ──
+bot.command(['terapia', 'therapy'], async (ctx) => {
+  const buf = resumenBuffer.get(ctx.chat.id) || []
+  if (buf.length < 5) return ctx.reply('🛋️ Necesito más mensajes para diagnosticar.')
+  const sample = buf.slice(-20).map(m => `${m.author}: ${m.text.slice(0,80)}`).join('\n')
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 500, temperature: 0.9,
+      messages: [
+        { role: 'system', content: `Sos un psicólogo grupal con humor negro. Diagnosticás al grupo basándote en sus mensajes: traumas colectivos, patrones, recomendación final. Máximo 6 oraciones. Sin moralizar.` },
+        { role: 'user', content: sample }
+      ]
+    })
+    await ctx.reply(`🛋️ *SESIÓN DE TERAPIA*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
+// ── /landing [descripción] — Genera landing page HTML ──
+bot.command(['landing', 'web', 'pagina', 'webify'], async (ctx) => {
+  const desc = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  if (!desc) return ctx.reply('🎨 Usá: /landing <descripción>\n\nEj: /landing peluquería en Cali, moderna, azul y blanco')
+  await ctx.reply('🎨 *Generando landing page...*\n_30-60 segundos._', { parse_mode: 'Markdown' })
+  try {
+    const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
+      max_tokens: 3500, temperature: 0.7,
+      messages: [
+        { role: 'system', content: `Sos un developer frontend. Generás una landing page COMPLETA en UN SOLO archivo HTML (con <style> y <script> inline). Diseño moderno, responsive, con animaciones sutiles CSS. Incluí: navbar, hero con CTA, 3 features, 2 testimonios, footer. Devolvé SOLO el HTML, sin explicar, sin markdown.` },
+        { role: 'user', content: `Descripción: ${desc}` }
+      ]
+    })
+    let html = c.choices[0]?.message?.content?.trim() || ''
+    html = html.replace(/^```html\s*/i, '').replace(/```\s*$/, '').trim()
+    if (!html.includes('<html')) html = `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Landing</title></head><body>${html}</body></html>`
+    await ctx.replyWithDocument(new InputFile(Buffer.from(html, 'utf8'), 'landing.html'), {
+      caption: `🎨 *Landing page:* ${desc.slice(0,100)}\n\n_Descargá y abrí en tu navegador._`,
+      parse_mode: 'Markdown',
+    })
+  } catch (e) {
+    console.log('Err landing:', e.message)
+    await ctx.reply('❌ No pude generar la landing.')
+  }
+})
+
+// ── /aliarse, /romper, /alianzas ──
+bot.command(['aliarse', 'aliar'], async (ctx) => {
+  const t = getTarget(ctx)
+  if (!t?.user_id) return ctx.reply('Reply al user + /aliarse')
+  if (t.user_id === ctx.from.id) return ctx.reply('No podés aliarte contigo mismo 😅')
+  // Ver si target ya pidió alianza
+  const existing = (await pgQuery(
+    'SELECT 1 FROM tg_alliance_requests WHERE requester = $1 AND target = $2 AND chat_id = $3',
+    [t.user_id, ctx.from.id, ctx.chat.id]
+  ))?.rows?.length
+  if (existing) {
+    // Mutua! Crear alianza
+    const a = Math.min(ctx.from.id, t.user_id)
+    const b = Math.max(ctx.from.id, t.user_id)
+    await pgQuery('INSERT INTO tg_alliances (user_a, user_b, chat_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [a, b, ctx.chat.id])
+    await pgQuery('DELETE FROM tg_alliance_requests WHERE chat_id = $1 AND ((requester=$2 AND target=$3) OR (requester=$3 AND target=$2))', [ctx.chat.id, ctx.from.id, t.user_id])
+    return ctx.reply(`🤝 *ALIANZA FORMADA* — ${ctx.from.first_name} ❤️ ${t.name}\n\nMutua = oficial.`, { parse_mode: 'Markdown' })
+  }
+  // Crear solicitud
+  await pgQuery(
+    `INSERT INTO tg_alliance_requests (requester, target, chat_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`,
+    [ctx.from.id, t.user_id, ctx.chat.id]
+  )
+  await ctx.reply(`🤝 ${ctx.from.first_name} pidió alianza con *${t.name}*.\n${t.name}, respondé con /aliarse (reply al sender) para confirmar.`, { parse_mode: 'Markdown' })
+})
+
+bot.command(['romper', 'desaliarse'], async (ctx) => {
+  const t = getTarget(ctx)
+  if (!t?.user_id) return ctx.reply('Reply al aliado + /romper')
+  const a = Math.min(ctx.from.id, t.user_id), b = Math.max(ctx.from.id, t.user_id)
+  const r = await pgQuery('DELETE FROM tg_alliances WHERE user_a = $1 AND user_b = $2 AND chat_id = $3 RETURNING 1', [a, b, ctx.chat.id])
+  if (!r?.rows?.length) return ctx.reply('No tenían alianza.')
+  await ctx.reply(`💔 Alianza entre ${ctx.from.first_name} y ${t.name} ROTA.`)
+})
+
+bot.command(['alianzas', 'alliances'], async (ctx) => {
+  const t = getTarget(ctx) || { user_id: ctx.from.id, name: ctx.from.first_name }
+  if (!t.user_id) return ctx.reply('Reply al user + /alianzas')
+  const r = await pgQuery(
+    `SELECT CASE WHEN user_a = $1 THEN user_b ELSE user_a END as other
+     FROM tg_alliances WHERE (user_a = $1 OR user_b = $1) AND chat_id = $2`,
+    [t.user_id, ctx.chat.id]
+  )
+  if (!r?.rows?.length) return ctx.reply(`${t.name} no tiene alianzas en este chat.`)
+  const ids = r.rows.map(x => x.other)
+  const names = (await pgQuery(`SELECT first_name, username FROM tg_users WHERE user_id = ANY($1)`, [ids]))?.rows || []
+  const list = names.map(n => `🤝 ${n.first_name || '@' + n.username}`).join('\n')
+  await ctx.reply(`🤝 *Alianzas de ${t.name}:*\n\n${list}`, { parse_mode: 'Markdown' })
+})
+
+// ── /recordar [nota] — Guardar nota personal ──
+bot.command(['recordar', 'note'], async (ctx) => {
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  if (!text) {
+    const r = (await pgQuery('SELECT self_notes FROM tg_user_notes WHERE user_id = $1', [ctx.from.id]))?.rows?.[0]
+    const notes = r?.self_notes || []
+    if (!notes.length) return ctx.reply('🗒️ Sin notas. Usá /recordar <texto>')
+    const list = notes.slice(-10).map((n, i) => `${i+1}. ${n}`).join('\n')
+    return ctx.reply(`🗒️ *Tus notas:*\n\n${list}`, { parse_mode: 'Markdown' })
+  }
+  // Append
+  const r = (await pgQuery('SELECT self_notes FROM tg_user_notes WHERE user_id = $1', [ctx.from.id]))?.rows?.[0]
+  const notes = r?.self_notes || []
+  notes.push(text.slice(0, 300))
+  while (notes.length > 30) notes.shift()
+  await pgQuery(
+    `INSERT INTO tg_user_notes (user_id, self_notes) VALUES ($1, $2)
+     ON CONFLICT (user_id) DO UPDATE SET self_notes = $2`,
+    [ctx.from.id, JSON.stringify(notes)]
+  )
+  await ctx.reply(`🗒️ Guardado. Tenés ${notes.length} notas.`)
+})
+
+// ────────────────────────────────────────────────────────────
+// COMANDOS DE ADMIN DE GRUPO (necesitan bot admin)
+// ────────────────────────────────────────────────────────────
+
+async function ensureBotIsAdmin(ctx) {
+  if (ctx.chat.type === 'private') return false
+  const me = await ctx.api.getChatMember(ctx.chat.id, ctx.me.id).catch(() => null)
+  return me?.status === 'administrator' || me?.status === 'creator'
+}
+async function isUserAdmin(ctx) {
+  if (ctx.chat.type === 'private') return true
+  const m = await ctx.api.getChatMember(ctx.chat.id, ctx.from.id).catch(() => null)
+  return m?.status === 'administrator' || m?.status === 'creator'
+}
+
+// ── /kick (reply o @user) ──
+bot.command(['kick', 'expulsar', 'banear'], async (ctx) => {
+  if (!await isUserAdmin(ctx)) return ctx.reply('🔒 Solo admins.')
+  if (!await ensureBotIsAdmin(ctx)) return ctx.reply('Necesito ser admin del grupo.')
+  const t = getTarget(ctx)
+  if (!t?.user_id) return ctx.reply('Reply al user + /kick')
+  try {
+    await ctx.api.banChatMember(ctx.chat.id, t.user_id)
+    await ctx.api.unbanChatMember(ctx.chat.id, t.user_id) // kick (no ban)
+    await ctx.reply(`👢 ${t.name} fue expulsado/a.`)
+  } catch (e) { await ctx.reply(`❌ ${e.message?.slice(0,100)}`) }
+})
+
+bot.command(['ban'], async (ctx) => {
+  if (!await isUserAdmin(ctx)) return ctx.reply('🔒 Solo admins.')
+  if (!await ensureBotIsAdmin(ctx)) return ctx.reply('Necesito ser admin.')
+  const t = getTarget(ctx)
+  if (!t?.user_id) return ctx.reply('Reply al user + /ban')
+  try {
+    await ctx.api.banChatMember(ctx.chat.id, t.user_id)
+    await ctx.reply(`🔨 ${t.name} fue baneado/a permanentemente.`)
+  } catch (e) { await ctx.reply(`❌ ${e.message?.slice(0,100)}`) }
+})
+
+bot.command(['silenciar', 'mute'], async (ctx) => {
+  if (!await isUserAdmin(ctx)) return ctx.reply('🔒 Solo admins.')
+  if (!await ensureBotIsAdmin(ctx)) return ctx.reply('Necesito ser admin.')
+  const t = getTarget(ctx)
+  if (!t?.user_id) return ctx.reply('Reply al user + /silenciar [min]')
+  const m = ctx.message.text.match(/(\d+)/)
+  const mins = m ? Math.min(43200, parseInt(m[1], 10)) : 60
+  const untilDate = Math.floor(Date.now() / 1000) + mins * 60
+  try {
+    await ctx.api.restrictChatMember(ctx.chat.id, t.user_id, {
+      can_send_messages: false,
+      can_send_audios: false,
+      can_send_documents: false,
+      can_send_photos: false,
+      can_send_videos: false,
+    }, { until_date: untilDate })
+    await ctx.reply(`🤐 ${t.name} silenciado/a por ${mins} min.`)
+  } catch (e) { await ctx.reply(`❌ ${e.message?.slice(0,100)}`) }
+})
+
+bot.command(['link', 'invitelink'], async (ctx) => {
+  if (ctx.chat.type === 'private') return ctx.reply('Solo en grupos.')
+  if (!await isUserAdmin(ctx)) return ctx.reply('🔒 Solo admins.')
+  try {
+    const link = await ctx.api.exportChatInviteLink(ctx.chat.id)
+    await ctx.reply(`🔗 *Link de invitación:*\n${link}`, { parse_mode: 'Markdown' })
+  } catch (e) { await ctx.reply(`❌ ${e.message?.slice(0,100)}`) }
+})
+
+bot.command(['todos', 'all'], async (ctx) => {
+  if (ctx.chat.type === 'private') return ctx.reply('Solo en grupos.')
+  // Telegram no permite mencionar a TODOS desde un bot, pero podemos mencionar a los últimos activos
+  const r = await pgQuery(
+    `SELECT DISTINCT u.user_id, u.first_name, u.username FROM tg_user_messages m
+     JOIN tg_users u ON u.user_id = m.user_id
+     WHERE m.chat_id = $1 AND m.ts > NOW() - INTERVAL '7 days' LIMIT 50`,
+    [ctx.chat.id]
+  )
+  if (!r?.rows?.length) return ctx.reply('No tengo usuarios para mencionar.')
+  const mentions = r.rows.map(u => u.username ? `@${u.username}` : `[${u.first_name}](tg://user?id=${u.user_id})`).join(' ')
+  await ctx.reply(`📣 *Atención:*\n\n${mentions}`, { parse_mode: 'Markdown' })
 })
 
 bot.command(['id', 'chatid'], async (ctx) => {
