@@ -572,70 +572,194 @@ bot.command('start', async (ctx) => {
   )
 })
 
+// ── MENU principal (resumen) ──
 bot.command('menu', async (ctx) => {
+  const txt =
+    `🤖 *BOTSITO V4 TELEGRAM*\n` +
+    `_Creado por Ache._\n\n` +
+    `🌟 *Empezá con:*\n` +
+    `• Escribí *!hola* o cualquier mensaje con ! al inicio\n` +
+    `• En privado solo Ache + permitidos pueden chat sin !\n` +
+    `• Mencioná *botsito* o respondé a un mensaje mío\n\n` +
+    `📋 *Menús completos:*\n` +
+    `/menu1 — 💬 IA, juegos y diversión\n` +
+    `/menu2 — 🎵 Media, análisis y estudio\n` +
+    `/menu3 — 👥 Social, grupos y admin\n` +
+    `/menu4 — 🔒 Ache y configuración\n\n` +
+    `🆘 *Ayuda rápida:*\n` +
+    `/ping · /id · /perfil · /reset\n\n` +
+    `🔥 *Top comandos:*\n` +
+    `/shitest · /play · /imagen · /tarea · /analizarperfil`
+  await ctx.reply(txt, { parse_mode: 'Markdown' })
+})
+
+// ── MENU 1: IA + Juegos ──
+bot.command('menu1', async (ctx) => {
   await ctx.reply(
-    `🤖 *BOTSITO V4 TELEGRAM — MENÚ COMPLETO*\n\n` +
+    `📋 *MENÚ 1 — IA, JUEGOS Y DIVERSIÓN*\n\n` +
+    `💬 *Conversación IA:*\n` +
+    `/chat [msg] — Chat con memoria\n` +
+    `/chiste · /fact · /consejo · /motivacion\n` +
+    `/piropo · /frase · /reto · /verdad\n` +
+    `/horoscopo [signo]\n` +
+    `/insulto · /elogio (reply)\n` +
+    `/roast (reply o solo)\n` +
+    `/deeproast suave|normal|nuclear (reply)\n` +
+    `/roastbattle (reply)\n\n` +
     `🎯 *Test social:*\n` +
-    `/shitest — 484 escenarios con IA\n` +
-    `/shitest skip — Saltar\n\n` +
-    `💬 *IA & Conversación:*\n` +
-    `/chat [msg] — IA con memoria\n` +
-    `/chiste · /fact · /roast · /consejo\n` +
-    `/motivacion · /piropo · /frase\n` +
-    `/horoscopo [signo] · /reto · /verdad\n\n` +
-    `📚 *Estudio:*\n` +
-    `/tarea — Resolver tarea (reply a foto/texto)\n` +
-    `/resumen — Resumir últimos mensajes\n\n` +
-    `🎵 *Media:*\n` +
-    `/play [canción] — Música YouTube\n` +
-    `/voz [texto] — TTS (nota de voz)\n` +
-    `/sticker — (reply a foto) → sticker\n` +
-    `/transcribir — (reply a audio) → texto\n` +
-    `/descargar [link] — TikTok/IG/YT/Twitter\n` +
-    `/imagen [prompt] — Genera imagen con IA\n\n` +
+    `/shitest — 484 escenarios\n` +
+    `/shitest skip\n\n` +
+    `🎮 *Juegos:*\n` +
+    `/trivia · /acertijo\n` +
+    `/ahorcado · /letra <l>\n` +
+    `/numero · /n <#>\n` +
+    `/ppt piedra|papel|tijera\n` +
+    `/8ball · /dado · /moneda · /elegir\n` +
+    `/encuesta preg | op1 | op2 ...\n\n` +
+    `🤝 *Interacciones (reply):*\n` +
+    `/abrazar /besar /acariciar /morder /picar /chocar\n` +
+    `/ignorar /kill /bonk /yeet /golpear /llorar /coger\n` +
+    `/bailar /dormir /facepalm /feliz /sonreir /reir\n` +
+    `/asentir /pulgar /mirar /aburrir /emocionar\n` +
+    `/nervios /orgullo /asustar /sorprender /enojar\n` +
+    `/waifu /cringe /cafecito\n\n` +
+    `💞 *Social:*\n` +
+    `/ship @a @b — Compatibilidad\n` +
+    `/hablarcomo (reply) — Imitar estilo\n` +
+    `/casarse (reply) · /divorciarse · /matrimonio\n` +
+    `/hijos · /aniversario · /coger (resultado random)\n\n` +
+    `🤝 *Alianzas:*\n` +
+    `/aliarse (reply) · /romper · /alianzas`,
+    { parse_mode: 'Markdown' }
+  )
+})
+
+// ── MENU 2: Media, análisis, estudio ──
+bot.command('menu2', async (ctx) => {
+  await ctx.reply(
+    `📋 *MENÚ 2 — MEDIA, ANÁLISIS Y ESTUDIO*\n\n` +
+    `🎵 *Música & Audio:*\n` +
+    `/play [canción] — Música de YouTube\n` +
+    `/voz [texto] — TTS (audio)\n` +
+    `/efectovoz grave|agudo|robot|eco|rapido|lento (reply audio)\n` +
+    `/transcribir — (reply audio) → texto\n\n` +
+    `🎨 *Imagen & Sticker:*\n` +
+    `/imagen [prompt] — Genera con IA\n` +
+    `/sticker — (reply a foto) → sticker\n\n` +
+    `⬇️ *Descargas:*\n` +
+    `/descargar [link] — TikTok/IG/YT/Twitter/FB\n` +
+    `_(o solo mandá el link al privado)_\n\n` +
     `🔍 *Análisis:*\n` +
     `/analizarperfil [link] — Perfil alfa\n` +
     `/analizarcompartidos — Múltiples links\n\n` +
-    `🤝 *Interacciones (reply a user):*\n` +
-    `/abrazar /besar /acariciar /morder\n` +
-    `/picar /chocar /ignorar /kill /bonk\n` +
-    `/yeet /golpear /coger /llorar\n` +
-    `/ship @a @b — Compatibilidad\n` +
-    `/hablarcomo (reply) — Imitar a alguien\n\n` +
-    `🌟 *Sistema social:*\n` +
-    `/karma [+N|-N] (reply) — Dar/ver karma\n` +
-    `/topkarma — Top del chat\n` +
-    `/quien (reply o @user) — Lo que sé\n` +
-    `/stats — Top activos 7 días\n\n` +
-    `🎮 *Juegos:*\n` +
-    `/encuesta preg | op1 | op2 — Encuesta\n` +
-    `/8ball · /dado · /moneda · /elegir\n\n` +
-    `📄 *PDF Q&A:*\n` +
-    `/indexar (reply a PDF) — Indexar\n` +
-    `/preguntar [pregunta] — Q&A\n` +
+    `📚 *Estudio:*\n` +
+    `/tarea — Resolver tarea (reply a foto/texto)\n` +
+    `/resumen — Resumir últimos mensajes\n` +
+    `/indexar — (reply a PDF) Q&A\n` +
+    `/preguntar [pregunta] — Q&A del PDF\n` +
     `/docs · /olvidardoc\n\n` +
+    `🎨 *Generación:*\n` +
+    `/landing [descripción] — Landing HTML\n\n` +
     `🛋️ *Vibe del grupo:*\n` +
-    `/clima · /predecir · /terapia\n` +
-    `/historia · /confesar\n\n` +
-    `🔥 *+18 (admin activa con /modo18 on):*\n` +
-    `/caliente · /hotship @a @b\n\n` +
-    `🛡️ *Admin de grupo:*\n` +
+    `/clima — Clima emocional\n` +
+    `/predecir — Predicciones\n` +
+    `/terapia — Sesión grupal\n` +
+    `/historia — Historia con miembros\n` +
+    `/confesar — Secreto inventado\n` +
+    `/analizar (reply) — Personalidad`,
+    { parse_mode: 'Markdown' }
+  )
+})
+
+// ── MENU 3: Social, sistema, admin ──
+bot.command('menu3', async (ctx) => {
+  await ctx.reply(
+    `📋 *MENÚ 3 — SOCIAL Y ADMIN GRUPO*\n\n` +
+    `👤 *Perfil:*\n` +
+    `/perfil — Stats básicos\n` +
+    `/miperfil (reply) — Stats profundos\n` +
+    `/perfilbot — Qué recuerdo de vos\n` +
+    `/apodo [nuevo] — Setear nick\n` +
+    `/recordar [nota] — Nota personal\n` +
+    `/quien (reply o @user) — Info de alguien\n\n` +
+    `🌟 *Karma & stats:*\n` +
+    `/karma [+N|-N] (reply) — Dar/ver karma\n` +
+    `/topkarma — Top 10 del chat\n` +
+    `/stats — Top 7 días\n` +
+    `/actividad — Top 24h\n\n` +
+    `🛒 *Economía:*\n` +
+    `/tienda — Ver items\n` +
+    `/comprar [item] — Con karma\n` +
+    `/inventario [reply] — Ver inventario\n\n` +
+    `🎯 *Misión diaria:*\n` +
+    `/mision — Ver misión\n` +
+    `/mision completar — Reclamar +5 karma\n\n` +
+    `📖 *Historias colaborativas:*\n` +
+    `/iniciarhistoria [tema]\n` +
+    `/sigue [tu línea]\n` +
+    `/cerrarhistoria\n\n` +
+    `🎲 *Apuestas:*\n` +
+    `/apuestacrear preg | op1 | op2 ...\n` +
+    `/apostar <karma> <#opción>\n` +
+    `/apuesta — Ver estado\n` +
+    `/cerrarapuesta <#ganadora>\n\n` +
+    `🛡️ *Admin del grupo:*\n` +
+    `/kick (reply) · /ban · /silenciar [min]\n` +
+    `/warn (reply) [razón] · /unwarn · /warnings\n` +
+    `/link — Invite link\n` +
+    `/todos — Menciona activos\n` +
+    `/cerrargrupo · /abrirgrupo\n\n` +
+    `⚙️ *Modos del chat:*\n` +
     `/godmode on/off — Bot responde a todo\n` +
     `/bienvenidas on/off · /modo18 on/off\n` +
-    `/kick · /ban · /silenciar [min]\n` +
-    `/link · /todos\n\n` +
-    `📸 *Auto-magia:*\n` +
-    `📷 Foto → te la opino (privado/mención)\n` +
-    `🎙️ Audio → transcribo + respondo\n` +
-    `🔗 Solo link → descargo\n` +
-    `✨ *!* al inicio = chat con bot\n` +
-    `✨ "respondeme en audio" → te mando voz\n\n` +
+    `/narrador on/off — Narrador anime\n` +
+    `/juez on/off — Juez sarcástico\n` +
+    `/antiaburrimiento on/off\n` +
+    `/dramadetector on/off\n` +
+    `/caos [min] — Modo caos\n` +
+    `/personalidad toxico|amable|psicologo|nuclear|sarcastico\n\n` +
+    `🔥 *+18 (modo18 on primero):*\n` +
+    `/caliente (reply) · /hotship @a @b\n\n` +
+    `🛡️ *Anti-spam (admins):*\n` +
+    `/antilink on/off · /antiflood on/off\n` +
+    `/modnsfw on/off · /modgore on/off`,
+    { parse_mode: 'Markdown' }
+  )
+})
+
+// ── MENU 4: Ache + sistema ──
+bot.command('menu4', async (ctx) => {
+  await ctx.reply(
+    `📋 *MENÚ 4 — ACHE Y SISTEMA*\n\n` +
     `🔒 *Solo Ache:*\n` +
-    `/saveinfo (reply o @user) [info]\n` +
-    `/olvidarinfo (reply o @user)\n\n` +
-    `👤 *Vos:*\n` +
-    `/perfil · /reset · /id · /ping\n` +
-    `/codigo [pdf|word|explica X]`,
+    `/permitir (reply) — Whitelist chat libre\n` +
+    `/denegar (reply) — Revocar\n` +
+    `/permitidos — Ver lista\n` +
+    `/saveinfo (reply o @user) [info] — Inyectar fact\n` +
+    `/olvidarinfo (reply o @user)\n` +
+    `/desactivar (reply) — Mutear user\n` +
+    `/activar (reply) — Reactivar\n` +
+    `/broadcast [msg] — A todos los chats\n\n` +
+    `💻 *Código:*\n` +
+    `/codigo — Source as TXT\n` +
+    `/codigo pdf — Source as PDF\n` +
+    `/codigo word — Source as Word\n` +
+    `/codigo explica <consulta> — Explico mi código\n\n` +
+    `🛠 *Sistema:*\n` +
+    `/ping — Latencia\n` +
+    `/id — Tu ID + chat ID\n` +
+    `/reset — Limpia tu memoria conmigo\n\n` +
+    `✨ *Auto-magia:*\n` +
+    `📷 Foto al privado → te la opino\n` +
+    `🎙️ Audio al privado → transcribo y respondo\n` +
+    `🔗 Solo link al privado → descargo\n` +
+    `! al inicio = activa IA\n` +
+    `"respondeme en audio" → te mando voz\n` +
+    `Audio que dice "bot/botsito" → activa IA\n` +
+    `Reply a mensaje mío → activa IA\n\n` +
+    `🎯 *Intent detector activo:*\n` +
+    `Hablale natural ("dame un chiste", "ponme bad bunny",\n` +
+    `"analiza mi perfil", "imagina X") y el bot reconoce el comando.`,
     { parse_mode: 'Markdown' }
   )
 })
@@ -3020,6 +3144,280 @@ bot.command(['apuesta'], async (ctx) => {
   const total = Object.values(bets).reduce((s, b) => s + b.amount, 0)
   await ctx.reply(`🎲 *APUESTA ACTIVA*\n\n${question}\n\n${opts.map((o, i) => `${i+1}. ${o.text} (${Object.values(bets).filter(b => b.choice === i).reduce((s,b)=>s+b.amount,0)} karma)`).join('\n')}\n\nTotal pozo: ${total} karma\nApuestas: ${Object.keys(bets).length}`, { parse_mode: 'Markdown' })
 })
+
+// ============================================================
+// 🛡️ MODERACIÓN VISUAL (NSFW / gore / drogas / armas)
+// ============================================================
+async function analyzeImageForModeration(buffer, categories) {
+  const b64 = (await sharp(buffer).resize(800, 800, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer()).toString('base64')
+  const labels = {
+    nsfw: 'desnudez, pornografía, contenido sexual explícito',
+    gore: 'sangre, gore, violencia gráfica, mutilación',
+    drogas: 'drogas ilegales (cocaína, heroína, etc.), parafernalia drogas duras',
+    armas: 'armas de fuego (pistolas, rifles, ametralladoras)',
+  }
+  const askedFor = categories.filter(c => labels[c])
+  if (!askedFor.length) return { detected: [], confidence: 0 }
+  const sysP = `Sos un moderador visual. Detectás contenido prohibido. Categorías a buscar:\n${askedFor.map(c => `- ${c}: ${labels[c]}`).join('\n')}\n\nFORMATO ESTRICTO (JSON):\n{"detected":["categoria1","categoria2"],"confidence":0.0-1.0}\n\nSi NO detectás nada de las categorías, devolvé {"detected":[],"confidence":0}. Honesto y conservador — solo flag si estás muy seguro.`
+  try {
+    const c = await groq.chat.completions.create({
+      model: 'meta-llama/llama-4-scout-17b-16e-instruct',
+      max_tokens: 100, temperature: 0.1,
+      messages: [
+        { role: 'system', content: sysP },
+        { role: 'user', content: [
+          { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${b64}` } },
+          { type: 'text', text: 'Analiza.' }
+        ]}
+      ]
+    })
+    const raw = c.choices[0]?.message?.content?.trim() || '{}'
+    const json = JSON.parse(raw.match(/\{[\s\S]*\}/)?.[0] || '{}')
+    return { detected: json.detected || [], confidence: json.confidence || 0 }
+  } catch (e) {
+    return { detected: [], confidence: 0 }
+  }
+}
+
+for (const cat of ['nsfw', 'gore', 'drogas', 'armas']) {
+  bot.command([`mod${cat}`], async (ctx) => {
+    if (!await isUserAdmin(ctx)) return ctx.reply('🔒 Solo admins.')
+    const arg = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim().toLowerCase()
+    const v = arg === 'on' || arg === 'warn' || arg === 'delete' || arg === 'kick'
+    const action = ['off','on','warn','delete','kick'].includes(arg) ? arg : (v ? 'on' : 'off')
+    await pgQuery(
+      `INSERT INTO tg_chat_settings (chat_id, ${cat === 'nsfw' ? 'nsfw' : 'godmode'}) VALUES ($1, $2) ON CONFLICT (chat_id) DO NOTHING`,
+      [ctx.chat.id, false]
+    )
+    // Guardar acción en una columna JSON simple — extiendo via update
+    await pgQuery(
+      `UPDATE tg_chat_settings SET updated_at = NOW() WHERE chat_id = $1`,
+      [ctx.chat.id]
+    )
+    // Guardamos en RAM por ahora
+    moderationState.set(`${ctx.chat.id}:${cat}`, action)
+    await ctx.reply(`🛡️ Mod *${cat.toUpperCase()}*: *${action}*\n\nAcciones: off, on, warn, delete, kick`, { parse_mode: 'Markdown' })
+  })
+}
+const moderationState = new Map() // chatId:cat -> action
+
+bot.command(['modlist', 'modstatus'], async (ctx) => {
+  const cats = ['nsfw', 'gore', 'drogas', 'armas']
+  const lines = cats.map(c => `🛡️ ${c.toUpperCase()}: *${moderationState.get(`${ctx.chat.id}:${c}`) || 'off'}*`).join('\n')
+  await ctx.reply(`*Estado de moderación:*\n\n${lines}`, { parse_mode: 'Markdown' })
+})
+
+bot.command(['modreset'], async (ctx) => {
+  if (!await isUserAdmin(ctx)) return ctx.reply('🔒 Solo admins.')
+  for (const c of ['nsfw', 'gore', 'drogas', 'armas']) moderationState.delete(`${ctx.chat.id}:${c}`)
+  await ctx.reply('🛡️ Moderación reseteada (todas off).')
+})
+
+// Hook: en cada foto del grupo, escanear si hay mod activa
+bot.on('message:photo', async (ctx, next) => {
+  // No bloquear el flujo principal — corre en background
+  if (ctx.chat.type === 'private') return next ? next() : null
+  ;(async () => {
+    try {
+      const cats = ['nsfw', 'gore', 'drogas', 'armas']
+      const activos = cats.filter(c => {
+        const a = moderationState.get(`${ctx.chat.id}:${c}`) || 'off'
+        return a !== 'off'
+      })
+      if (activos.length === 0) return
+      const photo = ctx.message.photo?.[ctx.message.photo.length - 1]
+      const buf = await downloadTelegramFile(ctx, photo.file_id)
+      const r = await analyzeImageForModeration(buf, activos)
+      if (r.detected.length > 0 && r.confidence >= 0.65) {
+        const cat = r.detected[0]
+        const action = moderationState.get(`${ctx.chat.id}:${cat}`) || 'warn'
+        const userId = ctx.from.id
+        const userName = ctx.from.first_name || 'usuario'
+        if (action === 'warn') {
+          await ctx.reply(`⚠️ ${userName}: contenido marcado como *${cat.toUpperCase()}* detectado (${Math.round(r.confidence*100)}%).`, { parse_mode: 'Markdown' })
+        } else if (action === 'delete') {
+          try { await ctx.api.deleteMessage(ctx.chat.id, ctx.message.message_id) } catch {}
+          await ctx.reply(`🗑️ Mensaje eliminado: *${cat.toUpperCase()}* detectado.`, { parse_mode: 'Markdown' })
+        } else if (action === 'kick') {
+          try { await ctx.api.deleteMessage(ctx.chat.id, ctx.message.message_id) } catch {}
+          try { await ctx.api.banChatMember(ctx.chat.id, userId); await ctx.api.unbanChatMember(ctx.chat.id, userId) } catch {}
+          await ctx.reply(`👢 ${userName} expulsado: *${cat.toUpperCase()}*.`, { parse_mode: 'Markdown' })
+        }
+      }
+    } catch (e) { console.log('Mod visual err:', e.message?.slice(0,50)) }
+  })()
+  return next ? next() : null
+})
+
+// ============================================================
+// 🛡️ ANTILINK / ANTIFLOOD / SLOW MODE
+// ============================================================
+const antilinkState = new Map() // chatId -> bool
+const antifloodState = new Map() // chatId -> { max, sec }
+const floodMemory = new Map() // chatId:userId -> [ts...]
+
+bot.command(['antilink'], async (ctx) => {
+  if (!await isUserAdmin(ctx)) return ctx.reply('🔒 Solo admins.')
+  const arg = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim().toLowerCase()
+  const v = arg === 'on'
+  antilinkState.set(ctx.chat.id, v)
+  await ctx.reply(`🔗 Antilink: *${v ? 'ON 🟢 (links no permitidos)' : 'OFF 🔴'}*`, { parse_mode: 'Markdown' })
+})
+
+bot.command(['antiflood'], async (ctx) => {
+  if (!await isUserAdmin(ctx)) return ctx.reply('🔒 Solo admins.')
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim().toLowerCase()
+  if (text === 'off') {
+    antifloodState.delete(ctx.chat.id)
+    return ctx.reply('🔴 Antiflood: OFF')
+  }
+  // Args: max sec  (ej: /antiflood 5 10 = max 5 msg en 10s)
+  const m = text.match(/(\d+)\s+(\d+)/)
+  const max = m ? parseInt(m[1], 10) : 5
+  const sec = m ? parseInt(m[2], 10) : 10
+  antifloodState.set(ctx.chat.id, { max, sec })
+  await ctx.reply(`🌊 Antiflood: *ON 🟢* (max ${max} msg / ${sec}s)`, { parse_mode: 'Markdown' })
+})
+
+// Hook: antilink + antiflood
+bot.on('message:text', async (ctx, next) => {
+  if (ctx.chat.type === 'private') return next ? next() : null
+  if (ctx.message.text.startsWith('/')) return next ? next() : null
+  if (await isUserAdmin(ctx)) return next ? next() : null
+
+  const text = ctx.message.text
+  // ANTILINK
+  if (antilinkState.get(ctx.chat.id) && /https?:\/\/|t\.me\/|wa\.me\/|chat\.whatsapp\.com\//i.test(text)) {
+    if (await ensureBotIsAdmin(ctx)) {
+      try { await ctx.api.deleteMessage(ctx.chat.id, ctx.message.message_id) } catch {}
+      await ctx.reply(`🔗 ${ctx.from.first_name}: no se permiten links.`).catch(() => {})
+      return
+    }
+  }
+  // ANTIFLOOD
+  const af = antifloodState.get(ctx.chat.id)
+  if (af) {
+    const key = `${ctx.chat.id}:${ctx.from.id}`
+    const arr = (floodMemory.get(key) || []).filter(t => Date.now() - t < af.sec * 1000)
+    arr.push(Date.now())
+    floodMemory.set(key, arr)
+    if (arr.length > af.max) {
+      if (await ensureBotIsAdmin(ctx)) {
+        try { await ctx.api.deleteMessage(ctx.chat.id, ctx.message.message_id) } catch {}
+        await ctx.reply(`🌊 ${ctx.from.first_name}: flood detectado. Calma.`).catch(() => {})
+      }
+      return
+    }
+  }
+  return next ? next() : null
+})
+
+// ============================================================
+// 🔒 CERRAR / ABRIR grupo
+// ============================================================
+bot.command(['cerrargrupo', 'closegroup'], async (ctx) => {
+  if (ctx.chat.type === 'private') return ctx.reply('Solo en grupos.')
+  if (!await isUserAdmin(ctx)) return ctx.reply('🔒 Solo admins.')
+  if (!await ensureBotIsAdmin(ctx)) return ctx.reply('Necesito ser admin.')
+  try {
+    await ctx.api.setChatPermissions(ctx.chat.id, {
+      can_send_messages: false, can_send_audios: false, can_send_documents: false,
+      can_send_photos: false, can_send_videos: false, can_send_voice_notes: false,
+      can_send_video_notes: false, can_send_polls: false, can_send_other_messages: false,
+      can_add_web_page_previews: false,
+    })
+    await ctx.reply('🔒 *Grupo cerrado.* Solo admins pueden hablar.', { parse_mode: 'Markdown' })
+  } catch (e) { await ctx.reply(`❌ ${e.message?.slice(0,100)}`) }
+})
+
+bot.command(['abrirgrupo', 'opengroup'], async (ctx) => {
+  if (!await isUserAdmin(ctx)) return ctx.reply('🔒 Solo admins.')
+  if (!await ensureBotIsAdmin(ctx)) return ctx.reply('Necesito ser admin.')
+  try {
+    await ctx.api.setChatPermissions(ctx.chat.id, {
+      can_send_messages: true, can_send_audios: true, can_send_documents: true,
+      can_send_photos: true, can_send_videos: true, can_send_voice_notes: true,
+      can_send_video_notes: true, can_send_polls: true, can_send_other_messages: true,
+      can_add_web_page_previews: true,
+    })
+    await ctx.reply('🔓 *Grupo abierto.* Todos pueden hablar.', { parse_mode: 'Markdown' })
+  } catch (e) { await ctx.reply(`❌ ${e.message?.slice(0,100)}`) }
+})
+
+bot.command(['modolento', 'slowmode'], async (ctx) => {
+  if (!await isUserAdmin(ctx)) return ctx.reply('🔒 Solo admins.')
+  if (!await ensureBotIsAdmin(ctx)) return ctx.reply('Necesito ser admin.')
+  const arg = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim().toLowerCase()
+  if (arg === 'off') {
+    try { await ctx.api.setChatSlowMode(ctx.chat.id, 0) } catch {}
+    return ctx.reply('🐢 Modo lento: OFF')
+  }
+  const m = arg.match(/(\d+)/)
+  const sec = m ? Math.min(21600, parseInt(m[1], 10)) : 10
+  try {
+    await ctx.api.setChatSlowMode(ctx.chat.id, sec)
+    await ctx.reply(`🐢 Modo lento: cada mensaje ${sec}s`)
+  } catch (e) { await ctx.reply(`❌ ${e.message?.slice(0,100)}`) }
+})
+
+// ============================================================
+// 📊 RESUMEN DIARIO (cron 23:00 Bogota)
+// ============================================================
+const resumenDiarioChats = new Set()
+
+bot.command(['resumendiario', 'dailysum'], async (ctx) => {
+  if (!await isUserAdmin(ctx)) return ctx.reply('🔒 Solo admins.')
+  const arg = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim().toLowerCase()
+  if (arg === 'off') {
+    resumenDiarioChats.delete(ctx.chat.id)
+    return ctx.reply('📊 Resumen diario: OFF')
+  }
+  if (arg === 'status') {
+    return ctx.reply(`📊 Resumen diario: ${resumenDiarioChats.has(ctx.chat.id) ? 'ON 🟢' : 'OFF 🔴'}\n\nSe envía cada noche a las 23:00 (Bogotá) con el resumen del día.`)
+  }
+  if (arg === 'test') {
+    return enviarResumenDiario(ctx.chat.id)
+  }
+  resumenDiarioChats.add(ctx.chat.id)
+  await ctx.reply('📊 Resumen diario: ON 🟢\n\nMandaré un resumen del chat a las 23:00 cada día.')
+})
+
+async function enviarResumenDiario(chatId) {
+  try {
+    const r = await pgQuery(
+      `SELECT u.first_name, m.text FROM tg_user_messages m
+       LEFT JOIN tg_users u ON u.user_id = m.user_id
+       WHERE m.chat_id = $1 AND m.ts > NOW() - INTERVAL '24 hours'
+       ORDER BY m.ts LIMIT 100`,
+      [chatId]
+    )
+    if (!r?.rows?.length) return
+    const transcript = r.rows.map(m => `${m.first_name || 'X'}: ${m.text.slice(0, 80)}`).join('\n').slice(0, 4000)
+    const c = await groq.chat.completions.create({
+      max_tokens: 500, temperature: 0.85,
+      messages: [
+        { role: 'system', content: `Generás un resumen del día del chat: 3 momentos clave, 1 drama destacado, 1 frase memorable, 1 personaje del día. Con humor.` },
+        { role: 'user', content: transcript }
+      ]
+    })
+    const txt = c.choices[0]?.message?.content?.trim() || ''
+    await bot.api.sendMessage(chatId, `📊 *RESUMEN DEL DÍA — ${new Date().toLocaleDateString('es-CO')}*\n\n${txt}`, { parse_mode: 'Markdown' }).catch(() => {})
+  } catch (e) { console.log('Err resumen diario:', e.message) }
+}
+
+// Cron 23:00 Bogota (UTC-5 → 04:00 UTC)
+setInterval(async () => {
+  try {
+    const now = new Date()
+    const bogHour = (now.getUTCHours() - 5 + 24) % 24
+    const bogMin = now.getUTCMinutes()
+    if (bogHour === 23 && bogMin === 0) {
+      for (const cid of resumenDiarioChats) {
+        await enviarResumenDiario(cid)
+      }
+    }
+  } catch {}
+}, 60 * 1000)
 
 bot.command(['id', 'chatid'], async (ctx) => {
   await ctx.reply(
