@@ -7597,12 +7597,24 @@ if (chatMsg && !ownMessage) {
     const allSocialLinks = (fullSearchText.match(/https?:\/\/[^\s]+/g) || []).filter(u =>
       /tiktok\.com|instagram\.com|twitter\.com|x\.com|youtu\.be|youtube\.com|reddit\.com|fb\.watch|facebook\.com/i.test(u)
     )
-    // "compartidos" explícito en el msg → siempre cuenta como análisis de compartidos
+    // "compartidos" explícito en el msg → cuenta como análisis de compartidos
+    // PERO: compartidos = reposts/lo que comparto DE otros, NO mis uploads.
+    // Si el ÚNICO link es URL de perfil, ese es MI perfil (uploads) → no es "compartidos".
     const _saysCompartidos = /\b(?:compartid[ao]s|shared|reposts?|reposteos?|lo\s+que\s+comparto)\b/i.test(chatMsg)
+    const _onlyOneProfileUrl = allSocialLinks.length === 1 && !!detectProfileUrl(allSocialLinks[0])
+    // Si user dice "compartidos" pero solo mandó URL de perfil → aclararle (sin auto-route)
+    if (_saysCompartidos && _onlyOneProfileUrl) {
+      const _disp = getBestDisplayName(sender, { meta })
+      await sock.sendMessage(from, {
+        text: `⚠️ *${_disp}*, esa URL es tu *perfil* (lo que tú subiste), no tus *compartidos* (lo que reposteas de otros).\n\n• Si querías analizar tu perfil → di "*analiza mi perfil*"\n• Si querías analizar tus compartidos → mándame los *links específicos* de los videos que reposteaste`,
+        mentions: [sender],
+      }, sendOptions())
+      return
+    }
     const wantsCompartidosAnalysis = (
       (allSocialLinks.length >= 2 &&
         /\b(?:analiz[ao]|opin[ae]s?|qu[eé]\s+(?:te\s+)?parece|c[oó]mo\s+(?:se\s+)?ven|val[óo]ra|examina|compartid[ao]s|mi\s+gusto|qu[eé]\s+dice\s+de\s+m[ií])\b/i.test(chatMsg))
-      || _saysCompartidos // si dice "compartidos" explícito, con 1+ link sirve
+      || (_saysCompartidos && !_onlyOneProfileUrl)
     ) && allSocialLinks.length >= 1
     if (wantsCompartidosAnalysis) {
       console.log(`🔍 Detectados ${allSocialLinks.length} links — análisis de compartidos`)
@@ -12579,62 +12591,32 @@ if (comando === 'analizarcompartidos' || comando === 'analizacompartidos' || com
     return
   }
   const mode = detectAnalysisMode(argText)
-  const maxLinks = 50           // máx de links manuales a procesar
-  const maxProfilePosts = 50    // máx de posts cuando expandimos un perfil
+  const maxLinks = 50
 
-  // ── EXPAND: si alguna URL es de PERFIL (no de video específico),
-  // la expandimos a los N posts más recientes del perfil.
-  // Esto es lo que pasa cuando user manda "https://tiktok.com/@user" + "analiza mis compartidos"
-  // — debe analizar los videos del perfil, no tratarlos como 1 solo link.
-  let toProcess = []
-  let profilePicsForGrid = []
-  for (const url of socialUrls.slice(0, maxLinks)) {
-    const isProfile = detectProfileUrl(url)
-    if (isProfile && socialUrls.length === 1) {
-      // Solo 1 link y es perfil → expandir a posts recientes
-      try {
-        await sock.sendMessage(from, { text: `🔍 *URL de perfil detectada* — bajando últimos ${maxProfilePosts} posts de @${isProfile.username}...\n_Tarda 1-3 minutos._` }, sendOptions())
-        const r = await downloadProfileThumbnails(isProfile.url, maxProfilePosts)
-        if (r?.thumbnails?.length) {
-          profilePicsForGrid = r.thumbnails
-          console.log(`🔗 Perfil expandido: ${r.thumbnails.length} posts de @${isProfile.username}`)
-          // Limpieza diferida del dir temporal
-          if (r.dir) setTimeout(() => fs.rm(r.dir, { recursive: true, force: true }).catch(() => {}), 30_000)
-        }
-        // Foto de perfil también
-        try {
-          const pic = await downloadProfilePicture(isProfile.url)
-          if (pic) profilePicsForGrid.unshift(pic) // foto de perfil va primera
-        } catch {}
-      } catch (e) {
-        console.log(`Error expandiendo perfil:`, e.message?.slice(0, 100))
-      }
-    } else {
-      toProcess.push(url)
-    }
+  // ── GUARD: "compartidos" = videos que REPOSTEAS de otros, NO tus uploads.
+  // Si el user mandó una URL de PERFIL como único link, probablemente está confundido:
+  // ese perfil contiene SUS UPLOADS, no sus compartidos. Le aclaramos.
+  const onlyProfileUrl = socialUrls.length === 1 && detectProfileUrl(socialUrls[0])
+  if (onlyProfileUrl) {
+    const display = getBestDisplayName(sender, { meta })
+    await sock.sendMessage(from, {
+      text: `⚠️ *${display}*, esa URL es tu *perfil* (los videos que tú subiste), no tus *compartidos* (lo que reposteas de otros).\n\n*Si quieres analizar tu perfil* (uploads + foto de perfil) → usa */analizarperfil*\n*Si quieres analizar tus compartidos* (reposts) → mándame los *links específicos* de los videos que reposteaste, uno tras otro o separados por espacios.\n\n_Ejemplo:_\n/analizarcompartidos alfa\nhttps://tiktok.com/@otro/video/123\nhttps://tiktok.com/@otra/video/456`,
+      mentions: [sender],
+    }, sendOptions())
+    return
   }
 
-  // Si expandimos un perfil, NO procesamos URLs individuales — solo los thumbnails ya descargados
-  const usingProfileExpansion = profilePicsForGrid.length > 0
-  const totalItems = usingProfileExpansion ? profilePicsForGrid.length : toProcess.length
+  const toProcess = socialUrls.slice(0, maxLinks)
+  const totalItems = toProcess.length
 
-  const _eta = usingProfileExpansion ? '1-3 minutos' : (totalItems > 20 ? '2-4 minutos' : '1-2 minutos')
+  const _eta = totalItems > 20 ? '2-4 minutos' : '1-2 minutos'
   await sock.sendMessage(from, {
-    text: `🔍 *Analizando ${totalItems} ${usingProfileExpansion ? 'posts del perfil' : `compartido${totalItems > 1 ? 's' : ''}`}...*\nModo: ${mode}\n_Esto puede tomar ${_eta}._`
+    text: `🔍 *Analizando ${totalItems} compartido${totalItems > 1 ? 's' : ''}...*\nModo: ${mode}\n_Esto puede tomar ${_eta}._`
   }, sendOptions())
 
   try {
     // Descargar cada link, extraer 1 frame por video (o usar la imagen si es post)
     const tiles = []
-    // Si expandimos perfil, las pics ya son thumbs/foto de perfil — solo normalizar tamaño
-    if (usingProfileExpansion) {
-      for (const buf of profilePicsForGrid) {
-        try {
-          const tile = await sharp(buf).resize(300, 300, { fit: 'cover' }).jpeg().toBuffer()
-          if (tile.length > 1000) tiles.push(tile)
-        } catch {}
-      }
-    }
     for (const url of toProcess) {
       try {
         const dlResult = await downloadSocialMedia(url, 'Social').catch(() => null)
