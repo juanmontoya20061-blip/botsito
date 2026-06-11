@@ -4310,6 +4310,367 @@ bot.command(['encuestapro', 'pollpro'], async (ctx) => {
   await ctx.reply(`📊 *Encuesta PRO activa por 5 minutos.*`, { parse_mode: 'Markdown' })
 })
 
+// ============================================================
+// 🧠 /sentimentanalysis — Análisis de ánimo del grupo
+// ============================================================
+bot.command(['sentiment', 'sentimentanalysis', 'animo'], async (ctx) => {
+  const buf = resumenBuffer.get(ctx.chat.id) || []
+  if (buf.length < 5) return ctx.reply('Necesito más actividad.')
+  const sample = buf.slice(-30).map(m => m.text).join('\n').slice(0, 2500)
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 350, temperature: 0.7,
+      messages: [
+        { role: 'system', content: `Analizás el ánimo del grupo basándote en sus mensajes. Salida:\n😀 Positivo: X%\n😐 Neutral: X%\n😠 Negativo: X%\n🔥 Tóxico: X%\n📊 Vibe general: <descripción 2 oraciones>` },
+        { role: 'user', content: sample }
+      ]
+    })
+    await ctx.reply(`🧠 *ANÁLISIS DE ÁNIMO*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 🌡️ /heatmap — Heatmap de actividad por hora
+// ============================================================
+bot.command(['heatmap', 'mapa'], async (ctx) => {
+  if (ctx.chat.type === 'private') return ctx.reply('Solo en grupos.')
+  const r = await pgQuery(
+    `SELECT EXTRACT(HOUR FROM ts AT TIME ZONE 'America/Bogota') as h, COUNT(*)::int as c
+     FROM tg_user_messages WHERE chat_id = $1 AND ts > NOW() - INTERVAL '30 days'
+     GROUP BY h ORDER BY h`,
+    [ctx.chat.id]
+  )
+  if (!r?.rows?.length) return ctx.reply('Sin datos.')
+  const counts = {}
+  for (let i = 0; i < 24; i++) counts[i] = 0
+  for (const row of r.rows) counts[Number(row.h)] = Number(row.c)
+  const max = Math.max(...Object.values(counts))
+  const lines = []
+  for (let i = 0; i < 24; i++) {
+    const v = counts[i] / max || 0
+    const blocks = Math.round(v * 20)
+    const emoji = v >= 0.8 ? '🟥' : v >= 0.6 ? '🟧' : v >= 0.4 ? '🟨' : v >= 0.2 ? '🟩' : '⬜'
+    lines.push(`${String(i).padStart(2,'0')}h ${emoji.repeat(Math.max(1, blocks))} ${counts[i]}`)
+  }
+  await ctx.reply(`🌡️ *HEATMAP — últimos 30 días*\n\n\`\`\`\n${lines.join('\n')}\n\`\`\``, { parse_mode: 'Markdown' })
+})
+
+// ============================================================
+// 😂 /memegen <texto top | texto bottom> — Meme generator
+// ============================================================
+bot.command(['memegen', 'meme'], async (ctx) => {
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  const parts = text.split('|').map(s => s.trim())
+  const top = parts[0] || 'CUANDO ABRIS TELEGRAM'
+  const bottom = parts[1] || 'Y TE ENCONTRAS A BOTSITO'
+  await ctx.replyWithChatAction('upload_photo')
+  try {
+    // Fondo random IA
+    const bgPrompt = 'classic meme background, vintage internet style, neutral colors'
+    const bgUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(bgPrompt)}?width=600&height=600&nologo=true`
+    const bgRes = await axios.get(bgUrl, { responseType: 'arraybuffer', timeout: 30_000 })
+    // Componer texto con SVG
+    const svgText = `<svg width="600" height="600" xmlns="http://www.w3.org/2000/svg">
+      <style>
+        .t { font-family: Impact, sans-serif; font-size: 48px; fill: white; stroke: black; stroke-width: 3; text-anchor: middle; }
+      </style>
+      <text x="300" y="60" class="t">${top.slice(0, 40).replace(/[<>&]/g, '')}</text>
+      <text x="300" y="570" class="t">${bottom.slice(0, 40).replace(/[<>&]/g, '')}</text>
+    </svg>`
+    const final = await sharp(Buffer.from(bgRes.data))
+      .composite([{ input: Buffer.from(svgText) }])
+      .jpeg({ quality: 85 }).toBuffer()
+    await ctx.replyWithPhoto(new InputFile(final, 'meme.jpg'))
+  } catch (e) { await ctx.reply(`❌ ${e.message?.slice(0,100)}`) }
+})
+
+// ============================================================
+// 🎲 /rolesrandom — Asigna rol random a cada user
+// ============================================================
+bot.command(['rolesrandom', 'roles'], async (ctx) => {
+  if (ctx.chat.type === 'private') return ctx.reply('Solo en grupos.')
+  const r = await pgQuery(
+    `SELECT DISTINCT u.first_name FROM tg_user_messages m JOIN tg_users u ON u.user_id = m.user_id
+     WHERE m.chat_id = $1 AND m.ts > NOW() - INTERVAL '14 days' LIMIT 12`,
+    [ctx.chat.id]
+  )
+  const users = (r?.rows || []).map(u => u.first_name)
+  if (users.length < 3) return ctx.reply('Necesito al menos 3 activos.')
+  const roles = ['🧙 Mago', '🥷 Ninja', '👻 Fantasma', '🦹 Villano', '🦸 Héroe', '🤴 Príncipe', '👸 Princesa', '🧛 Vampiro', '🧚 Hada', '🤖 Cyborg', '🦄 Unicornio', '🐉 Dragón']
+  const shuffled = [...users].sort(() => Math.random() - 0.5)
+  const lines = shuffled.map((u, i) => `${roles[i % roles.length]} — *${u}*`).join('\n')
+  await ctx.reply(`🎲 *ROLES RANDOM*\n\n${lines}`, { parse_mode: 'Markdown' })
+})
+
+// ============================================================
+// 📝 /quiz <tema> — Quiz de 5 preguntas
+// ============================================================
+const quizState = new Map() // chatId -> { questions, current, scores }
+bot.command(['quiz'], async (ctx) => {
+  const tema = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim() || 'cultura general'
+  if (quizState.has(ctx.chat.id)) return ctx.reply('Ya hay quiz activo. /siguientepregunta o esperá.')
+  await ctx.reply(`📝 *QUIZ — ${tema}*\nGenerando 5 preguntas...`, { parse_mode: 'Markdown' })
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 600, temperature: 0.7,
+      messages: [
+        { role: 'system', content: `Generás 5 preguntas tipo quiz sobre el tema dado. FORMATO ESTRICTO (json):\n[{"q":"pregunta","a":"respuesta corta"},...]\nSolo JSON, sin comentarios.` },
+        { role: 'user', content: `Tema: ${tema}` }
+      ]
+    })
+    const raw = c.choices[0]?.message?.content?.trim() || '[]'
+    const questions = JSON.parse(raw.match(/\[[\s\S]*\]/)?.[0] || '[]')
+    if (!questions.length) throw new Error('sin preguntas')
+    quizState.set(ctx.chat.id, { questions, current: 0, scores: {} })
+    await ctx.reply(`📝 *Pregunta 1/5:*\n${questions[0].q}\n\n_Responde en el chat. Tenés 2 min._`, { parse_mode: 'Markdown' })
+    setTimeout(() => {
+      const s = quizState.get(ctx.chat.id)
+      if (s && s.current === 0) ctx.api.sendMessage(ctx.chat.id, `⏰ Pregunta 1 expiró. Respuesta era: *${questions[0].a}*\n\n/siguientepregunta para seguir.`, { parse_mode: 'Markdown' }).catch(() => {})
+    }, 2 * 60 * 1000)
+  } catch { await ctx.reply('❌ Sin quiz.') }
+})
+
+bot.command(['siguientepregunta', 'next', 'siguienteq'], async (ctx) => {
+  const s = quizState.get(ctx.chat.id)
+  if (!s) return ctx.reply('No hay quiz.')
+  s.current++
+  if (s.current >= s.questions.length) {
+    const scores = Object.entries(s.scores).sort((a,b) => b[1] - a[1])
+    quizState.delete(ctx.chat.id)
+    if (!scores.length) return ctx.reply('🏆 Quiz terminado. Nadie acertó.')
+    return ctx.reply(`🏆 *QUIZ TERMINADO*\n\n${scores.map(([n, sc], i) => `${i+1}. ${n}: ${sc} pts`).join('\n')}`, { parse_mode: 'Markdown' })
+  }
+  await ctx.reply(`📝 *Pregunta ${s.current+1}/${s.questions.length}:*\n${s.questions[s.current].q}`, { parse_mode: 'Markdown' })
+})
+
+// ============================================================
+// 😀 /emojitranslate <texto> — Convierte texto a emojis
+// ============================================================
+bot.command(['emojitranslate', 'emoji'], async (ctx) => {
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  if (!text) return ctx.reply('Usá: /emojitranslate <texto>')
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 200, temperature: 0.7,
+      messages: [
+        { role: 'system', content: `Convertís el texto dado a una secuencia de emojis que representen las ideas. Solo emojis, separados por espacios. Máximo 15 emojis.` },
+        { role: 'user', content: text }
+      ]
+    })
+    await ctx.reply(`😀 ${c.choices[0]?.message?.content?.trim()}`)
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 🅰️ /asciiart <texto> — Texto en ASCII
+// ============================================================
+bot.command(['asciiart', 'ascii'], async (ctx) => {
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim().slice(0, 12) || 'BOT'
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 600, temperature: 0.2,
+      messages: [
+        { role: 'system', content: `Generás ASCII art del texto dado, en bloque. Solo el ASCII, sin explicar. Máximo 12 chars por línea.` },
+        { role: 'user', content: text }
+      ]
+    })
+    const art = c.choices[0]?.message?.content?.trim() || ''
+    await ctx.reply(`\`\`\`\n${art}\n\`\`\``, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 🎨 /colorpalette (reply a imagen) — Extrae paleta de colores
+// ============================================================
+bot.command(['colorpalette', 'paleta'], async (ctx) => {
+  const reply = ctx.message.reply_to_message
+  const photo = reply?.photo?.[reply.photo.length - 1]
+  if (!photo) return ctx.reply('🎨 Reply a una foto + /colorpalette')
+  await ctx.replyWithChatAction('upload_photo')
+  try {
+    const buf = await downloadTelegramFile(ctx, photo.file_id)
+    // Quantización con sharp
+    const { dominant } = await sharp(buf).stats()
+    // Generar paleta: 5 colores via redimensionado
+    const small = await sharp(buf).resize(5, 1, { fit: 'cover' }).raw().toBuffer()
+    const palette = []
+    for (let i = 0; i < 5; i++) {
+      const r = small[i*3], g = small[i*3+1], b = small[i*3+2]
+      palette.push({ r, g, b, hex: '#' + [r,g,b].map(x => x.toString(16).padStart(2,'0')).join('') })
+    }
+    // Generar imagen de paleta
+    const pal = sharp({ create: { width: 500, height: 100, channels: 3, background: { r:255,g:255,b:255 } } })
+    const composite = palette.map((c, i) => ({
+      input: { create: { width: 100, height: 100, channels: 3, background: { r: c.r, g: c.g, b: c.b } } },
+      top: 0, left: i * 100,
+    }))
+    const out = await pal.composite(composite).jpeg().toBuffer()
+    const caption = palette.map(c => `\`${c.hex.toUpperCase()}\``).join(' · ')
+    await ctx.replyWithPhoto(new InputFile(out, 'paleta.jpg'), { caption: `🎨 *Paleta:*\n${caption}`, parse_mode: 'Markdown' })
+  } catch (e) { await ctx.reply(`❌ ${e.message?.slice(0,100)}`) }
+})
+
+// ============================================================
+// 🎵 /lyrics <canción> — Letra de canción (vía IA)
+// ============================================================
+bot.command(['lyrics', 'letra'], async (ctx) => {
+  const song = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  if (!song) return ctx.reply('Usá: /lyrics <canción>')
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 1000, temperature: 0.2,
+      messages: [
+        { role: 'system', content: `Te piden una letra de canción. Si la conocés, devolvé la letra completa (o un fragmento representativo). Si no, decí "No tengo esa letra". Formato estructurado con [Verso 1], [Coro], etc.` },
+        { role: 'user', content: `Letra de: ${song}` }
+      ]
+    })
+    const out = c.choices[0]?.message?.content?.trim() || 'No la encontré.'
+    for (const chunk of chunkText(`🎵 *${song}*\n\n${out}`, 3800)) {
+      await ctx.reply(chunk, { parse_mode: 'Markdown' }).catch(() => ctx.reply(chunk))
+    }
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 🤔 /whatif <escenario> — Explora un "what if"
+// ============================================================
+bot.command(['whatif', 'queonda'], async (ctx) => {
+  const escenario = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim() || 'el mundo se quedara sin internet'
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 400, temperature: 0.95,
+      messages: [
+        { role: 'system', content: `Sos un futurólogo creativo. Te dan un "what if" y describís cómo sería el mundo en ese escenario. 5-7 oraciones, con detalle y humor.` },
+        { role: 'user', content: `¿Qué pasaría si ${escenario}?` }
+      ]
+    })
+    await ctx.reply(`🤔 *¿Y si ${escenario}?*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 🤫 /encuestasecreta <preg | op1 | op2> — Encuesta anónima total
+// ============================================================
+bot.command(['encuestasecreta', 'secretpoll'], async (ctx) => {
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  const parts = text.split('|').map(s => s.trim()).filter(Boolean)
+  if (parts.length < 3) return ctx.reply('Usá: /encuestasecreta pregunta | op1 | op2 ...')
+  const [pregunta, ...opciones] = parts
+  await ctx.api.sendPoll(ctx.chat.id, pregunta, opciones.map(o => ({ text: o })), { is_anonymous: true, allows_multiple_answers: false })
+})
+
+// ============================================================
+// 📔 /diary [entrada] — Diario personal del user
+// ============================================================
+bot.command(['diary', 'diario'], async (ctx) => {
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  if (!text) {
+    const r = (await pgQuery(`SELECT self_notes FROM tg_user_notes WHERE user_id = $1`, [ctx.from.id]))?.rows?.[0]
+    const notes = r?.self_notes || []
+    const diary = notes.filter(n => n.startsWith('DIARY|'))
+    if (!diary.length) return ctx.reply('📔 Diario vacío. Usá /diary <entrada> para añadir.')
+    const list = diary.slice(-10).map(n => n.replace(/^DIARY\|/, '')).join('\n\n---\n\n')
+    return ctx.reply(`📔 *Tu diario (últimas 10):*\n\n${list}`, { parse_mode: 'Markdown' })
+  }
+  const r = (await pgQuery(`SELECT self_notes FROM tg_user_notes WHERE user_id = $1`, [ctx.from.id]))?.rows?.[0]
+  const notes = r?.self_notes || []
+  const ts = new Date().toLocaleString('es-CO')
+  notes.push(`DIARY|[${ts}] ${text.slice(0, 500)}`)
+  while (notes.length > 50) notes.shift()
+  await pgQuery(`INSERT INTO tg_user_notes (user_id, self_notes) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET self_notes = $2`, [ctx.from.id, JSON.stringify(notes)])
+  await ctx.reply('📔 Guardado en tu diario.')
+})
+
+// ============================================================
+// 🌙 /sueño <descripción> — Interpretación de sueños
+// ============================================================
+bot.command(['sueño', 'sueno', 'sueños', 'dream', 'interpretar'], async (ctx) => {
+  const desc = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  if (!desc) return ctx.reply('Usá: /sueño <descripción del sueño>')
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 350, temperature: 0.85,
+      messages: [
+        { role: 'system', content: `Sos un intérprete de sueños con mezcla Jung/Freud y humor. Analizás el sueño en 4-5 oraciones: símbolos, posible significado psicológico, advertencia/insight final.` },
+        { role: 'user', content: desc }
+      ]
+    })
+    await ctx.reply(`🌙 *INTERPRETACIÓN*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 🏆 /coachvida <meta> — Coach de vida con seguimiento
+// ============================================================
+bot.command(['coachvida', 'coach', 'meta'], async (ctx) => {
+  const meta = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  if (!meta) {
+    const r = (await pgQuery(`SELECT self_notes FROM tg_user_notes WHERE user_id = $1`, [ctx.from.id]))?.rows?.[0]
+    const notes = (r?.self_notes || []).filter(n => n.startsWith('META|'))
+    if (!notes.length) return ctx.reply('🏆 Sin metas. Usá /coachvida <tu meta> para añadir.')
+    const list = notes.slice(-5).map(n => n.replace(/^META\|/, '• ')).join('\n')
+    return ctx.reply(`🏆 *Tus metas:*\n\n${list}`, { parse_mode: 'Markdown' })
+  }
+  const r = (await pgQuery(`SELECT self_notes FROM tg_user_notes WHERE user_id = $1`, [ctx.from.id]))?.rows?.[0]
+  const notes = r?.self_notes || []
+  notes.push(`META|${meta.slice(0, 200)}`)
+  while (notes.length > 30) notes.shift()
+  await pgQuery(`INSERT INTO tg_user_notes (user_id, self_notes) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET self_notes = $2`, [ctx.from.id, JSON.stringify(notes)])
+  // Coach IA da feedback
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 250, temperature: 0.8,
+      messages: [
+        { role: 'system', content: `Sos coach de vida directo, sin cursilería. Te dan una meta y respondés con un plan concreto de 3 pasos para alcanzarla. Tono motivador pero realista.` },
+        { role: 'user', content: meta }
+      ]
+    })
+    await ctx.reply(`🏆 *Meta guardada:* ${meta}\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('🏆 Meta guardada.') }
+})
+
+// ============================================================
+// ⚖️ /comparar @user1 @user2 — Comparativa profunda
+// ============================================================
+bot.command(['comparar', 'compare', 'versus'], async (ctx) => {
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  const mentions = [...text.matchAll(/@(\w{3,32})/g)].map(m => m[1])
+  let a, b, aId, bId
+  if (mentions.length >= 2) { a = mentions[0]; b = mentions[1] }
+  else if (mentions.length === 1 && ctx.message.reply_to_message?.from) {
+    a = ctx.message.reply_to_message.from.first_name
+    aId = ctx.message.reply_to_message.from.id
+    b = mentions[0]
+  } else return ctx.reply('Usá: /comparar @user1 @user2')
+  if (!aId) {
+    const r = await resolveUsernameToId(a)
+    if (r) { aId = r.user_id; a = r.name }
+  }
+  const userB = await resolveUsernameToId(b)
+  if (userB) { bId = userB.user_id; b = userB.name }
+  await ctx.replyWithChatAction('typing')
+  let sampleA = '', sampleB = ''
+  if (aId) { const r = await pgQuery(`SELECT text FROM tg_user_messages WHERE user_id = $1 ORDER BY ts DESC LIMIT 20`, [aId]); sampleA = (r?.rows||[]).map(m=>m.text).join(' | ').slice(0,800) }
+  if (bId) { const r = await pgQuery(`SELECT text FROM tg_user_messages WHERE user_id = $1 ORDER BY ts DESC LIMIT 20`, [bId]); sampleB = (r?.rows||[]).map(m=>m.text).join(' | ').slice(0,800) }
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 500, temperature: 0.85,
+      messages: [
+        { role: 'system', content: `Comparás dos personas basándote en sus mensajes. FORMATO:\n${a} vs ${b}\n🧠 Inteligencia: comparación\n😎 Cool factor: comparación\n💬 Habilidad social: comparación\n🎯 Foco: comparación\n🏆 GANADOR: nombre + razón breve` },
+        { role: 'user', content: `${a}:\n${sampleA || 'sin datos'}\n\n${b}:\n${sampleB || 'sin datos'}` }
+      ]
+    })
+    await ctx.reply(`⚖️ *COMPARATIVA*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
 bot.command(['id', 'chatid'], async (ctx) => {
   await ctx.reply(
     `🆔 *IDs*\n\nChat: \`${ctx.chat.id}\`\nTu user: \`${ctx.from.id}\`\nTipo: ${ctx.chat.type}`,
@@ -4642,6 +5003,113 @@ function detectIntent(text) {
   // /miedo
   if (m = t.match(/\bhistoria\s+de\s+(?:terror|miedo)/i)) {
     return { cmd: 'miedo', args: '' }
+  }
+
+  // ── FEATURES POTENTES ──
+  // /leerpensamiento
+  if (/\b(?:le[eé]\s+(?:su\s+|el\s+|me\s+el\s+)?pensamiento|qu[eé]\s+(?:est[aá]\s+)?pensando|adivina\s+qu[eé]\s+piensa)\b/i.test(t)) {
+    return { cmd: 'leerpensamiento', args: '' }
+  }
+  // /futureself
+  if (m = t.match(/\b(?:c[oó]mo\s+ser[eé]\s+en|en\s+(\d+)\s+a[ñn]os|futuro\s+(?:en\s+)?(\d+)\s+a[ñn]os|future\s*self)\b/i)) {
+    const years = m[1] || m[2] || '10'
+    return { cmd: 'futureself', args: years }
+  }
+  // /vidatomada
+  if (/\b(?:cu[eé]nta(?:me)?\s+mi\s+vida|biograf[ií]a\s+m[ií]a|vida\s+tomada|life\s*story)\b/i.test(t)) {
+    return { cmd: 'vidatomada', args: '' }
+  }
+  // /shipdetailed
+  if (/\bship\s+(?:detallado|deep|profundo)\b/i.test(t)) {
+    return { cmd: 'shipdetailed', args: text }
+  }
+  // /aibattle
+  if (m = t.match(/\b(?:debate|debaten|aibattle|batalla\s+(?:de\s+)?ias?)\s+(?:sobre\s+|de\s+|acerca\s+de\s+)?(.+)$/i)) {
+    return { cmd: 'aibattle', args: m[1].slice(0, 200) }
+  }
+  // /personajes
+  if (m = t.match(/\b(?:personajes|escena|di[áa]logo)\s+(?:de\s+|en\s+)?(.+)$/i)) {
+    return { cmd: 'personajes', args: m[1].slice(0, 200) }
+  }
+  // /sentiment
+  if (/\b(?:c[oó]mo\s+est[aá]\s+el\s+(?:[aá]nimo|chat\s+emocional)|sentimentanalysis|analiza\s+el\s+[aá]nimo)\b/i.test(t)) {
+    return { cmd: 'sentiment', args: '' }
+  }
+  // /heatmap
+  if (/\bheatmap|mapa\s+(?:de\s+)?actividad\b/i.test(t)) {
+    return { cmd: 'heatmap', args: '' }
+  }
+  // /memegen
+  if (m = t.match(/\b(?:hazme|gener[aá]|cr[eé]a(?:me)?)\s+un\s+meme\s+(?:de\s+|sobre\s+|con\s+)?(.+)$/i)) {
+    return { cmd: 'memegen', args: m[1].slice(0, 200) }
+  }
+  // /rolesrandom
+  if (/\b(?:roles\s+random|asign[aá]\s+roles)\b/i.test(t)) {
+    return { cmd: 'rolesrandom', args: '' }
+  }
+  // /quiz
+  if (m = t.match(/\b(?:hazme|dame|empieza)\s+un\s+quiz\s+(?:de\s+|sobre\s+)?(.+)$/i)) {
+    return { cmd: 'quiz', args: m[1].slice(0, 100) }
+  }
+  // /emojitranslate
+  if (m = t.match(/\b(?:traduc[ei]\s+a\s+emojis?|emoji\s*translate)\s+(.+)$/i)) {
+    return { cmd: 'emojitranslate', args: m[1].slice(0, 300) }
+  }
+  // /asciiart
+  if (m = t.match(/\bascii\s+(?:art\s+)?(?:de\s+)?(.+)$/i)) {
+    return { cmd: 'asciiart', args: m[1].slice(0, 12) }
+  }
+  // /colorpalette (reply a foto, intent)
+  if (/\b(?:paleta\s+de\s+colores|color\s*palette|extr[aá]eme?\s+colores)\b/i.test(t)) {
+    return { cmd: 'colorpalette', args: '' }
+  }
+  // /lyrics
+  if (m = t.match(/\b(?:letr[ae]\s+de|lyrics\s+(?:de\s+)?)(.+)$/i)) {
+    return { cmd: 'lyrics', args: m[1].slice(0, 100) }
+  }
+  // /whatif
+  if (m = t.match(/\b(?:qu[eé]\s+pasar[ií]a\s+si|y\s+si|what\s*if)\s+(.+)$/i)) {
+    return { cmd: 'whatif', args: m[1].slice(0, 200) }
+  }
+  // /sueño
+  if (m = t.match(/\b(?:so[ñn][eé]\s+(?:que\s+)?|interpret[aá](?:me)?\s+(?:mi\s+)?sue[ñn]o|tengo\s+un\s+sue[ñn]o)\s+(?:de\s+)?(.+)$/i)) {
+    return { cmd: 'sueño', args: m[1].slice(0, 300) }
+  }
+  // /coachvida
+  if (m = t.match(/\b(?:mi\s+meta|coach(?:me)?|quiero\s+log(?:rar|grar))\s+(.+)$/i)) {
+    return { cmd: 'coachvida', args: m[1].slice(0, 200) }
+  }
+  // /comparar
+  if (m = t.match(/\bcompar[aá]\s+(?:a\s+)?@?(\w+)\s+(?:con|vs|y)\s+@?(\w+)/i)) {
+    return { cmd: 'comparar', args: `@${m[1]} @${m[2]}` }
+  }
+  // /transcribirvideo (reply a video)
+  if (/\btransc(?:rib[ei]|ipci[oó]n)\s+(?:del?\s+)?video/i.test(t)) {
+    return { cmd: 'transcribirvideo', args: '' }
+  }
+  // /subtitular (reply a video)
+  if (/\bsubtitul[ao]s?|subt[ií]tulos\b/i.test(t)) {
+    return { cmd: 'subtitular', args: '' }
+  }
+  // /clonarchatbot (reply)
+  if (/\b(?:clona(?:me)?|imita)\s+(?:a|al)\s+(?:este|esta|user)|s[eé]\s+(?:como|igual\s+que)\b/i.test(t)) {
+    return { cmd: 'clonarchatbot', args: '' }
+  }
+  // /aniversariogrupo
+  if (/\b(?:aniversario|cumplea[ñn]os)\s+(?:del\s+)?grupo\b/i.test(t)) {
+    return { cmd: 'aniversariogrupo', args: '' }
+  }
+  // /scrape
+  if (m = t.match(/\bscrape(?:ame|me)?\s+(.+)$/i)) {
+    return { cmd: 'scrape', args: m[1] }
+  }
+  // /diary
+  if (m = t.match(/\b(?:diario|diary)\s+(.+)$/i)) {
+    return { cmd: 'diary', args: m[1].slice(0, 500) }
+  }
+  // /miperfil
+  if (/\b(?:mi\s+perfil\s+deep|mis\s+stats\s+(?:profundos?)?|mi\s+miperfil)\b/i.test(t)) {
+    return { cmd: 'miperfil', args: '' }
   }
 
   return null
