@@ -115,6 +115,35 @@ async function ensureTelegramSchema() {
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
   CREATE INDEX IF NOT EXISTS tg_shit_history_user_idx ON tg_shit_history(user_id, created_at DESC);
+
+  CREATE TABLE IF NOT EXISTS tg_karma (
+    chat_id BIGINT NOT NULL,
+    user_id BIGINT NOT NULL,
+    points INTEGER NOT NULL DEFAULT 0,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (chat_id, user_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS tg_custom_facts (
+    id SERIAL PRIMARY KEY,
+    target_id BIGINT,
+    target_username TEXT,
+    chat_id BIGINT,
+    fact TEXT NOT NULL,
+    created_by BIGINT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS tg_facts_target_idx ON tg_custom_facts(target_id);
+  CREATE INDEX IF NOT EXISTS tg_facts_username_idx ON tg_custom_facts(LOWER(target_username));
+
+  CREATE TABLE IF NOT EXISTS tg_user_messages (
+    id SERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    chat_id BIGINT,
+    text TEXT NOT NULL,
+    ts TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS tg_um_user_idx ON tg_user_messages(user_id, ts DESC);
   `
   const p = getPool()
   if (!p) return false
@@ -413,38 +442,52 @@ bot.command('start', async (ctx) => {
 
 bot.command('menu', async (ctx) => {
   await ctx.reply(
-    `🤖 *MENÚ — BOTSITO V4 TELEGRAM*\n\n` +
+    `🤖 *BOTSITO V4 TELEGRAM — MENÚ COMPLETO*\n\n` +
     `🎯 *Test social:*\n` +
     `/shitest — 484 escenarios con IA\n` +
     `/shitest skip — Saltar\n\n` +
-    `💬 *Conversación:*\n` +
+    `💬 *IA & Conversación:*\n` +
     `/chat [msg] — IA con memoria\n` +
-    `/chiste · /fact · /roast — Random\n` +
-    `/consejo · /motivacion · /piropo · /frase\n` +
+    `/chiste · /fact · /roast · /consejo\n` +
+    `/motivacion · /piropo · /frase\n` +
     `/horoscopo [signo] · /reto · /verdad\n\n` +
     `📚 *Estudio:*\n` +
     `/tarea — Resolver tarea (reply a foto/texto)\n` +
-    `/resumen — Resumir conversación reciente\n\n` +
+    `/resumen — Resumir últimos mensajes\n\n` +
     `🎵 *Media:*\n` +
-    `/play [canción] — Música de YouTube\n` +
-    `/voz [texto] — TTS (audio)\n` +
+    `/play [canción] — Música YouTube\n` +
+    `/voz [texto] — TTS (nota de voz)\n` +
     `/sticker — (reply a foto) → sticker\n` +
     `/transcribir — (reply a audio) → texto\n` +
     `/descargar [link] — TikTok/IG/YT/Twitter\n` +
-    `/analizarperfil [link] — Análisis perfil\n\n` +
+    `/imagen [prompt] — Genera imagen con IA\n\n` +
+    `🔍 *Análisis:*\n` +
+    `/analizarperfil [link] — Perfil alfa\n` +
+    `/analizarcompartidos — Múltiples links\n\n` +
+    `🤝 *Interacciones (reply a user):*\n` +
+    `/abrazar /besar /acariciar /morder\n` +
+    `/picar /chocar /ignorar /kill /bonk\n` +
+    `/yeet /golpear /coger /llorar\n` +
+    `/ship @a @b — Compatibilidad\n` +
+    `/hablarcomo (reply) — Imitar a alguien\n\n` +
+    `🌟 *Sistema social:*\n` +
+    `/karma [+N|-N] (reply) — Dar/ver karma\n` +
+    `/topkarma — Top del chat\n` +
+    `/quien (reply o @user) — Lo que sé\n` +
+    `/stats — Top activos 7 días\n\n` +
     `🎮 *Juegos:*\n` +
-    `/encuesta preg | op1 | op2... — Encuesta\n` +
-    `/8ball · /dado · /moneda\n` +
-    `/elegir op1, op2, op3 — Elige random\n\n` +
+    `/encuesta preg | op1 | op2 — Encuesta\n` +
+    `/8ball · /dado · /moneda · /elegir\n\n` +
     `📸 *Auto-magia (privado):*\n` +
     `📷 Foto → te la opino\n` +
-    `🎙️ Audio → te transcribo + respondo\n` +
-    `🔗 Solo un link → te lo descargo\n\n` +
+    `🎙️ Audio → transcribo + respondo\n` +
+    `🔗 Solo link → descargo\n\n` +
+    `🔒 *Solo Ache:*\n` +
+    `/saveinfo (reply o @user) [info]\n` +
+    `/olvidarinfo (reply o @user)\n\n` +
     `👤 *Vos:*\n` +
-    `/perfil — Tus stats\n` +
-    `/reset — Limpiar historial\n` +
-    `/id — Chat/user ID\n` +
-    `/ping — Test latencia`,
+    `/perfil · /reset · /id · /ping\n` +
+    `/codigo [pdf|word|explica X]`,
     { parse_mode: 'Markdown' }
   )
 })
@@ -815,11 +858,11 @@ bot.command(['elegir', 'choose'], async (ctx) => {
   await ctx.reply(`🎯 Yo elijo: *${opts[Math.floor(Math.random() * opts.length)]}*`, { parse_mode: 'Markdown' })
 })
 
-// ── /resumen — Resume últimos N mensajes ──
+// ── /resumen + tracking de mensajes ──
 const resumenBuffer = new Map() // chatId -> [{author, text, ts}]
 bot.on('message:text', async (ctx, next) => {
-  // Capturar todos los mensajes de texto en buffer (para /resumen)
   if (!ctx.message.text.startsWith('/')) {
+    // Buffer en RAM (para /resumen rápido)
     const buf = resumenBuffer.get(ctx.chat.id) || []
     buf.push({
       author: ctx.from.first_name || 'Alguien',
@@ -828,6 +871,11 @@ bot.on('message:text', async (ctx, next) => {
     })
     while (buf.length > 50) buf.shift()
     resumenBuffer.set(ctx.chat.id, buf)
+    // Persistir en DB (para /quien, /hablarcomo, /stats)
+    pgQuery(
+      `INSERT INTO tg_user_messages (user_id, chat_id, text) VALUES ($1, $2, $3)`,
+      [ctx.from.id, ctx.chat.id, ctx.message.text.slice(0, 500)]
+    ).catch(() => {})
   }
   return next ? next() : null
 })
@@ -882,6 +930,416 @@ bot.command(['play', 'musica', 'song'], async (ctx) => {
 })
 
 // ── /id — IDs útiles ──
+// ============================================================
+// AUTH: Ache (owner)
+// Para identificar al dueño en Telegram, usá /id en privado y poné
+// tu user_id en .env como ACHE_TELEGRAM_USER_ID=<tu_id>
+// ============================================================
+const ACHE_TG_ID = Number(process.env.ACHE_TELEGRAM_USER_ID) || null
+function isAche(ctx) {
+  if (!ACHE_TG_ID) return false
+  return ctx.from?.id === ACHE_TG_ID
+}
+
+// ── Helpers para target ──
+function getTarget(ctx) {
+  // 1. Reply a un mensaje → target = quien escribió
+  const r = ctx.message.reply_to_message
+  if (r?.from && !r.from.is_bot) {
+    return { user_id: r.from.id, username: r.from.username || null, name: r.from.first_name || 'él/ella' }
+  }
+  // 2. Primer arg @username → buscar
+  const text = ctx.message.text || ''
+  const m = text.match(/@(\w{3,32})/)
+  if (m) return { user_id: null, username: m[1], name: m[1] }
+  return null
+}
+
+// ── /codigo — Manda el código fuente del bot ──
+bot.command(['codigo', 'sourcecode', 'source', 'mycode'], async (ctx) => {
+  const arg = (ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim() || 'txt').toLowerCase()
+  await ctx.replyWithChatAction('upload_document')
+  try {
+    const code = await fs.readFile(path.join(__dirname, 'telegram-bot.js'), 'utf8')
+    if (arg === 'pdf') {
+      const PDFDocument = require('pdfkit')
+      const tmp = path.join(os.tmpdir(), `code_${Date.now()}.pdf`)
+      const doc = new PDFDocument({ size: 'A4', margin: 40 })
+      doc.pipe(fsSync.createWriteStream(tmp))
+      doc.font('Courier').fontSize(8)
+      doc.text(code, { width: 520, lineGap: 1 })
+      doc.end()
+      await new Promise(r => setTimeout(r, 600))
+      const buf = await fs.readFile(tmp)
+      await ctx.replyWithDocument(new InputFile(buf, 'botsito-source.pdf'), { caption: '🧾 Código fuente del bot (PDF)' })
+      fs.unlink(tmp).catch(() => {})
+    } else if (arg === 'word' || arg === 'docx') {
+      const { Document, Packer, Paragraph, TextRun } = require('docx')
+      const paragraphs = code.split('\n').map(line => new Paragraph({
+        children: [new TextRun({ text: line || ' ', font: 'Courier New', size: 16 })],
+      }))
+      const docDoc = new Document({ sections: [{ children: paragraphs }] })
+      const buf = await Packer.toBuffer(docDoc)
+      await ctx.replyWithDocument(new InputFile(buf, 'botsito-source.docx'), { caption: '📄 Código fuente del bot (Word)' })
+    } else if (arg.startsWith('explica')) {
+      const query = arg.replace(/^explica\s*/, '').trim()
+      if (!query) return ctx.reply('Usá: /codigo explica <función o línea>')
+      const c = await groq.chat.completions.create({
+        max_tokens: 800, temperature: 0.4,
+        messages: [
+          { role: 'system', content: `Sos un programador que explica código de manera CLARA y didáctica.` },
+          { role: 'user', content: `Explica esto del bot: "${query}"\n\nCódigo del bot:\n${code.slice(0, 12000)}` }
+        ]
+      })
+      await ctx.reply(`💻 *Explicación:*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+    } else {
+      // TXT por default
+      await ctx.replyWithDocument(new InputFile(Buffer.from(code, 'utf8'), 'telegram-bot.js'), {
+        caption: '💻 Código fuente del bot\n\n_Usá /codigo pdf, /codigo word o /codigo explica <función>_',
+        parse_mode: 'Markdown',
+      })
+    }
+  } catch (e) {
+    console.log('Err codigo:', e.message)
+    await ctx.reply('❌ No pude mandar el código.')
+  }
+})
+
+// ── /karma — Karma por chat ──
+async function changeKarma(chatId, userId, delta) {
+  await pgQuery(
+    `INSERT INTO tg_karma (chat_id, user_id, points, updated_at) VALUES ($1,$2,$3,NOW())
+     ON CONFLICT (chat_id, user_id) DO UPDATE SET points = tg_karma.points + $3, updated_at = NOW()`,
+    [chatId, userId, delta]
+  )
+}
+
+bot.command(['karma'], async (ctx) => {
+  const t = getTarget(ctx) || { user_id: ctx.from.id, name: ctx.from.first_name }
+  // Si no es solo "ver", parsear modificación (+5/-3)
+  const rawArgs = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  const deltaM = rawArgs.match(/([+-]?\d+)/)
+  if (deltaM && t.user_id) {
+    const delta = Math.max(-10, Math.min(10, parseInt(deltaM[1], 10)))
+    await changeKarma(ctx.chat.id, t.user_id, delta)
+    await ctx.reply(`${delta > 0 ? '⬆️' : '⬇️'} Karma de *${t.name}*: ${delta > 0 ? '+' : ''}${delta}`, { parse_mode: 'Markdown' })
+    return
+  }
+  if (!t.user_id) {
+    // Quizás solo nombre → no podemos resolver sin user_id
+    return ctx.reply('🌟 Respondé al mensaje del usuario o usá @username para ver/dar karma.')
+  }
+  const r = await pgQuery('SELECT points FROM tg_karma WHERE chat_id = $1 AND user_id = $2', [ctx.chat.id, t.user_id])
+  const pts = r?.rows?.[0]?.points || 0
+  await ctx.reply(`🌟 Karma de *${t.name}* en este chat: *${pts}*`, { parse_mode: 'Markdown' })
+})
+
+bot.command(['topkarma'], async (ctx) => {
+  const r = await pgQuery(
+    `SELECT k.user_id, k.points, u.first_name, u.username FROM tg_karma k
+     LEFT JOIN tg_users u ON u.user_id = k.user_id
+     WHERE k.chat_id = $1 ORDER BY k.points DESC LIMIT 10`,
+    [ctx.chat.id]
+  )
+  if (!r?.rows?.length) return ctx.reply('🌟 Nadie tiene karma en este chat aún. Usá /karma +N respondiendo a alguien.')
+  const lines = r.rows.map((u, i) => {
+    const name = u.first_name || `@${u.username}` || `user${u.user_id}`
+    const emoji = i === 0 ? '👑' : i === 1 ? '🥈' : i === 2 ? '🥉' : '🌟'
+    return `${emoji} ${i+1}. ${name} — *${u.points}* pts`
+  }).join('\n')
+  await ctx.reply(`🏆 *TOP KARMA — este chat*\n\n${lines}`, { parse_mode: 'Markdown' })
+})
+
+// ── /quien [nombre|@user|reply] — Lo que sé del usuario ──
+bot.command(['quien', 'sabes', 'conoces'], async (ctx) => {
+  const t = getTarget(ctx)
+  const rawText = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  await ctx.replyWithChatAction('typing')
+  let userId = t?.user_id || null
+  let username = t?.username || null
+  let nameQuery = rawText && !rawText.startsWith('@') ? rawText : (t?.name || null)
+
+  // Sacar info de DB
+  let bio = ''
+  // 1. Custom facts
+  let factsRows = []
+  if (userId) {
+    const r = await pgQuery('SELECT fact FROM tg_custom_facts WHERE target_id = $1 ORDER BY created_at DESC LIMIT 50', [userId])
+    factsRows = r?.rows || []
+  } else if (username) {
+    const r = await pgQuery('SELECT fact FROM tg_custom_facts WHERE LOWER(target_username) = LOWER($1) ORDER BY created_at DESC LIMIT 50', [username])
+    factsRows = r?.rows || []
+  }
+  if (factsRows.length) bio += `📌 *Facts guardados:*\n${factsRows.map(r => `• ${r.fact}`).join('\n')}\n\n`
+
+  // 2. User profile
+  if (userId) {
+    const u = await pgQuery('SELECT * FROM tg_users WHERE user_id = $1', [userId])
+    const row = u?.rows?.[0]
+    if (row) {
+      bio += `👤 Username: @${row.username || '—'}\n📅 Primera vez: ${new Date(row.created_at).toLocaleDateString('es-CO')}\n🎯 Shitest level: ${row.shit_test_level}/5\n\n`
+    }
+    // 3. Últimos mensajes
+    const msgs = await pgQuery('SELECT text FROM tg_user_messages WHERE user_id = $1 ORDER BY ts DESC LIMIT 20', [userId])
+    if (msgs?.rows?.length) {
+      const sample = msgs.rows.slice(0, 8).map(r => `"${r.text.slice(0, 60)}"`).join('\n')
+      bio += `💬 *Últimos mensajes:*\n${sample}\n\n`
+    }
+  }
+
+  if (!bio) {
+    return ctx.reply(`🤷 No tengo info sobre ${nameQuery || 'ese usuario'} todavía.`)
+  }
+
+  // Resumir con IA
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 400, temperature: 0.85,
+      messages: [
+        { role: 'system', content: `Sos Botsito V4. Te dan info de un usuario. Hacés un resumen vivaz, con humor, de quién es esa persona. Máximo 5 oraciones.` },
+        { role: 'user', content: `Usuario: ${nameQuery}\n\n${bio}` }
+      ]
+    })
+    await ctx.reply(`🧠 *Lo que sé de ${nameQuery}:*\n\n${c.choices[0]?.message?.content?.trim()}\n\n---\n${bio}`, { parse_mode: 'Markdown' })
+  } catch {
+    await ctx.reply(`🧠 *Sobre ${nameQuery}:*\n\n${bio}`, { parse_mode: 'Markdown' })
+  }
+})
+
+// ── /saveinfo, /olvidarinfo (solo Ache) ──
+bot.command(['saveinfo', 'guardarinfo', 'inyectar'], async (ctx) => {
+  if (!isAche(ctx)) return ctx.reply('🔒 Solo Ache puede inyectar info.')
+  const t = getTarget(ctx)
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  // Si reply, el fact es el text del comando.
+  // Si no, formato: /saveinfo @user info
+  let factText = text
+  if (!t) return ctx.reply('Reply al mensaje del user (o @username) + /saveinfo <info>')
+  if (text.startsWith('@')) factText = text.replace(/^@\S+\s*/, '')
+  if (!factText || factText.length < 3) return ctx.reply('Mandame info más larga.')
+
+  await pgQuery(
+    `INSERT INTO tg_custom_facts (target_id, target_username, chat_id, fact, created_by)
+     VALUES ($1,$2,$3,$4,$5)`,
+    [t.user_id, t.username, ctx.chat.id, factText.slice(0, 1000), ctx.from.id]
+  )
+  await ctx.reply(`✅ Guardado sobre *${t.name}*:\n_${factText.slice(0, 200)}_`, { parse_mode: 'Markdown' })
+})
+
+bot.command(['olvidarinfo', 'borrarinfo'], async (ctx) => {
+  if (!isAche(ctx)) return ctx.reply('🔒 Solo Ache.')
+  const t = getTarget(ctx)
+  if (!t) return ctx.reply('Reply al user o @username + /olvidarinfo')
+  let r
+  if (t.user_id) r = await pgQuery('DELETE FROM tg_custom_facts WHERE target_id = $1 RETURNING id', [t.user_id])
+  else r = await pgQuery('DELETE FROM tg_custom_facts WHERE LOWER(target_username) = LOWER($1) RETURNING id', [t.username])
+  await ctx.reply(`🗑️ Borré ${r?.rows?.length || 0} facts sobre ${t.name}.`)
+})
+
+// ── /analizarcompartidos — Análisis de N links ──
+bot.command(['analizarcompartidos', 'compartidos', 'misshared'], async (ctx) => {
+  const text = ctx.message.text + '\n' + (ctx.message.reply_to_message?.text || '')
+  const urls = (text.match(/https?:\/\/[^\s]+/g) || []).filter(u =>
+    /tiktok\.com|instagram\.com|twitter\.com|x\.com|youtu\.be|youtube\.com|reddit\.com|fb\.watch|facebook\.com/i.test(u)
+  )
+  if (urls.length === 0) {
+    return ctx.reply('🔍 Mandame links de redes + /analizarcompartidos (max 50)\n\nO respondé a un mensaje con links.')
+  }
+  const toProcess = urls.slice(0, 50)
+  await ctx.reply(`🔍 *Analizando ${toProcess.length} compartidos...*\n_1-3 minutos._`, { parse_mode: 'Markdown' })
+
+  try {
+    const tiles = []
+    for (const url of toProcess) {
+      try {
+        const dl = await downloadSocialMedia(url).catch(() => null)
+        if (!dl?.buffer) continue
+        if (dl.type === 'video') {
+          // Extraer frame
+          const tmpIn = path.join(os.tmpdir(), `cmp_${Date.now()}_${Math.random().toString(36).slice(2,6)}.mp4`)
+          const tmpOut = tmpIn.replace('.mp4', '.jpg')
+          await fs.writeFile(tmpIn, dl.buffer)
+          try {
+            await new Promise((res, rej) => {
+              const ff = spawn(ffmpegPath, ['-y','-ss','1','-i',tmpIn,'-vframes','1','-vf','scale=300:300:force_original_aspect_ratio=increase,crop=300:300','-q:v','4',tmpOut], { windowsHide: true })
+              const t = setTimeout(() => { ff.kill('SIGKILL'); rej(new Error('to')) }, 10000)
+              ff.on('close', code => { clearTimeout(t); code === 0 ? res() : rej(new Error('ff')) })
+            })
+            const buf = await fs.readFile(tmpOut)
+            if (buf.length > 1000) tiles.push(buf)
+          } catch {}
+          fs.unlink(tmpIn).catch(() => {}); fs.unlink(tmpOut).catch(() => {})
+        } else if (dl.type === 'image') {
+          try {
+            const buf = await sharp(dl.buffer).resize(300, 300, { fit: 'cover' }).jpeg().toBuffer()
+            if (buf.length > 1000) tiles.push(buf)
+          } catch {}
+        }
+      } catch {}
+    }
+    if (!tiles.length) return ctx.reply('😔 No pude descargar nada de esos links.')
+    const cols = tiles.length <= 4 ? 2 : tiles.length <= 9 ? 3 : tiles.length <= 16 ? 4 : 5
+    const rows = Math.ceil(tiles.length / cols)
+    const composite = tiles.map((t, i) => ({ input: t, top: Math.floor(i/cols)*300, left: (i%cols)*300 }))
+    const gridBuf = await sharp({ create: { width: cols*300, height: rows*300, channels: 3, background: { r:0,g:0,b:0 } } }).composite(composite).jpeg({ quality: 80 }).toBuffer()
+
+    const c = await groq.chat.completions.create({
+      model: 'meta-llama/llama-4-scout-17b-16e-instruct',
+      max_tokens: 600, temperature: 0.75,
+      messages: [
+        { role: 'system', content: `Analizás un grupo de compartidos para entender los intereses, valores, gustos de quien los comparte. FORMATO: NOTA: X/10, PATRONES (3 bullets), VEREDICTO (1 oración).` },
+        { role: 'user', content: [
+          { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${gridBuf.toString('base64')}` } },
+          { type: 'text', text: `${tiles.length} compartidos del usuario.` }
+        ]}
+      ]
+    })
+    await ctx.replyWithPhoto(new InputFile(gridBuf, 'compartidos.jpg'), {
+      caption: `📎 *Análisis de compartidos* (${tiles.length} items)\n\n${c.choices[0]?.message?.content?.trim()}`,
+      parse_mode: 'Markdown'
+    })
+  } catch (e) {
+    console.log('Err compartidos:', e.message)
+    await ctx.reply(`❌ ${e.message.slice(0, 100)}`)
+  }
+})
+
+// ── INTERACCIONES (reply o @user) ──
+const INTERACCIONES = {
+  abrazar: { emoji: '🤗', frases: ['{s} abraza a {t} con cariño', '{s} le da el abrazo más cálido a {t}', '{s} le sostiene la espalda a {t} sin querer soltar'] },
+  besar: { emoji: '💋', frases: ['{s} besa a {t} con ganas', '{s} le robó un beso a {t}', '{s} besa a {t} y el aire se vuelve denso'] },
+  acariciar: { emoji: '🥰', frases: ['{s} acaricia a {t} con ternura', '{s} le pasa la mano por la cara a {t}'] },
+  morder: { emoji: '😈', frases: ['{s} muerde a {t} sin piedad', '{s} le da un mordisco juguetón a {t}'] },
+  picar: { emoji: '😏', frases: ['{s} le hace cosquillas a {t}'] },
+  chocar: { emoji: '👊', frases: ['{s} y {t} chocan los puños como hermanos'] },
+  ignorar: { emoji: '🙄', frases: ['{s} ignora a {t} como si no existiera'] },
+  kill: { emoji: '🔪', frases: ['{s} eliminó a {t} sin testigos', '{s} le clavó la espada a {t} en el corazón'] },
+  bonk: { emoji: '🔨', frases: ['BONK 🔨 {t} fue mandado al rincón por {s}'] },
+  yeet: { emoji: '🚀', frases: ['{s} hizo YEET a {t} hasta el espacio'] },
+  golpear: { emoji: '👊', frases: ['{s} le pega un golpe seco a {t}'] },
+  llorar: { emoji: '😭', frases: ['{s} se desploma en llanto frente a {t}'] },
+  coger: { emoji: '🔥', frases: ['{s} se llevó a {t} con intenciones poco santas'] },
+  ship: { emoji: '💞', frases: ['{s} y {t} fueron declarados ship oficial'] },
+}
+
+for (const [cmd, def] of Object.entries(INTERACCIONES)) {
+  bot.command(cmd, async (ctx) => {
+    const t = getTarget(ctx)
+    if (!t) return ctx.reply(`Reply al usuario o @username + /${cmd}`)
+    const senderName = ctx.from.first_name || 'alguien'
+    const frase = def.frases[Math.floor(Math.random() * def.frases.length)]
+      .replace('{s}', `*${senderName}*`)
+      .replace('{t}', `*${t.name}*`)
+    await ctx.reply(`${def.emoji} ${frase}`, { parse_mode: 'Markdown' })
+  })
+}
+
+// ── /ship @a @b — Compatibilidad ──
+bot.command(['ship'], async (ctx) => {
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  const mentions = [...text.matchAll(/@(\w{3,32})/g)].map(m => m[1])
+  let a, b
+  if (mentions.length >= 2) { a = mentions[0]; b = mentions[1] }
+  else if (mentions.length === 1 && ctx.message.reply_to_message?.from) {
+    a = ctx.message.reply_to_message.from.first_name || ctx.message.reply_to_message.from.username
+    b = mentions[0]
+  } else return ctx.reply('💞 Usá: /ship @user1 @user2  (o reply a uno + @user2)')
+  const pct = Math.floor(Math.random() * 101)
+  const bar = '█'.repeat(Math.floor(pct/10)) + '░'.repeat(10 - Math.floor(pct/10))
+  const verdict = pct >= 80 ? '🔥 Una historia que merece serie de Netflix.'
+                : pct >= 60 ? '😏 Chispa hay. Veremos qué pasa.'
+                : pct >= 40 ? '🤔 Amistad por ahora, mejor no forzar.'
+                : pct >= 20 ? '💀 Mejor no.'
+                : '🚫 Universos paralelos sin posibilidad de cruce.'
+  await ctx.reply(`💞 *SHIP*\n\n${a} ❤️ ${b}\n\n${bar} *${pct}%*\n\n${verdict}`, { parse_mode: 'Markdown' })
+})
+
+// ── /hablarcomo @user [tema] — Imitar a alguien ──
+bot.command(['hablarcomo', 'imitar'], async (ctx) => {
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  const t = getTarget(ctx)
+  if (!t?.user_id) return ctx.reply('🎭 Reply al user que quieras imitar + /hablarcomo [tema]')
+  const tema = text.replace(/^@\S+\s*/, '')
+  // Sacar sus últimos mensajes
+  const r = await pgQuery('SELECT text FROM tg_user_messages WHERE user_id = $1 ORDER BY ts DESC LIMIT 30', [t.user_id])
+  if (!r?.rows?.length) return ctx.reply(`No tengo mensajes guardados de ${t.name} aún.`)
+  const sample = r.rows.slice(0, 25).map(m => m.text).join('\n').slice(0, 2000)
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 250, temperature: 0.95,
+      messages: [
+        { role: 'system', content: `Imitás el estilo de escritura de alguien. Te paso una muestra de sus mensajes. Generás UN mensaje en SU estilo (vocabulario, ritmo, errores de tipeo, modismos). Sin avisar que es imitación.` },
+        { role: 'user', content: `MUESTRA de ${t.name}:\n${sample}\n\nGenerá un mensaje SOBRE: ${tema || 'cualquier cosa'}` }
+      ]
+    })
+    await ctx.reply(`🎭 *${t.name} diría:*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌ No pude imitarlo.') }
+})
+
+// ── /imagen [prompt] — Genera imagen (Pollinations API gratis) ──
+bot.command(['imagen', 'imagina', 'genera'], async (ctx) => {
+  const prompt = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  if (!prompt) return ctx.reply('🎨 Usá: /imagen <descripción>\n\nEj: /imagen un astronauta tocando guitarra en marte')
+  await ctx.reply(`🎨 *Generando imagen...*\n_15-30 segundos._`, { parse_mode: 'Markdown' })
+  await ctx.replyWithChatAction('upload_photo')
+  try {
+    // Pollinations.ai - gratis sin API key
+    const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1024&height=1024&nologo=true`
+    const res = await axios.get(url, { responseType: 'arraybuffer', timeout: 60_000 })
+    const buf = Buffer.from(res.data)
+    if (buf.length < 1000) throw new Error('respuesta muy chica')
+    await ctx.replyWithPhoto(new InputFile(buf, 'imagen.jpg'), {
+      caption: `🎨 _${prompt.slice(0, 200)}_`,
+      parse_mode: 'Markdown',
+    })
+  } catch (e) {
+    console.log('Err imagen:', e.message)
+    await ctx.reply('❌ No pude generar la imagen.')
+  }
+})
+
+// ── /stats — Stats del chat ──
+bot.command(['stats', 'estadisticas'], async (ctx) => {
+  if (ctx.chat.type === 'private') return ctx.reply('📊 Solo en grupos.')
+  const r = await pgQuery(
+    `SELECT u.first_name, u.username, COUNT(m.id) as msgs
+     FROM tg_user_messages m
+     LEFT JOIN tg_users u ON u.user_id = m.user_id
+     WHERE m.chat_id = $1 AND m.ts > NOW() - INTERVAL '7 days'
+     GROUP BY u.first_name, u.username ORDER BY msgs DESC LIMIT 10`,
+    [ctx.chat.id]
+  )
+  if (!r?.rows?.length) return ctx.reply('📊 Sin actividad registrada en 7 días.')
+  const lines = r.rows.map((u, i) => {
+    const name = u.first_name || `@${u.username}` || 'desconocido'
+    return `${i+1}. ${name} — ${u.msgs} msgs`
+  }).join('\n')
+  await ctx.reply(`📊 *TOP ACTIVOS — últimos 7 días*\n\n${lines}`, { parse_mode: 'Markdown' })
+})
+
+// ── Welcome al grupo (cuando agregan al bot o alguien nuevo) ──
+bot.on('chat_member', async (ctx) => {
+  const u = ctx.chatMember.new_chat_member
+  if (u.status !== 'member') return
+  if (u.user.id === ctx.me.id) return // soy yo
+  const name = u.user.first_name || 'amigo'
+  try {
+    await ctx.api.sendMessage(ctx.chat.id, `👋 ¡Bienvenido/a ${name}! Soy *Botsito V4*. Usá /menu para ver lo que puedo hacer.`, { parse_mode: 'Markdown' })
+  } catch {}
+})
+
+bot.on('my_chat_member', async (ctx) => {
+  const status = ctx.myChatMember.new_chat_member?.status
+  if (status === 'member' || status === 'administrator') {
+    try {
+      await ctx.api.sendMessage(ctx.chat.id,
+        `🤖 *Hola, soy Botsito V4*\n\nGracias por agregarme. Usá /menu para ver mis comandos.\n\n_Tip:_ si me hacés admin con permisos podré responder a más cosas.`,
+        { parse_mode: 'Markdown' })
+    } catch {}
+  }
+})
+
 bot.command(['id', 'chatid'], async (ctx) => {
   await ctx.reply(
     `🆔 *IDs*\n\nChat: \`${ctx.chat.id}\`\nTu user: \`${ctx.from.id}\`\nTipo: ${ctx.chat.type}`,
@@ -1142,9 +1600,12 @@ bot.catch((err) => {
   }
   console.log(`🎯 ${SHIT_TEST_SCENARIOS.length} shittests cargados`)
   bot.start({
+    allowed_updates: ['message', 'edited_message', 'callback_query', 'chat_member', 'my_chat_member'],
     onStart: (info) => {
       console.log(`✅ Bot @${info.username} conectado a Telegram`)
       console.log(`📱 Buscalo en Telegram y mandale /start`)
+      if (ACHE_TG_ID) console.log(`👑 ACHE_TELEGRAM_USER_ID configurado: ${ACHE_TG_ID}`)
+      else console.log(`⚠️ ACHE_TELEGRAM_USER_ID no configurado — /saveinfo /olvidarinfo deshabilitados. Usá /id para ver tu user_id.`)
     },
   })
 })()
