@@ -5,6 +5,7 @@
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
+    "telegram": "node telegram-bot.js",
     "check": "node --check index.js",
     "test": "node --check index.js",
     "migrate": "node scripts/migrate-json-to-pg.js",
@@ -18,6 +19,7 @@
     "@distube/ytdl-core": "^4.16.12",
     "@ffmpeg-installer/ffmpeg": "^1.1.0",
     "@whiskeysockets/baileys": "^7.0.0-rc12",
+    "grammy": "^1.39.4",
     "axios": "^1.16.1",
     "docx": "^9.7.1",
     "dotenv": "^16.6.1",
