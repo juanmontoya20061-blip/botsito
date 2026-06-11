@@ -167,6 +167,23 @@ async function ensureTelegramSchema() {
     ts TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (requester, target, chat_id)
   );
+
+  CREATE TABLE IF NOT EXISTS tg_chat_settings (
+    chat_id BIGINT PRIMARY KEY,
+    godmode BOOLEAN DEFAULT FALSE,
+    welcome_enabled BOOLEAN DEFAULT TRUE,
+    nsfw BOOLEAN DEFAULT FALSE,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+
+  CREATE TABLE IF NOT EXISTS tg_pdf_docs (
+    id SERIAL PRIMARY KEY,
+    chat_id BIGINT NOT NULL,
+    title TEXT,
+    chunks JSONB NOT NULL DEFAULT '[]'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS tg_pdf_chat_idx ON tg_pdf_docs(chat_id, created_at DESC);
   `
   const p = getPool()
   if (!p) return false
@@ -501,10 +518,26 @@ bot.command('menu', async (ctx) => {
     `🎮 *Juegos:*\n` +
     `/encuesta preg | op1 | op2 — Encuesta\n` +
     `/8ball · /dado · /moneda · /elegir\n\n` +
-    `📸 *Auto-magia (privado):*\n` +
-    `📷 Foto → te la opino\n` +
+    `📄 *PDF Q&A:*\n` +
+    `/indexar (reply a PDF) — Indexar\n` +
+    `/preguntar [pregunta] — Q&A\n` +
+    `/docs · /olvidardoc\n\n` +
+    `🛋️ *Vibe del grupo:*\n` +
+    `/clima · /predecir · /terapia\n` +
+    `/historia · /confesar\n\n` +
+    `🔥 *+18 (admin activa con /modo18 on):*\n` +
+    `/caliente · /hotship @a @b\n\n` +
+    `🛡️ *Admin de grupo:*\n` +
+    `/godmode on/off — Bot responde a todo\n` +
+    `/bienvenidas on/off · /modo18 on/off\n` +
+    `/kick · /ban · /silenciar [min]\n` +
+    `/link · /todos\n\n` +
+    `📸 *Auto-magia:*\n` +
+    `📷 Foto → te la opino (privado/mención)\n` +
     `🎙️ Audio → transcribo + respondo\n` +
-    `🔗 Solo link → descargo\n\n` +
+    `🔗 Solo link → descargo\n` +
+    `✨ *!* al inicio = chat con bot\n` +
+    `✨ "respondeme en audio" → te mando voz\n\n` +
     `🔒 *Solo Ache:*\n` +
     `/saveinfo (reply o @user) [info]\n` +
     `/olvidarinfo (reply o @user)\n\n` +
@@ -1763,6 +1796,170 @@ bot.command(['todos', 'all'], async (ctx) => {
   await ctx.reply(`📣 *Atención:*\n\n${mentions}`, { parse_mode: 'Markdown' })
 })
 
+// ── /godmode on/off — Bot responde a CUALQUIER mensaje en el grupo ──
+bot.command(['godmode', 'modo_god'], async (ctx) => {
+  if (ctx.chat.type === 'private') return ctx.reply('Solo en grupos.')
+  if (!await isUserAdmin(ctx)) return ctx.reply('🔒 Solo admins.')
+  const arg = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim().toLowerCase()
+  const newVal = arg === 'on' || arg === 'true' || arg === '1'
+  await pgQuery(
+    `INSERT INTO tg_chat_settings (chat_id, godmode) VALUES ($1, $2)
+     ON CONFLICT (chat_id) DO UPDATE SET godmode = $2, updated_at = NOW()`,
+    [ctx.chat.id, newVal]
+  )
+  await ctx.reply(`⚡ Godmode: *${newVal ? 'ON 🟢' : 'OFF 🔴'}*\n\n${newVal ? '_El bot ahora responde a cualquier mensaje del grupo._' : '_El bot solo responde con !, mención, reply o /comando._'}`, { parse_mode: 'Markdown' })
+})
+
+// ── /bienvenidas on/off ──
+bot.command(['bienvenidas', 'welcome'], async (ctx) => {
+  if (ctx.chat.type === 'private') return ctx.reply('Solo en grupos.')
+  if (!await isUserAdmin(ctx)) return ctx.reply('🔒 Solo admins.')
+  const arg = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim().toLowerCase()
+  const newVal = arg !== 'off' && arg !== 'false' && arg !== '0'
+  await pgQuery(
+    `INSERT INTO tg_chat_settings (chat_id, welcome_enabled) VALUES ($1, $2)
+     ON CONFLICT (chat_id) DO UPDATE SET welcome_enabled = $2, updated_at = NOW()`,
+    [ctx.chat.id, newVal]
+  )
+  await ctx.reply(`👋 Bienvenidas: *${newVal ? 'ON 🟢' : 'OFF 🔴'}*`, { parse_mode: 'Markdown' })
+})
+
+// ── /modo18 on/off ──
+bot.command(['modo18', 'nsfw'], async (ctx) => {
+  if (ctx.chat.type === 'private') return ctx.reply('Solo en grupos.')
+  if (!await isUserAdmin(ctx)) return ctx.reply('🔒 Solo admins.')
+  const arg = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim().toLowerCase()
+  const newVal = arg === 'on' || arg === 'true' || arg === '1'
+  await pgQuery(
+    `INSERT INTO tg_chat_settings (chat_id, nsfw) VALUES ($1, $2)
+     ON CONFLICT (chat_id) DO UPDATE SET nsfw = $2, updated_at = NOW()`,
+    [ctx.chat.id, newVal]
+  )
+  await ctx.reply(`🔞 Modo +18: *${newVal ? 'ON 🟢' : 'OFF 🔴'}*`, { parse_mode: 'Markdown' })
+})
+
+// ── /caliente (reply o @user) — Picante con IA ──
+bot.command(['caliente', 'spicy', 'coquetear18'], async (ctx) => {
+  const cs = ctx.chat.type === 'private' ? { rows: [{ nsfw: true }] } : await pgQuery('SELECT nsfw FROM tg_chat_settings WHERE chat_id = $1', [ctx.chat.id])
+  if (!cs?.rows?.[0]?.nsfw) return ctx.reply('🔞 Activá /modo18 on primero.')
+  const t = getTarget(ctx) || { name: ctx.from.first_name }
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 250, temperature: 0.95,
+      messages: [
+        { role: 'system', content: `Generás mensajes coquetos y atrevidos +18 pero NO explícitos (sin describir actos sexuales). Solo flirteo intenso, picante. 2-3 oraciones, en español colombiano caliente.` },
+        { role: 'user', content: `Mensaje caliente para ${t.name}.` }
+      ]
+    })
+    await ctx.reply(`🔥 ${c.choices[0]?.message?.content?.trim()}`)
+  } catch { await ctx.reply('❌') }
+})
+
+// ── /hotship @a @b — Ship +18 ──
+bot.command(['hotship', 'shipxxx'], async (ctx) => {
+  const cs = ctx.chat.type === 'private' ? { rows: [{ nsfw: true }] } : await pgQuery('SELECT nsfw FROM tg_chat_settings WHERE chat_id = $1', [ctx.chat.id])
+  if (!cs?.rows?.[0]?.nsfw) return ctx.reply('🔞 Activá /modo18 on primero.')
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  const mentions = [...text.matchAll(/@(\w{3,32})/g)].map(m => m[1])
+  let a, b
+  if (mentions.length >= 2) { a = mentions[0]; b = mentions[1] }
+  else if (mentions.length === 1 && ctx.message.reply_to_message?.from) {
+    a = ctx.message.reply_to_message.from.first_name; b = mentions[0]
+  } else return ctx.reply('Usá: /hotship @user1 @user2')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 250, temperature: 1,
+      messages: [
+        { role: 'system', content: `Inventás UNA escena breve y picante +18 (no explícita, solo tensión sexual sugerida) entre dos personas. 2-3 oraciones, tono caliente.` },
+        { role: 'user', content: `Escena entre ${a} y ${b}.` }
+      ]
+    })
+    await ctx.reply(`💋 *HOT SHIP*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
+// ── PDF Q&A: /indexar (reply a PDF) + /preguntar [pregunta] ──
+bot.command(['indexar', 'indexarpdf', 'estudiar'], async (ctx) => {
+  const reply = ctx.message.reply_to_message
+  const doc = reply?.document
+  if (!doc || !/pdf/i.test(doc.mime_type || '') && !/\.pdf$/i.test(doc.file_name || '')) {
+    return ctx.reply('📄 Respondé a un PDF con /indexar')
+  }
+  if (doc.file_size > 20 * 1024 * 1024) return ctx.reply('PDF muy grande (max 20MB).')
+  await ctx.reply('📄 *Procesando PDF...*\n_30-60s._', { parse_mode: 'Markdown' })
+  try {
+    const buf = await downloadTelegramFile(ctx, doc.file_id)
+    const pdfParse = require('pdf-parse').default || require('pdf-parse')
+    const parsed = await pdfParse(buf)
+    const fullText = (parsed.text || '').replace(/\s+/g, ' ').trim()
+    if (fullText.length < 100) throw new Error('PDF vacío o sin texto extraíble')
+    // Trocear en chunks de ~800 chars con overlap
+    const chunks = []
+    const chunkSize = 800
+    const overlap = 100
+    for (let i = 0; i < fullText.length; i += chunkSize - overlap) {
+      const chunk = fullText.slice(i, i + chunkSize)
+      if (chunk.length > 50) chunks.push({ text: chunk, page: Math.floor(i / 2000) + 1 })
+    }
+    // Guardar
+    await pgQuery(`DELETE FROM tg_pdf_docs WHERE chat_id = $1`, [ctx.chat.id])
+    await pgQuery(
+      `INSERT INTO tg_pdf_docs (chat_id, title, chunks) VALUES ($1, $2, $3)`,
+      [ctx.chat.id, doc.file_name || 'PDF', JSON.stringify(chunks)]
+    )
+    await ctx.reply(`✅ PDF *${doc.file_name}* indexado.\n📊 ${chunks.length} fragmentos, ${fullText.length.toLocaleString()} chars.\n\nAhora preguntá con: */preguntar tu pregunta*`, { parse_mode: 'Markdown' })
+  } catch (e) {
+    console.log('Err indexar:', e.message)
+    await ctx.reply(`❌ ${e.message.slice(0,100)}`)
+  }
+})
+
+bot.command(['preguntar', 'pregunta', 'ask'], async (ctx) => {
+  const question = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  if (!question) return ctx.reply('❓ Usá: /preguntar tu pregunta sobre el PDF')
+  const r = await pgQuery('SELECT title, chunks FROM tg_pdf_docs WHERE chat_id = $1 ORDER BY created_at DESC LIMIT 1', [ctx.chat.id])
+  if (!r?.rows?.length) return ctx.reply('📄 No tengo PDF indexado aquí. Usá /indexar (reply a PDF) primero.')
+  const { title, chunks: rawChunks } = r.rows[0]
+  const chunks = typeof rawChunks === 'string' ? JSON.parse(rawChunks) : rawChunks
+  await ctx.replyWithChatAction('typing')
+  try {
+    // BM25 simple: scoring por términos en común
+    const qTerms = question.toLowerCase().split(/\s+/).filter(w => w.length > 3)
+    const scored = chunks.map(c => {
+      const txtLower = c.text.toLowerCase()
+      let score = 0
+      for (const term of qTerms) if (txtLower.includes(term)) score += 1
+      return { c, score }
+    }).filter(x => x.score > 0).sort((a,b) => b.score - a.score).slice(0, 5)
+    const context = scored.length ? scored.map(s => `[pág ~${s.c.page}]: ${s.c.text}`).join('\n\n') : chunks.slice(0, 5).map(c => c.text).join('\n\n')
+    const c = await groq.chat.completions.create({
+      max_tokens: 800, temperature: 0.3,
+      messages: [
+        { role: 'system', content: `Sos un asistente que responde preguntas sobre un PDF. Usás SOLO la info del contexto. Si no está en el contexto, decís "no encontré eso en el PDF". Citá página si podés.` },
+        { role: 'user', content: `PDF: ${title}\n\nCONTEXTO:\n${context}\n\nPREGUNTA: ${question}` }
+      ]
+    })
+    await ctx.reply(`📚 *${title}*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch (e) {
+    console.log('Err preguntar:', e.message)
+    await ctx.reply(`❌ ${e.message.slice(0,100)}`)
+  }
+})
+
+bot.command(['docs', 'documentos'], async (ctx) => {
+  const r = await pgQuery('SELECT title, created_at FROM tg_pdf_docs WHERE chat_id = $1 ORDER BY created_at DESC', [ctx.chat.id])
+  if (!r?.rows?.length) return ctx.reply('📄 Sin PDFs indexados en este chat.')
+  const list = r.rows.map((d, i) => `${i+1}. ${d.title} _(${new Date(d.created_at).toLocaleDateString('es-CO')})_`).join('\n')
+  await ctx.reply(`📚 *PDFs indexados:*\n\n${list}`, { parse_mode: 'Markdown' })
+})
+
+bot.command(['olvidardoc', 'borrardoc'], async (ctx) => {
+  if (!await isUserAdmin(ctx) && ctx.chat.type !== 'private') return ctx.reply('🔒 Solo admins.')
+  await pgQuery('DELETE FROM tg_pdf_docs WHERE chat_id = $1', [ctx.chat.id])
+  await ctx.reply('🗑️ PDFs borrados de este chat.')
+})
+
 bot.command(['id', 'chatid'], async (ctx) => {
   await ctx.reply(
     `🆔 *IDs*\n\nChat: \`${ctx.chat.id}\`\nTu user: \`${ctx.from.id}\`\nTipo: ${ctx.chat.type}`,
@@ -1830,49 +2027,109 @@ bot.on(['message:photo', 'message:document'], async (ctx) => {
 })
 
 // ── Audio / nota de voz (sin comando) → transcribe y responde ──
+// En PRIVADO: siempre.
+// En GRUPO: solo si el audio dice "bot/botsito" o es reply al bot.
 bot.on(['message:voice', 'message:audio'], async (ctx) => {
   const audio = ctx.message.voice || ctx.message.audio
   if (!audio) return
   const isPrivate = ctx.chat.type === 'private'
-  if (!isPrivate) return // En grupos solo con /transcribir explícito
+  const isReplyToBot = ctx.message.reply_to_message?.from?.is_bot
 
   await ctx.replyWithChatAction('typing')
   try {
     const buf = await downloadTelegramFile(ctx, audio.file_id)
     const text = await transcribeAudio(buf, audio.mime_type || 'audio/ogg')
-    // Si el audio menciona algo, le contestamos como un mensaje normal
-    if (text.length < 10) {
-      await ctx.reply(`🎙️ _"${text}"_\n\nNo entendí bien, ¿podés repetir?`, { parse_mode: 'Markdown' })
+
+    // En grupos: solo seguir si la transcripción menciona "bot/botsito" o es reply al bot
+    const mentionsBot = /\bbot(?:sito|cito|si|cit)?\b/i.test(text)
+    if (!isPrivate && !mentionsBot && !isReplyToBot) return
+
+    if (text.length < 5) {
+      if (isPrivate) await ctx.reply('🎙️ No entendí, ¿podés repetir?')
       return
     }
+
+    // Si pidió respuesta en audio → TTS; sino texto
+    const asAudio = wantsAudioReply(text) && !wantsTextReply(text)
+
+    // Mostrar lo que escuchó + respuesta
+    if (isPrivate) {
+      await ctx.reply(`🎙️ _Escuché:_ "${text.slice(0, 200)}"`, { parse_mode: 'Markdown' }).catch(() => {})
+    }
+
+    await aiRespondTo(ctx, text, asAudio)
+  } catch (e) {
+    console.log('Err audio:', e.message)
+  }
+})
+
+// ── Detector de si el user pide audio o texto ──
+function wantsAudioReply(text) {
+  if (!text) return false
+  return /\b(?:respond[eé](?:me)?|cont[eé]sta(?:me)?|d[ií]me(?:lo)?|m[aá]nda(?:me)?|env[ií]a(?:me)?|h[aá]bla(?:me)?)\s+(?:en\s+|con\s+|usando\s+)?(?:audio|voz|nota\s+de\s+voz|hablado|hablando)\b/i.test(text)
+       || /\b(?:audio|voz|en\s+voz\s+alta)\b/i.test(text) && /\b(?:respond|cont[ée]sta|h[aá]bla(?:me)?|d[ií]melo|cuenta)/i.test(text)
+}
+function wantsTextReply(text) {
+  return /\b(?:respond[eé](?:me)?|cont[eé]sta(?:me)?)\s+(?:en\s+|con\s+|por\s+)?(?:texto|escrito|escribi[eé]ndo(?:me)?)\b/i.test(text || '')
+}
+
+// Helper para responder en audio o texto según pedido
+async function replyAiResponse(ctx, replyText, asAudio = false) {
+  if (!asAudio) {
+    return ctx.reply(replyText, { reply_parameters: { message_id: ctx.message.message_id } }).catch(() => ctx.reply(replyText))
+  }
+  // TTS
+  try {
+    const gtts = require('gtts')
+    const tts = new gtts(replyText.slice(0, 500), 'es')
+    const tmpFile = path.join(os.tmpdir(), `tts_${Date.now()}.mp3`)
+    await new Promise((resolve, reject) => tts.save(tmpFile, (err) => err ? reject(err) : resolve()))
+    const buf = await fs.readFile(tmpFile)
+    await ctx.replyWithVoice(new InputFile(buf, 'voz.ogg'))
+    fs.unlink(tmpFile).catch(() => {})
+  } catch {
+    // Fallback texto si TTS falla
+    await ctx.reply(replyText)
+  }
+}
+
+// ── Helper para generar y responder con IA ──
+async function aiRespondTo(ctx, userText, asAudio = false) {
+  await ctx.replyWithChatAction(asAudio ? 'record_voice' : 'typing')
+  try {
     const userId = ctx.from.id
-    await appendMemory(userId, 'user', text)
+    await appendMemory(userId, 'user', userText)
     const history = await getUserMemory(userId)
     const completion = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
       temperature: 0.85,
       max_tokens: 350,
       messages: [
-        { role: 'system', content: `Eres Botsito V4, bot colombiano sarcástico. Te acaban de mandar una nota de voz que dice: "${text}". Respondé con tu personalidad, max 3 oraciones.` },
+        {
+          role: 'system',
+          content: `Eres Botsito V4, bot colombiano sarcástico, humor negro pero amigable. Directo, conciso, máximo 3 oraciones.${asAudio ? ' Como responderás en audio, no uses asteriscos, bullets ni markdown — texto plano.' : ''}`,
+        },
         ...history,
       ],
     })
     const reply = completion.choices[0]?.message?.content?.trim() || '🤔'
     await appendMemory(userId, 'assistant', reply)
-    await ctx.reply(`🎙️ _Escuché:_ "${text.slice(0, 200)}"\n\n${reply}`, { parse_mode: 'Markdown' })
+    await replyAiResponse(ctx, reply, asAudio)
   } catch (e) {
-    console.log('Err audio:', e.message)
+    console.log('Error AI:', e.message)
   }
-})
+}
 
 // ── Link de TikTok/IG sin comando → ofrece descargar ──
+// Y trigger por `!` o mención de "bot/botsito" en grupos
 bot.on('message:text', async (ctx) => {
   const text = ctx.message.text
   if (text.startsWith('/')) return
 
   const isPrivate = ctx.chat.type === 'private'
   const isReplyToBot = ctx.message.reply_to_message?.from?.is_bot
-  const mentionsBot = /bot(?:sito|cito|si|cit)?/i.test(text)
+  const mentionsBot = /\bbot(?:sito|cito|si|cit)?\b/i.test(text)
+  const startsWithBang = text.startsWith('!')
 
   // ── 1. ¿Respuesta a shitest activo? ──
   const session = await getActiveSession(ctx.from.id)
@@ -1883,7 +2140,6 @@ bot.on('message:text', async (ctx) => {
   // ── 2. Link social en privado → auto-descargar ──
   const social = extractSocialUrl(text)
   if (isPrivate && social && /^https?:\/\/[^\s]+$/i.test(text.trim())) {
-    // Mensaje es SOLO un link → auto descargar
     await ctx.reply(`⬇️ *Descargando de ${social.platform}...*`, { parse_mode: 'Markdown' })
     try {
       const dl = await downloadSocialMedia(social.url)
@@ -1899,9 +2155,27 @@ bot.on('message:text', async (ctx) => {
     return
   }
 
-  // ── 3. Chat natural (privado, mención o reply) ──
-  if (!isPrivate && !isReplyToBot && !mentionsBot) return
+  // ── 3. Godmode (responder a cualquier cosa en el chat) ──
+  let godmode = false
+  if (!isPrivate) {
+    const cs = await pgQuery('SELECT godmode FROM tg_chat_settings WHERE chat_id = $1', [ctx.chat.id])
+    godmode = !!cs?.rows?.[0]?.godmode
+  }
 
+  // ── 4. Chat natural — disparadores ──
+  // Privado: cualquier mensaje
+  // Grupo: ! al inicio, mención de bot/botsito, reply al bot, o godmode
+  if (!isPrivate && !isReplyToBot && !mentionsBot && !startsWithBang && !godmode) return
+
+  // Limpiar el ! si lo trae
+  const cleanText = startsWithBang ? text.slice(1).trim() : text
+  if (!cleanText) return
+
+  const asAudio = wantsAudioReply(cleanText) && !wantsTextReply(cleanText)
+  await aiRespondTo(ctx, cleanText, asAudio)
+  return
+
+  // (Resto antiguo — ya no usado)
   await ctx.replyWithChatAction('typing')
   try {
     const userId = ctx.from.id
