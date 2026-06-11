@@ -504,6 +504,68 @@ async function downloadProfileThumbnails(profileUrl, maxItems = 6) {
   return thumbnails
 }
 
+async function analyzeVideoFrames(videoBuffer, prompt = 'Opina sobre este video') {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'tg-vidan-'))
+  try {
+    const videoPath = path.join(dir, 'in.mp4')
+    await fs.writeFile(videoPath, videoBuffer)
+    // Extraer 4 frames a 1s, 3s, 5s, 8s
+    const tiles = []
+    for (const sec of [1, 3, 5, 8]) {
+      const out = path.join(dir, `frame_${sec}.jpg`)
+      try {
+        await new Promise((resolve, reject) => {
+          const ff = spawn(ffmpegPath, [
+            '-y', '-ss', String(sec), '-i', videoPath,
+            '-vframes', '1', '-vf', 'scale=400:-2',
+            '-q:v', '4', out
+          ], { windowsHide: true })
+          const t = setTimeout(() => { ff.kill('SIGKILL'); reject(new Error('frame timeout')) }, 12000)
+          ff.on('close', code => { clearTimeout(t); code === 0 ? resolve() : reject(new Error('ff ' + code)) })
+        })
+        const buf = await sharp(out).resize(400, 400, { fit: 'cover' }).jpeg().toBuffer()
+        tiles.push(buf)
+      } catch {}
+    }
+    if (!tiles.length) throw new Error('No pude extraer frames')
+    // Grid 2x2
+    const cols = 2, rows = 2
+    const composite = tiles.slice(0, 4).map((t, i) => ({ input: t, top: Math.floor(i/cols)*400, left: (i%cols)*400 }))
+    const gridBuf = await sharp({ create: { width: cols*400, height: rows*400, channels: 3, background: { r:0,g:0,b:0 } } }).composite(composite).jpeg({ quality: 80 }).toBuffer()
+    const completion = await groq.chat.completions.create({
+      model: 'meta-llama/llama-4-scout-17b-16e-instruct',
+      max_tokens: 400, temperature: 0.8,
+      messages: [
+        { role: 'system', content: `Sos Botsito V4, bot colombiano con humor negro. Te muestran 4 frames de un video. Opinás del video con tu personalidad. Máximo 4 oraciones. Directo, sin moralizar.` },
+        { role: 'user', content: [
+          { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${gridBuf.toString('base64')}` } },
+          { type: 'text', text: prompt }
+        ]}
+      ]
+    })
+    return completion.choices[0]?.message?.content?.trim() || 'No supe qué decir.'
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
+async function opinarVideo(ctx, url) {
+  const social = extractSocialUrl(url)
+  if (!social) return ctx.reply('❌ No reconocí el link.')
+  await ctx.reply(`🎬 *Descargando y opinando del ${social.platform}...*\n_20-40 segundos._`, { parse_mode: 'Markdown' })
+  try {
+    const dl = await downloadSocialMedia(social.url)
+    if (!dl?.buffer) throw new Error('No pude descargar')
+    if (dl.type === 'video') {
+      const opinion = await analyzeVideoFrames(dl.buffer, ctx.message.text || 'Opina')
+      await ctx.reply(`🎬 *Mi opinión* (${social.platform}):\n\n${opinion}`, { parse_mode: 'Markdown' })
+    } else if (dl.type === 'image') {
+      const opinion = await analyzeImage(dl.buffer, '¿Qué ves? Opina.')
+      await ctx.reply(`📷 *Mi opinión* (${social.platform}):\n\n${opinion}`, { parse_mode: 'Markdown' })
+    }
+  } catch (e) { await ctx.reply(`❌ ${e.message?.slice(0,100)}`) }
+}
+
 async function analyzeProfile(profileInfo) {
   const thumbnails = await downloadProfileThumbnails(profileInfo.url, 6)
   if (!thumbnails.length) throw new Error('No pude descargar contenido del perfil (¿privado o sin posts?)')
@@ -1248,7 +1310,10 @@ async function buildBotSystemPrompt(chatId, asAudio = false) {
   const acheNote = ACHE_TG_ID
     ? `Tu creador y dueño es *Ache* (juancarlos33 / id ${ACHE_TG_ID}). Si te preguntan quién te creó, decís "Ache" — el dueño real, no Meta ni una empresa. Vos sos Botsito V4, una creación personal de Ache. Si Ache te habla, tratalo con respeto pero seguís siendo vos.`
     : `Tu creador es Ache. Cuando te pregunten quién te hizo, decí "Ache".`
-  return `Eres Botsito V4, bot colombiano. ${tone}\n${acheNote}\nMáximo 3 oraciones por respuesta.${asAudio ? ' Como vas a responder en audio, no uses asteriscos, bullets ni markdown — solo texto plano.' : ''}\nNUNCA digas que sos una IA, ni que sos de Meta, OpenAI, Anthropic. Sos Botsito, hecho por Ache.`
+  const audioNote = asAudio
+    ? `\n\n🎙️ *IMPORTANTE:* Tu respuesta SÍ se va a convertir a audio automáticamente (TTS). NUNCA digas "no puedo enviar audios" o similares — el sistema ya genera el audio por vos. Solo respondé el contenido en texto plano (sin asteriscos, bullets ni markdown). El usuario va a recibir tu texto como nota de voz hablada.`
+    : ''
+  return `Eres Botsito V4, bot colombiano. ${tone}\n${acheNote}${audioNote}\nMáximo 3 oraciones por respuesta.\nPODÉS:\n- Descargar TikTok, Instagram, YouTube, Twitter, Reddit, Facebook (videos y fotos)\n- Analizar perfiles de TikTok e Instagram\n- Analizar compartidos (links de redes)\n- Opinar sobre videos\n- Generar imágenes (Pollinations)\n- Resolver tareas (PDF, foto, texto)\n- Generar TTS, stickers, QR, landings web, traducir, calcular\n- 200+ comandos más\nNUNCA digas que sos una IA, ni que sos de Meta, OpenAI, Anthropic. Sos Botsito, hecho por Ache.\nNUNCA digas "no puedo hacer X" sobre cosas que SÍ podés (descargar redes, analizar perfiles, generar imágenes, etc.) — si no sabés cómo invocar el comando, sugerí al user que pruebe con: /descargar, /analizarperfil, /imagen, etc.`
 }
 
 // ── Helpers para target ──
@@ -1258,11 +1323,45 @@ function getTarget(ctx) {
   if (r?.from && !r.from.is_bot) {
     return { user_id: r.from.id, username: r.from.username || null, name: r.from.first_name || 'él/ella' }
   }
-  // 2. Primer arg @username → buscar
+  // 2. text_mention entity (cuando se menciona a alguien por click — tiene user_id)
+  const entities = ctx.message.entities || []
+  const textMention = entities.find(e => e.type === 'text_mention' && e.user?.id)
+  if (textMention) {
+    return { user_id: textMention.user.id, username: textMention.user.username || null, name: textMention.user.first_name || 'él/ella' }
+  }
+  // 3. mention entity @username — resolver vía DB
   const text = ctx.message.text || ''
+  const mentionEntity = entities.find(e => e.type === 'mention')
+  if (mentionEntity) {
+    const uname = text.slice(mentionEntity.offset + 1, mentionEntity.offset + mentionEntity.length)
+    return { user_id: null, username: uname, name: uname }
+  }
+  // 4. fallback regex @username (cuando no hay entities por algún motivo)
   const m = text.match(/@(\w{3,32})/)
   if (m) return { user_id: null, username: m[1], name: m[1] }
   return null
+}
+
+// Resolver user_id desde username (busca en DB de usuarios que el bot ha visto)
+async function resolveUsernameToId(username) {
+  if (!username) return null
+  const clean = username.replace(/^@/, '').toLowerCase()
+  const r = await pgQuery(`SELECT user_id, first_name FROM tg_users WHERE LOWER(username) = $1 LIMIT 1`, [clean])
+  if (r?.rows?.length) return { user_id: Number(r.rows[0].user_id), name: r.rows[0].first_name || clean }
+  return null
+}
+
+// Resolver target mejorado: si target tiene username pero no user_id, intentar resolver desde DB
+async function getTargetResolved(ctx) {
+  let t = getTarget(ctx)
+  if (t && !t.user_id && t.username) {
+    const resolved = await resolveUsernameToId(t.username)
+    if (resolved) {
+      t.user_id = resolved.user_id
+      t.name = resolved.name || t.name
+    }
+  }
+  return t
 }
 
 // ── /codigo — Manda el código fuente del bot ──
@@ -2040,11 +2139,11 @@ async function isUserAdmin(ctx) {
 bot.command(['kick', 'expulsar', 'banear'], async (ctx) => {
   if (!await isUserAdmin(ctx)) return ctx.reply('🔒 Solo admins.')
   if (!await ensureBotIsAdmin(ctx)) return ctx.reply('Necesito ser admin del grupo.')
-  const t = getTarget(ctx)
-  if (!t?.user_id) return ctx.reply('Reply al user + /kick')
+  const t = await getTargetResolved(ctx)
+  if (!t?.user_id) return ctx.reply('Reply al user o usá @username + /kick.\n_Tip: si el user nunca ha hablado en chats donde estoy, no puedo resolver su @username._', { parse_mode: 'Markdown' })
   try {
     await ctx.api.banChatMember(ctx.chat.id, t.user_id)
-    await ctx.api.unbanChatMember(ctx.chat.id, t.user_id) // kick (no ban)
+    await ctx.api.unbanChatMember(ctx.chat.id, t.user_id)
     await ctx.reply(`👢 ${t.name} fue expulsado/a.`)
   } catch (e) { await ctx.reply(`❌ ${e.message?.slice(0,100)}`) }
 })
@@ -2052,8 +2151,8 @@ bot.command(['kick', 'expulsar', 'banear'], async (ctx) => {
 bot.command(['ban'], async (ctx) => {
   if (!await isUserAdmin(ctx)) return ctx.reply('🔒 Solo admins.')
   if (!await ensureBotIsAdmin(ctx)) return ctx.reply('Necesito ser admin.')
-  const t = getTarget(ctx)
-  if (!t?.user_id) return ctx.reply('Reply al user + /ban')
+  const t = await getTargetResolved(ctx)
+  if (!t?.user_id) return ctx.reply('Reply al user o usá @username + /ban')
   try {
     await ctx.api.banChatMember(ctx.chat.id, t.user_id)
     await ctx.reply(`🔨 ${t.name} fue baneado/a permanentemente.`)
@@ -2063,8 +2162,8 @@ bot.command(['ban'], async (ctx) => {
 bot.command(['silenciar', 'mute'], async (ctx) => {
   if (!await isUserAdmin(ctx)) return ctx.reply('🔒 Solo admins.')
   if (!await ensureBotIsAdmin(ctx)) return ctx.reply('Necesito ser admin.')
-  const t = getTarget(ctx)
-  if (!t?.user_id) return ctx.reply('Reply al user + /silenciar [min]')
+  const t = await getTargetResolved(ctx)
+  if (!t?.user_id) return ctx.reply('Reply al user o @username + /silenciar [min]')
   const m = ctx.message.text.match(/(\d+)/)
   const mins = m ? Math.min(43200, parseInt(m[1], 10)) : 60
   const untilDate = Math.floor(Date.now() / 1000) + mins * 60
@@ -4222,9 +4321,21 @@ bot.on('message:text', async (ctx) => {
   cleanText = cleanText.replace(/^(?:bot(?:sito|cito)?|@\w+bot)\s*[,:]?\s*/i, '')
   if (!cleanText) return
 
+  // 🔗 5z. CONTEXTO DE LINKS EN QUOTED MESSAGE
+  // Si el user hace REPLY a un mensaje con link de red social Y dice
+  // "que opinas / analiza / descarga / compartidos" → expandir el cleanText con el link
+  const quotedText = ctx.message.reply_to_message?.text
+                  || ctx.message.reply_to_message?.caption
+                  || ''
+  const quotedSocialUrl = extractSocialUrl(quotedText)
+  const quotedProfileUrl = detectProfileUrl(quotedText)
+  let augmentedText = cleanText
+  if (quotedSocialUrl || quotedProfileUrl) {
+    augmentedText = `${cleanText} ${quotedText}`.trim()
+    console.log(`🔗 Quoted URL detectada — expandiendo cleanText`)
+  }
+
   // 5a. ¿El user pidió respuesta en audio explícitamente?
-  // Si SÍ, saltamos el dispatcher de comandos y respondemos conversacional en audio.
-  // (Los comandos producen formato media/text que no se convierte limpio a TTS.)
   const explicitAudio = wantsAudioReply(cleanText)
   const explicitText = wantsTextReply(cleanText)
   if (explicitAudio && !explicitText) {
@@ -4233,13 +4344,30 @@ bot.on('message:text', async (ctx) => {
   }
 
   // 5b. Detector de intent — si matchea un comando, lo despachamos
-  const intent = detectIntent(cleanText)
+  // Pasamos el texto AUGMENTED si hay quoted URL así detecta /descargar, /analizarperfil, etc
+  const intent = detectIntent(augmentedText)
   if (intent) {
     console.log(`🎯 Intent detectado: /${intent.cmd} ${intent.args.slice(0,40)}`)
     return await dispatchIntent(ctx, intent)
   }
 
-  // 5c. Sin intent → chat libre con IA en texto
+  // 5c. ¿Pregunta sobre un video/perfil de redes sociales en reply?
+  if (quotedSocialUrl || quotedProfileUrl) {
+    const wantsOpinion = /\b(?:qu[eé]\s+opinas|qu[eé]\s+te\s+parece|opina|analiza|opin[aá]|c[oó]mo\s+(?:lo\s+)?ves|val[óo]ra|examina|rate)/i.test(cleanText)
+    const wantsDownload = /\b(?:desc[aá]rga(?:me)?|baja(?:me)?|guarda(?:me)?|d[oó]wnload|m[aá]nda(?:me)?\s+el?\s+video)/i.test(cleanText)
+    if (wantsOpinion && quotedProfileUrl) {
+      return await dispatchIntent(ctx, { cmd: 'analizarperfil', args: quotedProfileUrl.url })
+    }
+    if (wantsOpinion && quotedSocialUrl && !quotedProfileUrl) {
+      // Video / post específico
+      return await opinarVideo(ctx, quotedSocialUrl.url)
+    }
+    if (wantsDownload && quotedSocialUrl) {
+      return await dispatchIntent(ctx, { cmd: 'descargar', args: quotedSocialUrl.url })
+    }
+  }
+
+  // 5d. Sin intent → chat libre con IA en texto
   await aiRespondTo(ctx, cleanText, false)
   return
 
@@ -4356,6 +4484,286 @@ bot.catch((err) => {
 })
 
 // ── Arrancar ──
+// ============================================================
+// 🌐 SERVIDOR HTTP — Página web del bot
+// La gente puede chatear con el bot desde web sin tener Telegram.
+// Endpoints:
+//   GET /              → página de chat
+//   POST /api/chat     → endpoint IA (usa Groq con misma personalidad)
+//   GET /api/info      → info del bot
+//   GET /health        → health check
+// ============================================================
+const http = require('http')
+const HTTP_PORT = process.env.PORT || 8080
+
+const WEB_PAGE = `<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Botsito V4 — Bot inteligente por Ache</title>
+<meta name="description" content="Chatea con Botsito V4 — bot de IA con humor negro, creado por Ache. Disponible en Telegram y WhatsApp.">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+    min-height: 100vh; color: #fff;
+    display: flex; flex-direction: column; align-items: center;
+    padding: 20px;
+  }
+  .container { max-width: 800px; width: 100%; }
+  header {
+    text-align: center; padding: 30px 0;
+    border-bottom: 1px solid rgba(255,255,255,0.1); margin-bottom: 30px;
+  }
+  h1 {
+    font-size: 2.5em; background: linear-gradient(45deg, #00d4ff, #ff00aa);
+    -webkit-background-clip: text; background-clip: text;
+    -webkit-text-fill-color: transparent;
+    margin-bottom: 10px;
+  }
+  .tagline { color: #aaa; font-size: 1.1em; }
+  .badges { margin-top: 15px; display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  .badge {
+    background: rgba(0,212,255,0.15); border: 1px solid rgba(0,212,255,0.3);
+    padding: 5px 12px; border-radius: 20px; font-size: 0.85em;
+  }
+  .chat-box {
+    background: rgba(0,0,0,0.4); border-radius: 15px; padding: 20px;
+    border: 1px solid rgba(255,255,255,0.1); height: 500px;
+    overflow-y: auto; margin-bottom: 15px;
+  }
+  .msg {
+    margin-bottom: 12px; padding: 10px 14px; border-radius: 12px;
+    max-width: 80%; word-wrap: break-word; line-height: 1.5;
+  }
+  .msg.user {
+    background: linear-gradient(135deg, #0066cc, #003d80);
+    margin-left: auto; border-bottom-right-radius: 4px;
+  }
+  .msg.bot {
+    background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.1);
+    border-bottom-left-radius: 4px;
+  }
+  .msg.bot.error { border-color: #ff6b6b; }
+  .input-row { display: flex; gap: 10px; }
+  input[type="text"] {
+    flex: 1; padding: 14px 18px; border-radius: 25px;
+    border: 1px solid rgba(255,255,255,0.2); background: rgba(0,0,0,0.4);
+    color: #fff; font-size: 1em; outline: none;
+  }
+  input[type="text"]:focus { border-color: #00d4ff; }
+  button {
+    padding: 14px 25px; border-radius: 25px; border: none;
+    background: linear-gradient(45deg, #00d4ff, #0066cc); color: #fff;
+    font-weight: bold; cursor: pointer; font-size: 1em;
+  }
+  button:hover { transform: scale(1.05); transition: 0.2s; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .telegram-link {
+    display: block; text-align: center; margin-top: 30px; padding: 15px;
+    background: linear-gradient(45deg, #229ED9, #0088cc); border-radius: 25px;
+    color: white; text-decoration: none; font-weight: bold;
+  }
+  .telegram-link:hover { transform: scale(1.02); transition: 0.2s; }
+  .features {
+    margin-top: 30px; display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 15px;
+  }
+  .feature {
+    padding: 15px; background: rgba(255,255,255,0.05); border-radius: 10px;
+    border: 1px solid rgba(255,255,255,0.08);
+  }
+  .feature .icon { font-size: 1.8em; margin-bottom: 8px; }
+  .feature .name { font-weight: bold; margin-bottom: 4px; color: #00d4ff; }
+  .feature .desc { color: #aaa; font-size: 0.9em; }
+  footer { margin-top: 40px; text-align: center; color: #666; padding: 20px; }
+  .typing { display: inline-block; }
+  .typing span {
+    animation: blink 1.4s infinite both;
+    display: inline-block;
+  }
+  .typing span:nth-child(2) { animation-delay: 0.2s; }
+  .typing span:nth-child(3) { animation-delay: 0.4s; }
+  @keyframes blink { 0%, 80%, 100% { opacity: 0.3; } 40% { opacity: 1; } }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>🤖 Botsito V4</h1>
+    <p class="tagline">Bot inteligente con humor negro · Creado por <strong>Ache</strong></p>
+    <div class="badges">
+      <span class="badge">230+ comandos</span>
+      <span class="badge">IA Groq</span>
+      <span class="badge">Telegram</span>
+      <span class="badge">WhatsApp</span>
+      <span class="badge">484 shittests</span>
+    </div>
+  </header>
+
+  <div class="chat-box" id="chat">
+    <div class="msg bot">¡Hola! Soy Botsito V4. Pregúntame lo que quieras o decime "menu" para ver qué puedo hacer.</div>
+  </div>
+
+  <div class="input-row">
+    <input type="text" id="input" placeholder="Escribí tu mensaje..." autocomplete="off">
+    <button id="send" onclick="sendMessage()">Enviar</button>
+  </div>
+
+  <a href="https://t.me/Botsito_V4_Ache_bot" class="telegram-link" target="_blank">
+    💬 Hablar en Telegram → @Botsito_V4_Ache_bot
+  </a>
+
+  <div class="features">
+    <div class="feature"><div class="icon">🎯</div><div class="name">Shit Tests</div><div class="desc">484 escenarios con calificación IA</div></div>
+    <div class="feature"><div class="icon">📚</div><div class="name">Tareas</div><div class="desc">Resuelve exámenes, PDFs, fotos</div></div>
+    <div class="feature"><div class="icon">🎵</div><div class="name">Música</div><div class="desc">Descarga de YouTube, TikTok, IG</div></div>
+    <div class="feature"><div class="icon">🎨</div><div class="name">Imágenes</div><div class="desc">Genera con IA, edita, stickers</div></div>
+    <div class="feature"><div class="icon">🔍</div><div class="name">Análisis</div><div class="desc">Perfiles TikTok/IG, video, voz</div></div>
+    <div class="feature"><div class="icon">🎮</div><div class="name">Juegos</div><div class="desc">Trivia, ahorcado, apuestas, karma</div></div>
+    <div class="feature"><div class="icon">💍</div><div class="name">Sistema social</div><div class="desc">Matrimonio, alianzas, ranking</div></div>
+    <div class="feature"><div class="icon">🛡️</div><div class="name">Moderación</div><div class="desc">IA visual: NSFW, gore, drogas</div></div>
+  </div>
+
+  <footer>
+    Botsito V4 — Creado por <strong>Ache</strong> · 2026<br>
+    <small>Hecho con grammy + Groq + PostgreSQL</small>
+  </footer>
+</div>
+
+<script>
+const chatBox = document.getElementById('chat')
+const input = document.getElementById('input')
+const sendBtn = document.getElementById('send')
+let sessionId = localStorage.getItem('botsito_session') || Math.random().toString(36).slice(2)
+localStorage.setItem('botsito_session', sessionId)
+
+function appendMsg(text, role, isError = false) {
+  const d = document.createElement('div')
+  d.className = 'msg ' + role + (isError ? ' error' : '')
+  d.textContent = text
+  chatBox.appendChild(d)
+  chatBox.scrollTop = chatBox.scrollHeight
+  return d
+}
+
+async function sendMessage() {
+  const text = input.value.trim()
+  if (!text) return
+  input.value = ''
+  sendBtn.disabled = true
+  appendMsg(text, 'user')
+  const typingEl = appendMsg('', 'bot')
+  typingEl.innerHTML = '<span class="typing"><span>·</span><span>·</span><span>·</span></span>'
+  try {
+    const res = await fetch('/api/chat', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: text, session: sessionId })
+    })
+    const data = await res.json()
+    typingEl.remove()
+    if (data.reply) appendMsg(data.reply, 'bot')
+    else appendMsg(data.error || 'Sin respuesta.', 'bot', true)
+  } catch (e) {
+    typingEl.remove()
+    appendMsg('Error de conexión. Intentá de nuevo.', 'bot', true)
+  }
+  sendBtn.disabled = false
+  input.focus()
+}
+
+input.addEventListener('keypress', (e) => {
+  if (e.key === 'Enter') sendMessage()
+})
+input.focus()
+</script>
+</body>
+</html>
+`
+
+// Memoria de sesiones web (en RAM, max 100 sesiones, 20 msgs cada una)
+const webSessions = new Map()
+function getWebSession(id) {
+  if (!webSessions.has(id)) webSessions.set(id, [])
+  if (webSessions.size > 100) {
+    const oldest = webSessions.keys().next().value
+    webSessions.delete(oldest)
+  }
+  return webSessions.get(id)
+}
+
+const httpServer = http.createServer(async (req, res) => {
+  // CORS para abrir desde cualquier origen
+  res.setHeader('Access-Control-Allow-Origin', '*')
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+  if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return }
+
+  if (req.url === '/' || req.url === '/index.html') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+    res.end(WEB_PAGE)
+    return
+  }
+  if (req.url === '/health') {
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({ status: 'ok', uptime: process.uptime(), bot: 'Botsito V4 Telegram' }))
+    return
+  }
+  if (req.url === '/api/info') {
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({
+      name: 'Botsito V4',
+      creator: 'Ache',
+      version: '4.0',
+      commands: '230+',
+      telegram: 'https://t.me/Botsito_V4_Ache_bot',
+    }))
+    return
+  }
+  if (req.url === '/api/chat' && req.method === 'POST') {
+    let body = ''
+    req.on('data', chunk => body += chunk)
+    req.on('end', async () => {
+      try {
+        const data = JSON.parse(body)
+        const message = (data.message || '').slice(0, 500)
+        const session = (data.session || 'default').slice(0, 50)
+        if (!message) {
+          res.writeHead(400, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ error: 'Empty message' }))
+          return
+        }
+        const history = getWebSession(session)
+        history.push({ role: 'user', content: message })
+        while (history.length > 20) history.shift()
+
+        const completion = await groq.chat.completions.create({
+          model: 'llama-3.3-70b-versatile',
+          temperature: 0.85, max_tokens: 400,
+          messages: [
+            { role: 'system', content: `Sos Botsito V4, bot colombiano con humor negro, creado por Ache. Estás respondiendo desde la web (no Telegram). Máximo 3 oraciones. Si te preguntan qué podés hacer, decí: "tengo 230+ comandos en Telegram: /shitest, /play, /imagen, /tarea, /analizarperfil y mucho más. Si querés probarlos andá a @Botsito_V4_Ache_bot en Telegram." Sin asteriscos ni markdown. Texto plano.` },
+            ...history,
+          ],
+        })
+        const reply = completion.choices[0]?.message?.content?.trim() || '🤔'
+        history.push({ role: 'assistant', content: reply })
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ reply }))
+      } catch (e) {
+        console.log('Web chat err:', e.message)
+        res.writeHead(500, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'Error procesando.' }))
+      }
+    })
+    return
+  }
+  res.writeHead(404)
+  res.end('Not found')
+})
+
 ;(async () => {
   console.log('🚀 Iniciando Botsito V4 — Telegram Edition...')
   if (process.env.DATABASE_URL) {
@@ -4364,8 +4772,11 @@ bot.catch((err) => {
     console.log('⚠️ Sin DATABASE_URL — corriendo sin persistencia')
   }
   console.log(`🎯 ${SHIT_TEST_SCENARIOS.length} shittests cargados`)
+  httpServer.listen(HTTP_PORT, () => {
+    console.log(`🌐 Web server en puerto ${HTTP_PORT} — http://localhost:${HTTP_PORT}`)
+  })
   bot.start({
-    allowed_updates: ['message', 'edited_message', 'callback_query', 'chat_member', 'my_chat_member'],
+    allowed_updates: ['message', 'edited_message', 'callback_query', 'chat_member', 'my_chat_member', 'inline_query'],
     onStart: (info) => {
       console.log(`✅ Bot @${info.username} conectado a Telegram`)
       console.log(`📱 Buscalo en Telegram y mandale /start`)
