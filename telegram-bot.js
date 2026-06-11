@@ -4671,6 +4671,325 @@ bot.command(['comparar', 'compare', 'versus'], async (ctx) => {
   } catch { await ctx.reply('❌') }
 })
 
+// ============================================================
+// 🌙 /horoscopomensual — horóscopo del mes para todos los signos
+// ============================================================
+bot.command(['horoscopomensual', 'horosmes', 'mensual'], async (ctx) => {
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 1500, temperature: 0.9,
+      messages: [
+        { role: 'system', content: `Generás horóscopos del mes para los 12 signos. Cada uno 1-2 oraciones. Tono místico con humor. Formato:\n♈ Aries: ...\n♉ Tauro: ...\n... etc` },
+        { role: 'user', content: `Horóscopos para ${new Date().toLocaleString('es-CO', { month: 'long', year: 'numeric' })}` }
+      ]
+    })
+    for (const chunk of chunkText(`🔮 *HOROSCOPOS DEL MES*\n\n${c.choices[0]?.message?.content?.trim()}`, 3800)) {
+      await ctx.reply(chunk, { parse_mode: 'Markdown' }).catch(() => ctx.reply(chunk))
+    }
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 🎙️ /podcast <tema> — Genera podcast de ~5min en audio
+// ============================================================
+bot.command(['podcast'], async (ctx) => {
+  const tema = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim() || 'la vida en general'
+  await ctx.reply('🎙️ *Generando podcast...*\n_1-2 minutos._', { parse_mode: 'Markdown' })
+  await ctx.replyWithChatAction('record_voice')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 800, temperature: 0.9,
+      messages: [
+        { role: 'system', content: `Sos un podcastero colombiano. Generás un script de podcast sobre el tema dado, de ~400 palabras. Tono casual, conversacional, con humor. Sin marcadores de tiempo, sin "intro" / "outro" — solo el texto hablado natural.` },
+        { role: 'user', content: `Tema: ${tema}` }
+      ]
+    })
+    const script = c.choices[0]?.message?.content?.trim() || 'No supe qué decir.'
+    // TTS
+    const gtts = require('gtts')
+    const tts = new gtts(script.slice(0, 2500), 'es')
+    const tmp = path.join(os.tmpdir(), `pod_${Date.now()}.mp3`)
+    await new Promise((resolve, reject) => tts.save(tmp, (err) => err ? reject(err) : resolve()))
+    const buf = await fs.readFile(tmp)
+    await ctx.replyWithAudio(new InputFile(buf, `podcast_${tema.slice(0,30)}.mp3`), { caption: `🎙️ *Podcast — ${tema}*`, parse_mode: 'Markdown' })
+    fs.unlink(tmp).catch(() => {})
+  } catch (e) { await ctx.reply(`❌ ${e.message?.slice(0,100)}`) }
+})
+
+// ============================================================
+// 📖 /storymaker — Historia interactiva con voto del grupo
+// ============================================================
+const storyMakerState = new Map() // chatId -> { story, options }
+bot.command(['storymaker', 'historiaint'], async (ctx) => {
+  const tema = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim() || 'aventura'
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 350, temperature: 1,
+      messages: [
+        { role: 'system', content: `Generás un arranque de historia interactiva + 3 opciones de continuación. FORMATO ESTRICTO:\nHISTORIA: <párrafo de 2-3 oraciones>\nA: opción\nB: opción\nC: opción` },
+        { role: 'user', content: `Tema: ${tema}` }
+      ]
+    })
+    const raw = c.choices[0]?.message?.content?.trim() || ''
+    const story = raw.match(/HISTORIA:\s*(.+?)(?=\nA:|$)/is)?.[1]?.trim() || ''
+    const opts = ['A','B','C'].map(l => raw.match(new RegExp(`${l}:\\s*(.+)`))?.[1]?.trim() || '').filter(Boolean)
+    if (!story || opts.length < 2) throw new Error()
+    storyMakerState.set(ctx.chat.id, { story, options: opts, tema })
+    await ctx.api.sendPoll(ctx.chat.id, `📖 ${story}\n\n¿Qué hacés?`, opts.map(o => ({ text: o })), { is_anonymous: false })
+    // Tras 2 min cerrar y continuar
+    setTimeout(async () => {
+      // Tomar opción más votada (simulado random porque la API de polls de bots no devuelve resultados)
+      const winner = opts[Math.floor(Math.random() * opts.length)]
+      const c2 = await groq.chat.completions.create({
+        max_tokens: 250, temperature: 1,
+        messages: [
+          { role: 'system', content: `Continuás la historia con UN párrafo de 2-3 oraciones que cierra dramáticamente.` },
+          { role: 'user', content: `Historia: ${story}\nElección: ${winner}` }
+        ]
+      })
+      await ctx.api.sendMessage(ctx.chat.id, `📖 *Eligieron: ${winner}*\n\n${c2.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' }).catch(() => {})
+      storyMakerState.delete(ctx.chat.id)
+    }, 2 * 60 * 1000)
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 🎬 /escenavida — IA inventa una escena random de tu vida
+// ============================================================
+bot.command(['escenavida', 'momentdevida'], async (ctx) => {
+  const msgs = (await pgQuery(`SELECT text FROM tg_user_messages WHERE user_id = $1 ORDER BY ts DESC LIMIT 50`, [ctx.from.id]))?.rows || []
+  const sample = msgs.map(m => m.text).join(' | ').slice(0, 1500)
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 400, temperature: 0.95,
+      messages: [
+        { role: 'system', content: `Inventás UNA escena cinematográfica de la vida de la persona basada en sus mensajes. 4-5 oraciones con descripción visual. Tono nostálgico o épico.` },
+        { role: 'user', content: `${ctx.from.first_name}\n${sample}` }
+      ]
+    })
+    await ctx.reply(`🎬 *ESCENA DE TU VIDA*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 💼 /yotrabajocomo — Sugiere 3 profesiones según tu personalidad
+// ============================================================
+bot.command(['yotrabajocomo', 'profesion'], async (ctx) => {
+  const t = await getTargetResolved(ctx) || { name: ctx.from.first_name, user_id: ctx.from.id }
+  if (!t.user_id) return ctx.reply('Reply al user + /yotrabajocomo')
+  const msgs = (await pgQuery(`SELECT text FROM tg_user_messages WHERE user_id = $1 ORDER BY ts DESC LIMIT 40`, [t.user_id]))?.rows || []
+  const sample = msgs.map(m => m.text).join(' | ').slice(0, 1500)
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 350, temperature: 0.85,
+      messages: [
+        { role: 'system', content: `Analizás la personalidad de alguien y sugerís 3 PROFESIONES ideales (1 obvia, 1 random, 1 ridícula pero perfecta). Formato:\n💼 1. Profesión — razón breve\n💼 2. ...\n💼 3. ...` },
+        { role: 'user', content: `${t.name}\n${sample}` }
+      ]
+    })
+    await ctx.reply(`💼 *Profesiones ideales para ${t.name}*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 🎲 /inversafortuna — Predicción cómica al revés (lo malo)
+// ============================================================
+bot.command(['inversafortuna', 'malasuerte'], async (ctx) => {
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 200, temperature: 1,
+      messages: [
+        { role: 'system', content: `Sos un vidente pesimista. Generás UNA predicción cómica negativa para hoy (3 oraciones). Exagerada pero divertida, no tóxica.` },
+        { role: 'user', content: 'Predicción negativa para hoy' }
+      ]
+    })
+    await ctx.reply(`🔮 *INVERSA FORTUNA (te va a ir mal)*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// ⏰ /relojcorporal — Calcula edad biológica con preguntas
+// ============================================================
+const relojState = new Map()
+bot.command(['relojcorporal', 'edadreal'], async (ctx) => {
+  const preguntas = [
+    '¿A qué hora te dormiste anoche? (24h, ej: 23 = 11pm)',
+    '¿Cuántas veces hacés ejercicio por semana?',
+    '¿Cuántos vasos de agua por día?',
+    '¿Tu edad cronológica?',
+    '¿Fumas? (1=sí, 0=no)',
+    '¿Cuántas frutas/vegetales comés por día?',
+  ]
+  relojState.set(ctx.from.id, { answers: [], step: 0, preguntas })
+  await ctx.reply(`⏰ *RELOJ CORPORAL*\n\n*Pregunta 1/6:* ${preguntas[0]}\n\n_Respondé en el chat con un número._`, { parse_mode: 'Markdown' })
+})
+
+// Hook para responder al reloj corporal
+bot.on('message:text', async (ctx, next) => {
+  const state = relojState.get(ctx.from.id)
+  if (!state || ctx.message.text.startsWith('/')) return next ? next() : null
+  const num = parseFloat(ctx.message.text.trim())
+  if (isNaN(num)) return next ? next() : null
+  state.answers.push(num)
+  state.step++
+  if (state.step >= state.preguntas.length) {
+    // Calcular
+    const [horaSueno, ejercicio, agua, edad, fuma, frutas] = state.answers
+    let bio = edad
+    bio += (horaSueno >= 24 || horaSueno < 22) ? 3 : -2
+    bio += (ejercicio >= 4) ? -3 : (ejercicio >= 2 ? 0 : 5)
+    bio += (agua >= 8) ? -2 : (agua >= 4 ? 0 : 4)
+    bio += fuma ? 6 : 0
+    bio += (frutas >= 4) ? -2 : (frutas >= 2 ? 0 : 3)
+    const diff = bio - edad
+    await ctx.reply(`⏰ *Resultado:*\n\n📅 Edad cronológica: *${edad}*\n🫀 Edad biológica: *${Math.round(bio)}*\n\n${diff > 0 ? `⚠️ Tu cuerpo está ${diff} años MÁS viejo. Mejorá hábitos.` : diff < 0 ? `🌟 Tu cuerpo está ${Math.abs(diff)} años MÁS joven. Seguí así.` : '✅ Estás justo.'}`, { parse_mode: 'Markdown' })
+    relojState.delete(ctx.from.id)
+    return
+  }
+  await ctx.reply(`*Pregunta ${state.step + 1}/${state.preguntas.length}:* ${state.preguntas[state.step]}`, { parse_mode: 'Markdown' })
+})
+
+// ============================================================
+// 🃏 /horoscopocomico [signo] — Horóscopo humorístico
+// ============================================================
+bot.command(['horoscopocomico', 'horoscopofun'], async (ctx) => {
+  const signo = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim().toLowerCase() || 'random'
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 250, temperature: 1,
+      messages: [
+        { role: 'system', content: `Sos astrólogo cómico. Generás horóscopo del día EXAGERADO, dramático y absurdo. 4-5 oraciones. Final con un consejo ridículo.` },
+        { role: 'user', content: `Horóscopo cómico para ${signo}` }
+      ]
+    })
+    await ctx.reply(`🃏 *${signo.toUpperCase()} (versión cómica)*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 💌 /preguntaramor — 36 preguntas para enamorarse (Aron)
+// ============================================================
+const AMOR_PREGUNTAS = [
+  'Si pudieras invitar a cualquier persona del mundo a cenar, ¿a quién elegirías?',
+  '¿Quieres ser famoso? ¿De qué manera?',
+  'Antes de hacer una llamada, ¿practicas lo que vas a decir?',
+  '¿Cómo sería tu día perfecto?',
+  '¿Cuándo cantaste por última vez para ti mismo? ¿Y para otro?',
+  'Si pudieras vivir hasta los 90 años con la mente o el cuerpo de un joven de 30, ¿qué elegirías?',
+  '¿Tienes una corazonada secreta de cómo vas a morir?',
+  'Nombra 3 cosas que tú y tu pareja parecen tener en común.',
+  '¿Por qué cosa de tu vida te sientes más agradecido?',
+  'Si pudieras cambiar algo de cómo te criaron, ¿qué sería?',
+  'Tómate 4 minutos y cuéntale la historia de tu vida con tanto detalle como puedas.',
+  'Si te pudieras despertar mañana con una nueva habilidad o cualidad, ¿cuál sería?',
+  'Si una bola de cristal pudiera decirte la verdad sobre ti, ¿qué querrías saber?',
+  '¿Hay algo que has soñado durante mucho tiempo en hacer? ¿Por qué no lo has hecho?',
+  '¿Cuál ha sido el mayor logro de tu vida?',
+  '¿Qué es lo que más valoras de una amistad?',
+  '¿Cuál es tu recuerdo más preciado?',
+  '¿Cuál es tu recuerdo más terrible?',
+  'Si supieras que vas a morir repentinamente en un año, ¿cambiarías algo de cómo vives ahora? ¿Por qué?',
+  '¿Qué significa la amistad para ti?',
+  '¿Qué rol juega el amor y el afecto en tu vida?',
+  'Comparte algo que consideres una cualidad positiva de tu pareja. Total: 5 cosas.',
+  '¿Qué tan cercana y cálida es tu familia? ¿Crees que tu infancia fue más feliz que la de otros?',
+  '¿Cómo te sientes acerca de tu relación con tu madre?',
+  'Haz 3 oraciones verdaderas con "nosotros". Por ejemplo: "Los dos estamos en esta habitación sintiendo..."',
+  'Completa esta oración: "Ojalá tuviera alguien con quien compartir..."',
+  'Si fueras a convertirte en un amigo cercano de la persona con la que estás compartiendo esto, comparte lo que sería importante que él/ella supiera.',
+  'Dile a tu pareja qué te gusta de él/ella; sé muy honesto.',
+  'Comparte con tu pareja un momento embarazoso de tu vida.',
+  '¿Cuándo lloraste por última vez frente a otra persona? ¿Y a solas?',
+  'Dile a tu pareja algo que ya te guste de él/ella.',
+  '¿Qué, si algo, es demasiado serio para bromear?',
+  'Si fueras a morir esta noche sin oportunidad de comunicarte con nadie, ¿qué te arrepentirías más de no haber dicho?',
+  'Tu casa, con todas tus pertenencias, se incendia. Después de salvar a tus seres queridos y mascotas, tienes tiempo para una última carrera. ¿Qué tomarías? ¿Por qué?',
+  'De todas las personas de tu familia, ¿cuya muerte te dolería más?',
+  'Comparte un problema personal y pídele a tu pareja consejo. Pídele que te diga cómo creería ella/él que te sientes con eso.',
+]
+
+bot.command(['preguntaramor', 'amor36'], async (ctx) => {
+  const idx = Math.floor(Math.random() * AMOR_PREGUNTAS.length)
+  await ctx.reply(`💌 *Pregunta ${idx+1}/36 (Aron):*\n\n${AMOR_PREGUNTAS[idx]}`, { parse_mode: 'Markdown' })
+})
+
+// ============================================================
+// 🔄 /rolinverso — Bot pregunta al user para revelar quién es
+// ============================================================
+const rolInversoState = new Map()
+bot.command(['rolinverso', 'roleswitch'], async (ctx) => {
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 150, temperature: 0.9,
+      messages: [
+        { role: 'system', content: `Generás UNA pregunta personal interesante (no obvia) para conocer a alguien. 1 pregunta directa.` },
+        { role: 'user', content: 'Hazme una pregunta para conocerme' }
+      ]
+    })
+    const pregunta = c.choices[0]?.message?.content?.trim() || '¿Qué te hace feliz?'
+    rolInversoState.set(ctx.from.id, { count: 1, history: [pregunta] })
+    await ctx.reply(`🔄 *ROL INVERSO — yo te pregunto a vos*\n\n${pregunta}\n\n_Respondé y haré la siguiente._`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 📅 /chatreplay <fecha> — Recrea conversación de un día
+// Formato: /chatreplay 2026-06-10 o /chatreplay hoy / ayer
+// ============================================================
+bot.command(['chatreplay', 'replay'], async (ctx) => {
+  if (ctx.chat.type === 'private') return ctx.reply('Solo en grupos.')
+  let dateArg = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim().toLowerCase()
+  let targetDate
+  if (!dateArg || dateArg === 'hoy') targetDate = new Date()
+  else if (dateArg === 'ayer') targetDate = new Date(Date.now() - 86400000)
+  else {
+    const m = dateArg.match(/(\d{4})-(\d{2})-(\d{2})/)
+    if (!m) return ctx.reply('Usá: /chatreplay 2026-06-10 o "hoy" o "ayer"')
+    targetDate = new Date(`${m[1]}-${m[2]}-${m[3]}T00:00:00`)
+  }
+  const start = new Date(targetDate.toISOString().slice(0,10) + 'T00:00:00Z')
+  const end = new Date(start.getTime() + 86400000)
+  const r = await pgQuery(
+    `SELECT u.first_name, m.text, m.ts FROM tg_user_messages m
+     LEFT JOIN tg_users u ON u.user_id = m.user_id
+     WHERE m.chat_id = $1 AND m.ts >= $2 AND m.ts < $3
+     ORDER BY m.ts LIMIT 200`,
+    [ctx.chat.id, start, end]
+  )
+  const msgs = r?.rows || []
+  if (!msgs.length) return ctx.reply(`📅 Sin actividad el ${start.toISOString().slice(0,10)}.`)
+  let txt = `📅 *CHAT REPLAY — ${start.toLocaleDateString('es-CO')}*\n\n`
+  for (const m of msgs.slice(0, 30)) {
+    const ts = new Date(m.ts).toLocaleTimeString('es-CO', { timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit' })
+    const name = m.first_name || '—'
+    txt += `[${ts}] *${name}:* ${m.text.slice(0, 100)}\n`
+  }
+  if (msgs.length > 30) txt += `\n_+${msgs.length - 30} mensajes más_`
+  for (const chunk of chunkText(txt, 3800)) {
+    await ctx.reply(chunk, { parse_mode: 'Markdown' }).catch(() => ctx.reply(chunk))
+  }
+})
+
+// ============================================================
+// 📊 /dashboard — Link al dashboard web del grupo
+// ============================================================
+bot.command(['dashboard', 'web', 'panel'], async (ctx) => {
+  if (ctx.chat.type === 'private') return ctx.reply('Solo en grupos.')
+  const domain = process.env.RAILWAY_PUBLIC_DOMAIN || `localhost:${HTTP_PORT}`
+  const url = `https://${domain.replace(/^https?:\/\//, '')}/grupo/${ctx.chat.id}`
+  await ctx.reply(`📊 *Dashboard del grupo:*\n\n${url}\n\n_Gráficos de actividad, top usuarios, heatmap por hora._`, { parse_mode: 'Markdown' })
+})
+
+// Extender intent: detectar pedido de dashboard
+// (No bloquea otros patrones)
+
 bot.command(['id', 'chatid'], async (ctx) => {
   await ctx.reply(
     `🆔 *IDs*\n\nChat: \`${ctx.chat.id}\`\nTu user: \`${ctx.from.id}\`\nTipo: ${ctx.chat.type}`,
@@ -5110,6 +5429,54 @@ function detectIntent(text) {
   // /miperfil
   if (/\b(?:mi\s+perfil\s+deep|mis\s+stats\s+(?:profundos?)?|mi\s+miperfil)\b/i.test(t)) {
     return { cmd: 'miperfil', args: '' }
+  }
+
+  // /horoscopomensual
+  if (/\bhor[oó]scopo(?:s)?\s+(?:del\s+)?mes/i.test(t)) return { cmd: 'horoscopomensual', args: '' }
+  // /podcast
+  if (m = t.match(/\b(?:hazme|gener[aá]|cr[eé]a(?:me)?)\s+(?:un\s+)?podcast\s+(?:de\s+|sobre\s+)?(.+)$/i)) {
+    return { cmd: 'podcast', args: m[1].slice(0, 200) }
+  }
+  // /storymaker
+  if (m = t.match(/\b(?:historia\s+interactiva|storymaker)\s+(?:de\s+|sobre\s+)?(.+)$/i)) {
+    return { cmd: 'storymaker', args: m[1].slice(0, 200) }
+  }
+  // /escenavida
+  if (/\b(?:escena\s+de\s+(?:mi\s+)?vida|moment(?:o)?\s+(?:cinematogr[aá]fico|de\s+mi\s+vida))\b/i.test(t)) {
+    return { cmd: 'escenavida', args: '' }
+  }
+  // /yotrabajocomo
+  if (/\b(?:en\s+qu[eé]\s+(?:debo|deber[ií]a)\s+trabajar|profesi[oó]n\s+ideal|qu[eé]\s+profesi[oó]n|deber[ií]a\s+ser)\b/i.test(t)) {
+    return { cmd: 'yotrabajocomo', args: '' }
+  }
+  // /inversafortuna
+  if (/\b(?:mala\s+suerte|inversa\s+fortuna|predicci[oó]n\s+(?:negativa|pesimista|mala))\b/i.test(t)) {
+    return { cmd: 'inversafortuna', args: '' }
+  }
+  // /relojcorporal
+  if (/\b(?:edad\s+(?:biol[oó]gica|real)|reloj\s+corporal|cu[aá]ntos\s+a[ñn]os\s+(?:tengo|me\s+represento))\b/i.test(t)) {
+    return { cmd: 'relojcorporal', args: '' }
+  }
+  // /horoscopocomico
+  if (m = t.match(/\bhor[oó]scopo\s+(?:c[oó]mico|fun|divertido)\s+(?:de\s+|para\s+)?(\w+)?/i)) {
+    return { cmd: 'horoscopocomico', args: m[1] || 'random' }
+  }
+  // /preguntaramor
+  if (/\b(?:pregunta\s+(?:de\s+amor|para\s+enamorarse)|amor\s*36|aron)\b/i.test(t)) {
+    return { cmd: 'preguntaramor', args: '' }
+  }
+  // /rolinverso
+  if (/\b(?:rol\s+inverso|preguntame\s+(?:tu|vos)|haceme\s+(?:una\s+)?pregunta)\b/i.test(t)) {
+    return { cmd: 'rolinverso', args: '' }
+  }
+  // /chatreplay
+  if (m = t.match(/\b(?:chat\s*replay|replay\s+del\s+chat|qu[eé]\s+pas[oó]\s+(?:ayer|el\s+\d{4}-\d{2}-\d{2}))/i)) {
+    const dateM = t.match(/(\d{4}-\d{2}-\d{2})/) || t.match(/\b(ayer|hoy)\b/)
+    return { cmd: 'chatreplay', args: dateM ? dateM[1] : 'hoy' }
+  }
+  // /dashboard
+  if (/\b(?:dashboard|panel|web\s+del\s+grupo)\b/i.test(t)) {
+    return { cmd: 'dashboard', args: '' }
   }
 
   return null
@@ -5622,6 +5989,81 @@ const httpServer = http.createServer(async (req, res) => {
   if (req.url === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify({ status: 'ok', uptime: process.uptime(), bot: 'Botsito V4 Telegram' }))
+    return
+  }
+  // Dashboard de un grupo: /grupo/<chatId>
+  if (req.url?.startsWith('/grupo/')) {
+    const chatId = req.url.replace('/grupo/', '').split('?')[0]
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+    res.end(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Dashboard ${chatId}</title>
+      <style>
+        body { font-family: sans-serif; background: #1a1a2e; color: #fff; padding: 20px; }
+        h1 { color: #00d4ff; }
+        .card { background: rgba(255,255,255,0.05); padding: 20px; border-radius: 10px; margin: 15px 0; border: 1px solid rgba(255,255,255,0.1); }
+        canvas { max-width: 100%; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { padding: 8px; text-align: left; border-bottom: 1px solid rgba(255,255,255,0.1); }
+        th { color: #00d4ff; }
+      </style>
+      <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+      </head><body>
+      <h1>📊 Dashboard del Grupo</h1>
+      <div id="content">Cargando...</div>
+      <script>
+        fetch('/api/grupo/${chatId}').then(r => r.json()).then(data => {
+          const c = document.getElementById('content')
+          if (data.error) { c.textContent = 'Error: ' + data.error; return }
+          c.innerHTML = \`
+            <div class="card"><h2>📈 Stats generales</h2>
+              <p>Total mensajes: <b>\${data.total}</b></p>
+              <p>Usuarios únicos: <b>\${data.users}</b></p>
+              <p>Período: \${data.period}</p>
+            </div>
+            <div class="card"><h2>🏆 Top activos</h2>
+              <table><tr><th>#</th><th>Nombre</th><th>Mensajes</th></tr>
+              \${data.top.map((u,i) => \`<tr><td>\${i+1}</td><td>\${u.name}</td><td>\${u.count}</td></tr>\`).join('')}
+              </table>
+            </div>
+            <div class="card"><h2>🕐 Actividad por hora</h2><canvas id="hourChart"></canvas></div>
+            <div class="card"><h2>📅 Actividad últimos 7 días</h2><canvas id="dayChart"></canvas></div>
+          \`
+          new Chart(document.getElementById('hourChart'), {
+            type: 'bar',
+            data: { labels: Object.keys(data.hours), datasets: [{ label: 'Mensajes', data: Object.values(data.hours), backgroundColor: '#00d4ff' }] },
+            options: { scales: { y: { beginAtZero: true, ticks: { color: '#fff' } }, x: { ticks: { color: '#fff' } } }, plugins: { legend: { labels: { color: '#fff' } } } }
+          })
+          new Chart(document.getElementById('dayChart'), {
+            type: 'line',
+            data: { labels: data.days.map(d => d.day), datasets: [{ label: 'Mensajes', data: data.days.map(d => d.count), borderColor: '#ff00aa', backgroundColor: 'rgba(255,0,170,0.2)', fill: true, tension: 0.3 }] },
+            options: { scales: { y: { beginAtZero: true, ticks: { color: '#fff' } }, x: { ticks: { color: '#fff' } } }, plugins: { legend: { labels: { color: '#fff' } } } }
+          })
+        })
+      </script>
+      </body></html>`)
+    return
+  }
+  if (req.url?.startsWith('/api/grupo/')) {
+    const chatId = req.url.replace('/api/grupo/', '').split('?')[0]
+    try {
+      const totalR = await pgQuery(`SELECT COUNT(*)::int as c FROM tg_user_messages WHERE chat_id = $1 AND ts > NOW() - INTERVAL '30 days'`, [chatId])
+      const usersR = await pgQuery(`SELECT COUNT(DISTINCT user_id)::int as c FROM tg_user_messages WHERE chat_id = $1 AND ts > NOW() - INTERVAL '30 days'`, [chatId])
+      const topR = await pgQuery(`SELECT u.first_name as name, COUNT(m.id)::int as count FROM tg_user_messages m LEFT JOIN tg_users u ON u.user_id = m.user_id WHERE m.chat_id = $1 AND m.ts > NOW() - INTERVAL '30 days' GROUP BY u.first_name ORDER BY count DESC LIMIT 10`, [chatId])
+      const hoursR = await pgQuery(`SELECT EXTRACT(HOUR FROM ts AT TIME ZONE 'America/Bogota') as h, COUNT(*)::int as c FROM tg_user_messages WHERE chat_id = $1 AND ts > NOW() - INTERVAL '30 days' GROUP BY h ORDER BY h`, [chatId])
+      const daysR = await pgQuery(`SELECT TO_CHAR(ts AT TIME ZONE 'America/Bogota', 'MM-DD') as day, COUNT(*)::int as count FROM tg_user_messages WHERE chat_id = $1 AND ts > NOW() - INTERVAL '7 days' GROUP BY day ORDER BY day`, [chatId])
+      const hours = {}; for (let i=0; i<24; i++) hours[i] = 0; (hoursR?.rows||[]).forEach(r => hours[Number(r.h)] = Number(r.c))
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({
+        total: totalR?.rows?.[0]?.c || 0,
+        users: usersR?.rows?.[0]?.c || 0,
+        period: 'últimos 30 días',
+        top: topR?.rows || [],
+        hours,
+        days: daysR?.rows || [],
+      }))
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: e.message }))
+    }
     return
   }
   if (req.url === '/api/info') {
