@@ -1084,6 +1084,7 @@ bot.command(['tarea', 'resolver', 'examen'], async (ctx) => {
     }
     const sysP = `Profesor universitario. Resolvé este enunciado con procedimiento paso a paso, en español. Si es cálculo, mostrá pasos. Claro y completo.`
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 2500, temperature: 0.3,
       messages: [
         { role: 'system', content: sysP },
@@ -1118,6 +1119,7 @@ bot.command(['horoscopo', 'horoscope'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 250, temperature: 0.95,
       messages: [
         { role: 'system', content: 'Astrólogo místico colombiano con humor. Generá un horóscopo del día, 3-4 oraciones, con tono dramático y un consejo final. Sin advertir que es ficticio.' },
@@ -1134,6 +1136,7 @@ bot.command(['motivacion', 'motivar'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 250, temperature: 0.9,
       messages: [
         { role: 'system', content: 'Motivador colombiano directo. Generá un mensaje motivacional CORTO (2-4 oraciones máximo) potente y sin cursilería. Termina con emoji.' },
@@ -1149,6 +1152,7 @@ async function quickAI(ctx, prompt, emoji = '💡') {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 200, temperature: 0.95,
       messages: [{ role: 'user', content: prompt }]
     })
@@ -1221,6 +1225,7 @@ bot.command(['resumen', 'summarize'], async (ctx) => {
   const transcript = buf.slice(-30).map(m => `${m.author}: ${m.text}`).join('\n')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 400, temperature: 0.7,
       messages: [
         { role: 'system', content: 'Resumes conversaciones de grupo. Sacá los puntos clave, drama si hay, y un titular gracioso. Máximo 4 puntos + 1 titular. Español colombiano.' },
@@ -1444,6 +1449,7 @@ async function handleCodigo(ctx, rawArg = '') {
       // Quitar prefijos para sacar la consulta real
       const query = arg.replace(/^(?:expl[ií]ca(?:me|nos)?|c[oó]mo\s+(?:funcionas|trabajas|est[aá]s\s+hecho|haces\s+\w+|m[ií]rate)|qu[eé]\s+hace)\s*/i, '').trim() || 'cómo funciona el bot en general'
       const c = await groq.chat.completions.create({
+        model: 'llama-3.3-70b-versatile',
         max_tokens: 800, temperature: 0.4,
         messages: [
           { role: 'system', content: `Sos Botsito V4 (creado por Ache). Explicás tu propio código de manera CLARA, didáctica y honesta. Usás un tono cercano, en español colombiano. Si te preguntan cómo funcionás en general, das un resumen ALTO: qué módulos usás (grammy, groq, postgres), qué hace cada comando, etc. Máximo 10 oraciones.` },
@@ -1562,6 +1568,7 @@ bot.command(['quien', 'sabes', 'conoces'], async (ctx) => {
   // Resumir con IA
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 400, temperature: 0.85,
       messages: [
         { role: 'system', content: `Sos Botsito V4. Te dan info de un usuario. Hacés un resumen vivaz, con humor, de quién es esa persona. Máximo 5 oraciones.` },
@@ -1691,12 +1698,19 @@ const INTERACCIONES = {
 
 for (const [cmd, def] of Object.entries(INTERACCIONES)) {
   bot.command(cmd, async (ctx) => {
-    const t = getTarget(ctx)
+    // Permite target sin user_id (sólo @username) — útil para users que nunca hablaron
+    let t = getTarget(ctx)
+    if (!t) {
+      const text = ctx.message.text || ''
+      const m = text.match(/@(\w{3,32})/)
+      if (m) t = { user_id: null, username: m[1], name: '@' + m[1] }
+    }
     if (!t) return ctx.reply(`Reply al usuario o @username + /${cmd}`)
     const senderName = ctx.from.first_name || 'alguien'
+    const targetDisplay = t.name?.startsWith('@') ? t.name : (t.username ? '@' + t.username : t.name)
     const frase = def.frases[Math.floor(Math.random() * def.frases.length)]
       .replace('{s}', `*${senderName}*`)
-      .replace('{t}', `*${t.name}*`)
+      .replace('{t}', `*${targetDisplay}*`)
     await ctx.reply(`${def.emoji} ${frase}`, { parse_mode: 'Markdown' })
   })
 }
@@ -1768,6 +1782,7 @@ bot.command(['hablarcomo', 'imitar'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 250, temperature: 0.95,
       messages: [
         { role: 'system', content: `Imitás el estilo de escritura de alguien. Te paso una muestra de sus mensajes. Generás UN mensaje en SU estilo (vocabulario, ritmo, errores de tipeo, modismos). Sin avisar que es imitación.` },
@@ -1849,6 +1864,7 @@ bot.command(['clima', 'climadelchat'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 250, temperature: 0.9,
       messages: [
         { role: 'system', content: `Sos un meteorólogo del chat. Te dan los últimos mensajes y describís el "clima" emocional del grupo de forma poética y divertida (tormenta de drama, brisa de risas, etc). Máximo 4 oraciones. Terminá con un pronóstico para las próximas horas.` },
@@ -1943,6 +1959,7 @@ bot.command(['analizar', 'analyze', 'analizame'], async (ctx) => {
   const sample = msgs.map(m => m.text).join('\n').slice(0, 2500)
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 500, temperature: 0.8,
       messages: [
         { role: 'system', content: `Sos un analista de personalidad. Te dan mensajes de alguien. Hacés un análisis profundo con humor: rasgos detectados, fortalezas, debilidades, vibe general. Sin moralizar. Máximo 6 oraciones.` },
@@ -1959,6 +1976,7 @@ bot.command(['insulto', 'roastear'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 200, temperature: 1,
       messages: [
         { role: 'system', content: `Generás UN insulto creativo y gracioso. Sin tocar familia, sexualidad, raza, religión. Solo carácter/decisiones. 1-2 oraciones. Directo.` },
@@ -1974,6 +1992,7 @@ bot.command(['elogio', 'piropo2'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 200, temperature: 0.95,
       messages: [
         { role: 'system', content: `Generás UN elogio sincero y caliente para alguien. 1-2 oraciones. Tono colombiano coqueto.` },
@@ -1992,6 +2011,7 @@ bot.command(['historia', 'story'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 600, temperature: 1,
       messages: [
         { role: 'system', content: `Inventás UNA historia corta, dramática y graciosa con los personajes que te paso. Máximo 8 oraciones. Final inesperado.` },
@@ -2013,6 +2033,7 @@ bot.command(['confesar', 'confession'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 150, temperature: 1,
       messages: [
         { role: 'system', content: `Inventás UN secreto gracioso, vergonzoso pero inocente, sobre la persona. 1-2 oraciones. Sin temas serios.` },
@@ -2031,6 +2052,7 @@ bot.command(['predecir', 'prediccion'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 300, temperature: 1,
       messages: [
         { role: 'system', content: `Sos un vidente. Te dan los últimos mensajes y predecís lo que va a pasar en este grupo: 3 predicciones cortas, con humor.` },
@@ -2049,6 +2071,7 @@ bot.command(['terapia', 'therapy'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 500, temperature: 0.9,
       messages: [
         { role: 'system', content: `Sos un psicólogo grupal con humor negro. Diagnosticás al grupo basándote en sus mensajes: traumas colectivos, patrones, recomendación final. Máximo 6 oraciones. Sin moralizar.` },
@@ -2059,30 +2082,208 @@ bot.command(['terapia', 'therapy'], async (ctx) => {
   } catch { await ctx.reply('❌') }
 })
 
-// ── /landing [descripción] — Genera landing page HTML ──
+// ── /landing [descripción] — Genera landing page HTML PRO ──
+// Devuelve: ZIP con index.html + styles.css + script.js + README.md
 bot.command(['landing', 'web', 'pagina', 'webify'], async (ctx) => {
   const desc = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
-  if (!desc) return ctx.reply('🎨 Usá: /landing <descripción>\n\nEj: /landing peluquería en Cali, moderna, azul y blanco')
-  await ctx.reply('🎨 *Generando landing page...*\n_30-60 segundos._', { parse_mode: 'Markdown' })
+  if (!desc) return ctx.reply('🎨 Usá: /landing <descripción>\n\nEj: /landing peluquería en Cali, moderna, azul y blanco, 3 servicios principales')
+  await ctx.reply('🎨 *Generando landing page profesional...*\n_1-2 minutos. Devuelvo un ZIP completo._', { parse_mode: 'Markdown' })
+
   try {
-    const c = await groq.chat.completions.create({
+    // ── 1. Generar HTML estructural ──
+    const htmlC = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
-      max_tokens: 3500, temperature: 0.7,
+      max_tokens: 4000, temperature: 0.7,
       messages: [
-        { role: 'system', content: `Sos un developer frontend. Generás una landing page COMPLETA en UN SOLO archivo HTML (con <style> y <script> inline). Diseño moderno, responsive, con animaciones sutiles CSS. Incluí: navbar, hero con CTA, 3 features, 2 testimonios, footer. Devolvé SOLO el HTML, sin explicar, sin markdown.` },
-        { role: 'user', content: `Descripción: ${desc}` }
+        { role: 'system', content: `Sos un developer senior frontend. Generás el HTML COMPLETO de una landing page profesional. ESTRUCTURA OBLIGATORIA:
+1. <head> con: meta tags SEO completos, favicon emoji, fuentes Google (Inter o Poppins), link a styles.css y script.js
+2. <body> con:
+   - <nav> sticky con logo + 5 links + CTA button
+   - <section id="hero"> hero con título grande, subtítulo, 2 CTAs, hero image/illustration
+   - <section id="features"> 6 features con icono (emoji), título, descripción
+   - <section id="about"> sobre el proyecto con 2 columnas (texto + imagen)
+   - <section id="testimonials"> 3 testimonios con avatar (placeholder), nombre, cargo, comentario
+   - <section id="pricing"> 3 planes con precio, lista de features, CTA
+   - <section id="faq"> 5 preguntas frecuentes (acordeón)
+   - <section id="contact"> formulario completo
+   - <footer> con 4 columnas, links sociales, copyright
+TODOS los textos en español, profesional pero cercano. Usá Tailwind-like classes para layout (.container .grid .flex etc).
+Devolvé SOLO el HTML, sin markdown ni explicaciones.` },
+        { role: 'user', content: `Negocio/proyecto: ${desc}` }
       ]
     })
-    let html = c.choices[0]?.message?.content?.trim() || ''
+    let html = htmlC.choices[0]?.message?.content?.trim() || ''
     html = html.replace(/^```html\s*/i, '').replace(/```\s*$/, '').trim()
-    if (!html.includes('<html')) html = `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Landing</title></head><body>${html}</body></html>`
-    await ctx.replyWithDocument(new InputFile(Buffer.from(html, 'utf8'), 'landing.html'), {
-      caption: `🎨 *Landing page:* ${desc.slice(0,100)}\n\n_Descargá y abrí en tu navegador._`,
+    if (!html.includes('<html')) html = `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"></head><body>${html}</body></html>`
+    // Asegurar links a styles.css y script.js
+    if (!html.includes('styles.css')) html = html.replace('</head>', '<link rel="stylesheet" href="styles.css"></head>')
+    if (!html.includes('script.js')) html = html.replace('</body>', '<script src="script.js"></script></body>')
+
+    // ── 2. Generar CSS moderno ──
+    const cssC = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
+      max_tokens: 3000, temperature: 0.6,
+      messages: [
+        { role: 'system', content: `Generás un styles.css MODERNO y PROFESIONAL. INCLUÍ:
+- Variables CSS para colores (--primary, --secondary, --text, --bg, etc)
+- Reset moderno (* { box-sizing, margin, padding 0 })
+- Tipografía con Inter/Poppins
+- Hero con gradient sutil, padding amplio
+- Navbar fijo con blur backdrop
+- Cards con sombras suaves, hover scale + shadow grande
+- Botones con gradient, hover smooth
+- Grid 3x2 features responsive
+- Animaciones CSS: fade-in al scroll, hover effects
+- Mobile-first responsive (max-width 768px breakpoint)
+- Modo oscuro automático con @media (prefers-color-scheme)
+- Smooth scroll
+Devolvé SOLO CSS, sin markdown.` },
+        { role: 'user', content: `Para una landing de: ${desc}` }
+      ]
+    })
+    let css = cssC.choices[0]?.message?.content?.trim() || ''
+    css = css.replace(/^```css\s*/i, '').replace(/```\s*$/, '').trim()
+
+    // ── 3. Generar JS interactivo ──
+    const jsC = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
+      max_tokens: 2000, temperature: 0.5,
+      messages: [
+        { role: 'system', content: `Generás un script.js que añade interactividad a una landing:
+- Mobile menu toggle
+- Smooth scroll a anchors
+- FAQ acordeón
+- Animación al scroll (IntersectionObserver) - elements get .visible class
+- Form validation básico
+- Toast notification al enviar form (sin backend, solo demo)
+- Scroll-to-top button que aparece después de 300px
+SIN dependencias externas, vanilla JS moderno (ES6+). Devolvé SOLO JS.` },
+        { role: 'user', content: `Para landing de: ${desc}` }
+      ]
+    })
+    let js = jsC.choices[0]?.message?.content?.trim() || ''
+    js = js.replace(/^```(?:js|javascript)?\s*/i, '').replace(/```\s*$/, '').trim()
+
+    // ── 4. README explicando todo ──
+    const readme = `# 🎨 Landing Page — ${desc.slice(0, 80)}
+
+Generada por **Botsito V4** con IA.
+
+## 📂 Archivos
+
+\`\`\`
+landing/
+├── index.html      ← Página principal (HTML semántico)
+├── styles.css      ← Estilos modernos + responsive + dark mode
+├── script.js       ← Interactividad (mobile menu, scroll, FAQ, form)
+└── README.md       ← Este archivo
+\`\`\`
+
+## 🚀 Cómo verla LOCAL (5 segundos)
+
+1. Descomprimí el ZIP
+2. Doble click en \`index.html\`
+3. Listo, abre en tu navegador
+
+O con un server local (recomendado para JS):
+
+\`\`\`bash
+# Si tenés Python:
+cd landing/
+python -m http.server 8080
+# Abrí: http://localhost:8080
+
+# Si tenés Node.js:
+npx serve .
+\`\`\`
+
+## ✏️ Cómo editarla
+
+### Cambiar TEXTO
+Abrí \`index.html\` con un editor (VS Code recomendado: https://code.visualstudio.com).
+Buscá el texto que querés cambiar y editalo. Guardá → refrescá el navegador.
+
+### Cambiar COLORES
+Abrí \`styles.css\`. Al principio hay variables CSS:
+
+\`\`\`css
+:root {
+  --primary: #3b82f6;        /* color principal */
+  --secondary: #10b981;      /* color secundario */
+  --text: #1f2937;           /* texto */
+  --bg: #ffffff;             /* fondo */
+  /* ... */
+}
+\`\`\`
+
+Cambialos al hex que quieras (usá https://coolors.co para inspirarte).
+
+### Cambiar IMÁGENES
+Reemplazá las URLs de las imágenes (busca \`src="\` o \`background-image:\`) por tus propias imágenes.
+
+### Cambiar FUENTE
+En \`index.html\` <head> hay un link a Google Fonts. Cambialo por la fuente que quieras (https://fonts.google.com).
+
+## 🌐 Cómo SUBIRLA a internet (gratis)
+
+### Opción 1 — GitHub Pages (recomendada)
+
+1. Crea cuenta en https://github.com
+2. Crea un repo nuevo (público)
+3. Subí los 3 archivos (drag & drop)
+4. Settings → Pages → Branch: main → Save
+5. En 1 minuto tu sitio está online en \`tu-usuario.github.io/tu-repo\`
+
+### Opción 2 — Netlify (más rápido)
+
+1. https://app.netlify.com
+2. Arrastrá la carpeta \`landing/\` a la zona de drag & drop
+3. ¡Listo! Te dan una URL inmediata. Podés conectar dominio propio gratis.
+
+### Opción 3 — Vercel
+
+1. https://vercel.com
+2. Conectá tu GitHub → importá el repo → deploy
+3. URL inmediata, dominios custom gratis.
+
+### Opción 4 — Tu propio dominio
+
+Comprás dominio en Namecheap/GoDaddy (~$10/año), apuntás los DNS a Netlify/Vercel siguiendo su tutorial. 5 min.
+
+## 🔧 Modificar la IA del generador
+
+Esta landing fue generada con prompts a Groq (modelo \`llama-3.3-70b-versatile\`).
+
+Si querés regenerar con otro estilo:
+- En Telegram, hablale al bot: \`/landing <nueva descripción más específica>\`
+- Por ejemplo: \`/landing barbería vintage, paleta marron y crema, énfasis en cortes clásicos, sección de equipo con 4 barberos, ubicación en Bogotá\`
+
+Mientras más específico, mejor sale.
+
+## 📞 Dudas
+
+Bot: [@Botsito_V4_Ache_bot](https://t.me/Botsito_V4_Ache_bot)
+Creador: Ache
+
+---
+**¡Disfrutá tu landing!** 🚀
+`
+
+    // ── 5. ZIP ──
+    const JSZip = require('jszip')
+    const zip = new JSZip()
+    zip.file('index.html', html)
+    zip.file('styles.css', css)
+    zip.file('script.js', js)
+    zip.file('README.md', readme)
+    const zipBuf = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' })
+    await ctx.replyWithDocument(new InputFile(zipBuf, `landing_${desc.slice(0,30).replace(/[^a-z0-9]/gi, '_')}.zip`), {
+      caption: `🎨 *Landing page profesional*\n📦 ${desc.slice(0,100)}\n\n📂 Incluye: HTML + CSS + JS + README.md con instrucciones de edición y deploy.\n\n🚀 Lee el README primero para saber cómo editar/subir.`,
       parse_mode: 'Markdown',
     })
   } catch (e) {
     console.log('Err landing:', e.message)
-    await ctx.reply('❌ No pude generar la landing.')
+    await ctx.reply(`❌ No pude generar la landing: ${e.message.slice(0,100)}`)
   }
 })
 
@@ -2333,6 +2534,7 @@ bot.command(['iniciarhistoria', 'historiaempezar'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 250, temperature: 0.95,
       messages: [
         { role: 'system', content: `Escribís el ARRANQUE de una historia (2-3 oraciones, intrigante, no cierres). Tono colombiano. Sin marcar "capítulo".` },
@@ -2366,6 +2568,7 @@ bot.command(['cerrarhistoria', 'finalizarhistoria'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 400, temperature: 0.9,
       messages: [
         { role: 'system', content: `Cerrás historias. Te dan la historia hasta ahora y generás un FINAL impactante en 3-5 oraciones.` },
@@ -2390,6 +2593,7 @@ bot.command(['trivia'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 200, temperature: 0.9,
       messages: [
         { role: 'system', content: `Generás UNA pregunta de trivia interesante. FORMATO ESTRICTO:\nP: <pregunta>\nR: <respuesta corta exacta>` },
@@ -2421,6 +2625,7 @@ bot.command(['ahorcado', 'hangman'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 30, temperature: 1,
       messages: [
         { role: 'system', content: `Generás UNA palabra simple en español (6-12 letras, sin acentos ni espacios). Solo la palabra, nada más.` },
@@ -2525,6 +2730,7 @@ bot.command(['acertijo', 'riddle'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 200, temperature: 0.95,
       messages: [
         { role: 'system', content: `Generás UN acertijo en español. FORMATO:\nP: <acertijo>\nR: <respuesta>` },
@@ -2672,6 +2878,7 @@ bot.command(['deeproast'], async (ctx) => {
       nuclear: 'Roast NUCLEAR — máximo nivel, brutal pero NO ofensivo a familia/raza/sexualidad. Solo personalidad y decisiones. 4-5 oraciones devastadoras.',
     }[nivel]
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 400, temperature: 1,
       messages: [
         { role: 'system', content: tone },
@@ -2689,6 +2896,7 @@ bot.command(['roastbattle'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 800, temperature: 1,
       messages: [
         { role: 'system', content: `Generás un roast battle de 3 rondas entre dos personas, alternando roasts. Al final declarás ganador. Sin ofensas serias.` },
@@ -2843,6 +3051,7 @@ bot.command(['caliente', 'spicy', 'coquetear18'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 250, temperature: 0.95,
       messages: [
         { role: 'system', content: `Generás mensajes coquetos y atrevidos +18 pero NO explícitos (sin describir actos sexuales). Solo flirteo intenso, picante. 2-3 oraciones, en español colombiano caliente.` },
@@ -2866,6 +3075,7 @@ bot.command(['hotship', 'shipxxx'], async (ctx) => {
   } else return ctx.reply('Usá: /hotship @user1 @user2')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 250, temperature: 1,
       messages: [
         { role: 'system', content: `Inventás UNA escena breve y picante +18 (no explícita, solo tensión sexual sugerida) entre dos personas. 2-3 oraciones, tono caliente.` },
@@ -2931,6 +3141,7 @@ bot.command(['preguntar', 'pregunta', 'ask'], async (ctx) => {
     }).filter(x => x.score > 0).sort((a,b) => b.score - a.score).slice(0, 5)
     const context = scored.length ? scored.map(s => `[pág ~${s.c.page}]: ${s.c.text}`).join('\n\n') : chunks.slice(0, 5).map(c => c.text).join('\n\n')
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 800, temperature: 0.3,
       messages: [
         { role: 'system', content: `Sos un asistente que responde preguntas sobre un PDF. Usás SOLO la info del contexto. Si no está en el contexto, decís "no encontré eso en el PDF". Citá página si podés.` },
@@ -3131,6 +3342,7 @@ bot.on('message:text', async (ctx, next) => {
       // NARRADOR — 8% probabilidad
       if (modes.narrador && Math.random() < 0.08) {
         const c = await groq.chat.completions.create({
+          model: 'llama-3.3-70b-versatile',
           max_tokens: 100, temperature: 0.95,
           messages: [
             { role: 'system', content: `Sos un narrador anime dramático. Generás UNA línea narrativa (1-2 oraciones) sobre lo que alguien dijo. Tono épico, exagerado, gracioso.` },
@@ -3144,6 +3356,7 @@ bot.on('message:text', async (ctx, next) => {
       // JUEZ — 5% probabilidad
       if (modes.juez && Math.random() < 0.05) {
         const c = await groq.chat.completions.create({
+          model: 'llama-3.3-70b-versatile',
           max_tokens: 100, temperature: 0.85,
           messages: [
             { role: 'system', content: `Sos un juez sarcástico. Evaluás lo que alguien dice con un veredicto corto (1-2 oraciones) — culpable/inocente/sospechoso.` },
@@ -3159,6 +3372,7 @@ bot.on('message:text', async (ctx, next) => {
         // 30% probabilidad de mediar
         if (Math.random() < 0.3) {
           const c = await groq.chat.completions.create({
+            model: 'llama-3.3-70b-versatile',
             max_tokens: 100, temperature: 0.8,
             messages: [
               { role: 'system', content: `Sos un mediador con humor. Hay tensión en el chat. Generá UN mensaje breve (1-2 oraciones) que baje la tensión sin ser predicador.` },
@@ -3188,6 +3402,7 @@ setInterval(async () => {
         // 30-60 min sin actividad → despertar
         try {
           const c = await groq.chat.completions.create({
+            model: 'llama-3.3-70b-versatile',
             max_tokens: 100, temperature: 1,
             messages: [
               { role: 'system', content: `Sos un bot tratando de despertar un chat aburrido. Generá UN mensaje provocador, divertido (1-2 oraciones) que invite a hablar.` },
@@ -3424,12 +3639,25 @@ bot.on('message:text', async (ctx, next) => {
   if (await isUserAdmin(ctx)) return next ? next() : null
 
   const text = ctx.message.text
-  // ANTILINK
-  if (antilinkState.get(ctx.chat.id) && /https?:\/\/|t\.me\/|wa\.me\/|chat\.whatsapp\.com\//i.test(text)) {
+  // ANTILINK — más patrones de URL (incluyendo TikTok, IG, etc.)
+  const linkRegex = /(?:https?:\/\/|t\.me\/|wa\.me\/|chat\.whatsapp\.com\/|tiktok\.com\/|instagram\.com\/|youtu\.be\/|youtube\.com\/|twitter\.com\/|x\.com\/|facebook\.com\/|fb\.watch\/|reddit\.com\/|discord\.gg\/)/i
+  if (antilinkState.get(ctx.chat.id) && linkRegex.test(text)) {
     if (await ensureBotIsAdmin(ctx)) {
-      try { await ctx.api.deleteMessage(ctx.chat.id, ctx.message.message_id) } catch {}
+      try { await ctx.api.deleteMessage(ctx.chat.id, ctx.message.message_id) } catch (e) {
+        console.log('Antilink delete err:', e.message)
+        await ctx.reply(`🔗 *Detecté un link de ${ctx.from.first_name}* pero no pude borrarlo. Necesito el permiso *"Delete messages"* (admin con permiso).`, { parse_mode: 'Markdown' }).catch(() => {})
+        return
+      }
       await ctx.reply(`🔗 ${ctx.from.first_name}: no se permiten links.`).catch(() => {})
       return
+    } else {
+      // Bot no es admin: avisar UNA vez (no spam)
+      const key = `antilink_warn:${ctx.chat.id}`
+      if (!floodMemory.get(key)) {
+        floodMemory.set(key, [Date.now()])
+        await ctx.reply(`⚠️ *Antilink activado* pero no soy admin. Hacéme admin con permiso *"Delete messages"* para que funcione.`, { parse_mode: 'Markdown' }).catch(() => {})
+        setTimeout(() => floodMemory.delete(key), 60_000)
+      }
     }
   }
   // ANTIFLOOD
@@ -3532,6 +3760,7 @@ async function enviarResumenDiario(chatId) {
     if (!r?.rows?.length) return
     const transcript = r.rows.map(m => `${m.first_name || 'X'}: ${m.text.slice(0, 80)}`).join('\n').slice(0, 4000)
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 500, temperature: 0.85,
       messages: [
         { role: 'system', content: `Generás un resumen del día del chat: 3 momentos clave, 1 drama destacado, 1 frase memorable, 1 personaje del día. Con humor.` },
@@ -3628,6 +3857,7 @@ bot.command(['miedo', 'horror', 'terror'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 350, temperature: 1,
       messages: [
         { role: 'system', content: `Escribís UNA historia de terror corta (4-6 oraciones) sobre alguien. Tono ominoso, atmosférico, no gore. Final inquietante.` },
@@ -3708,6 +3938,7 @@ bot.command(['traduce', 'traducir', 'translate'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 500, temperature: 0.3,
       messages: [
         { role: 'system', content: `Traducí el siguiente texto al ${target}. SOLO devolvé la traducción, sin explicar.` },
@@ -3816,6 +4047,7 @@ bot.on('inline_query', async (ctx) => {
   }
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 300, temperature: 0.85,
       messages: [
         { role: 'system', content: `Sos Botsito V4. Responder MUY breve (1-2 oraciones).` },
@@ -3849,6 +4081,7 @@ bot.command(['top', 'topgen'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 350, temperature: 0.95,
       messages: [
         { role: 'system', content: `Generás un TOP 5 sobre el tema dado, con humor. Cada item con una frase corta de descripción.` },
@@ -3864,6 +4097,7 @@ bot.command(['pregunta', 'yonunca'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 100, temperature: 1,
       messages: [
         { role: 'system', content: `Generás UNA pregunta tipo "${tipo}" para grupo de amigos. Atrevida pero NO ofensiva. 1 oración.` },
@@ -3878,6 +4112,7 @@ bot.command(['real', 'realidad'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 200, temperature: 0.9,
       messages: [
         { role: 'system', content: `Generás UNA verdad profunda y reflexiva (2-3 oraciones). Tono filosófico sin cursilería.` },
@@ -4020,6 +4255,7 @@ setInterval(async () => {
       if (!users.length) continue
       const victim = users[Math.floor(Math.random() * users.length)].first_name
       const c = await groq.chat.completions.create({
+        model: 'llama-3.3-70b-versatile',
         max_tokens: 200, temperature: 1,
         messages: [
           { role: 'system', content: 'Generás UN roast random sobre alguien del chat. 2-3 oraciones. Sin ofensa seria.' },
@@ -4104,6 +4340,7 @@ bot.command(['leerpensamiento', 'pensamiento', 'mind'], async (ctx) => {
   const sample = msgs.map(m => m.text).join('\n').slice(0, 1500)
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 250, temperature: 1,
       messages: [
         { role: 'system', content: `Sos un lector mental. Te dan mensajes de alguien. Inventás qué está pensando AHORA mismo (3-4 oraciones, con humor, atrevido pero no ofensivo).` },
@@ -4125,6 +4362,7 @@ bot.command(['futureself', 'futuro'], async (ctx) => {
   const sample = msgs.map(m => m.text).join('\n').slice(0, 1500)
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 400, temperature: 0.95,
       messages: [
         { role: 'system', content: `Sos un futurólogo. Te dan mensajes de alguien y predecís cómo será su vida en ${years} años (carrera, relaciones, manías, look). 5-6 oraciones con humor.` },
@@ -4171,6 +4409,7 @@ bot.command(['shipdetailed', 'shipdeep', 'shipx'], async (ctx) => {
   }
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 600, temperature: 0.9,
       messages: [
         { role: 'system', content: `Sos un analista de relaciones. Calificás 4 categorías 0-100: 💕 Química, 🧠 Compatibilidad mental, 🛏️ Sex appeal, 🏠 Largo plazo. Después un veredicto final.\nFORMATO:\nQUÍMICA: X/100\nMENTAL: X/100\nSEX APPEAL: X/100\nLARGO PLAZO: X/100\nVEREDICTO: 2 oraciones con humor.` },
@@ -4279,6 +4518,7 @@ bot.command(['aibattle', 'debate', 'batalla'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 800, temperature: 0.95,
       messages: [
         { role: 'system', content: `Sos dos IAs distintas (🤖A y 🤖B) debatiendo. Generá un debate de 3 rondas alternando A y B con posturas opuestas. Final con conclusión.` },
@@ -4301,6 +4541,7 @@ bot.command(['vidatomada', 'lifestory'], async (ctx) => {
   const sample = msgs.map(m => m.text).join('\n').slice(0, 3000)
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 600, temperature: 0.95,
       messages: [
         { role: 'system', content: `Sos un biógrafo creativo. Te dan mensajes de alguien. Inventás su biografía dramática en 6-8 oraciones, basado en lo que escribió. Con humor.` },
@@ -4319,6 +4560,7 @@ bot.command(['personajes', 'characters', 'escena'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 600, temperature: 1,
       messages: [
         { role: 'system', content: `Generás una escena de diálogo entre 3 personajes inventados. Cada uno con su voz distinta. Formato:\n[Personaje]: línea\n[Personaje]: línea\n...\n8-10 líneas total. Con humor o drama.` },
@@ -4359,6 +4601,7 @@ bot.command(['sentiment', 'sentimentanalysis', 'animo'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 350, temperature: 0.7,
       messages: [
         { role: 'system', content: `Analizás el ánimo del grupo basándote en sus mensajes. Salida:\n😀 Positivo: X%\n😐 Neutral: X%\n😠 Negativo: X%\n🔥 Tóxico: X%\n📊 Vibe general: <descripción 2 oraciones>` },
@@ -4453,6 +4696,7 @@ bot.command(['quiz'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 600, temperature: 0.7,
       messages: [
         { role: 'system', content: `Generás 5 preguntas tipo quiz sobre el tema dado. FORMATO ESTRICTO (json):\n[{"q":"pregunta","a":"respuesta corta"},...]\nSolo JSON, sin comentarios.` },
@@ -4493,6 +4737,7 @@ bot.command(['emojitranslate', 'emoji'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 200, temperature: 0.7,
       messages: [
         { role: 'system', content: `Convertís el texto dado a una secuencia de emojis que representen las ideas. Solo emojis, separados por espacios. Máximo 15 emojis.` },
@@ -4511,6 +4756,7 @@ bot.command(['asciiart', 'ascii'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 600, temperature: 0.2,
       messages: [
         { role: 'system', content: `Generás ASCII art del texto dado, en bloque. Solo el ASCII, sin explicar. Máximo 12 chars por línea.` },
@@ -4562,6 +4808,7 @@ bot.command(['lyrics', 'letra'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 1000, temperature: 0.2,
       messages: [
         { role: 'system', content: `Te piden una letra de canción. Si la conocés, devolvé la letra completa (o un fragmento representativo). Si no, decí "No tengo esa letra". Formato estructurado con [Verso 1], [Coro], etc.` },
@@ -4583,6 +4830,7 @@ bot.command(['whatif', 'queonda'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 400, temperature: 0.95,
       messages: [
         { role: 'system', content: `Sos un futurólogo creativo. Te dan un "what if" y describís cómo sería el mundo en ese escenario. 5-7 oraciones, con detalle y humor.` },
@@ -4635,6 +4883,7 @@ bot.command(['sueño', 'sueno', 'sueños', 'dream', 'interpretar'], async (ctx) 
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 350, temperature: 0.85,
       messages: [
         { role: 'system', content: `Sos un intérprete de sueños con mezcla Jung/Freud y humor. Analizás el sueño en 4-5 oraciones: símbolos, posible significado psicológico, advertencia/insight final.` },
@@ -4665,6 +4914,7 @@ bot.command(['coachvida', 'coach', 'meta'], async (ctx) => {
   // Coach IA da feedback
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 250, temperature: 0.8,
       messages: [
         { role: 'system', content: `Sos coach de vida directo, sin cursilería. Te dan una meta y respondés con un plan concreto de 3 pasos para alcanzarla. Tono motivador pero realista.` },
@@ -4700,6 +4950,7 @@ bot.command(['comparar', 'compare', 'versus'], async (ctx) => {
   if (bId) { const r = await pgQuery(`SELECT text FROM tg_user_messages WHERE user_id = $1 ORDER BY ts DESC LIMIT 20`, [bId]); sampleB = (r?.rows||[]).map(m=>m.text).join(' | ').slice(0,800) }
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 500, temperature: 0.85,
       messages: [
         { role: 'system', content: `Comparás dos personas basándote en sus mensajes. FORMATO:\n${a} vs ${b}\n🧠 Inteligencia: comparación\n😎 Cool factor: comparación\n💬 Habilidad social: comparación\n🎯 Foco: comparación\n🏆 GANADOR: nombre + razón breve` },
@@ -4717,6 +4968,7 @@ bot.command(['horoscopomensual', 'horosmes', 'mensual'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 1500, temperature: 0.9,
       messages: [
         { role: 'system', content: `Generás horóscopos del mes para los 12 signos. Cada uno 1-2 oraciones. Tono místico con humor. Formato:\n♈ Aries: ...\n♉ Tauro: ...\n... etc` },
@@ -4738,6 +4990,7 @@ bot.command(['podcast'], async (ctx) => {
   await ctx.replyWithChatAction('record_voice')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 800, temperature: 0.9,
       messages: [
         { role: 'system', content: `Sos un podcastero colombiano. Generás un script de podcast sobre el tema dado, de ~400 palabras. Tono casual, conversacional, con humor. Sin marcadores de tiempo, sin "intro" / "outro" — solo el texto hablado natural.` },
@@ -4765,6 +5018,7 @@ bot.command(['storymaker', 'historiaint'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 350, temperature: 1,
       messages: [
         { role: 'system', content: `Generás un arranque de historia interactiva + 3 opciones de continuación. FORMATO ESTRICTO:\nHISTORIA: <párrafo de 2-3 oraciones>\nA: opción\nB: opción\nC: opción` },
@@ -4782,6 +5036,7 @@ bot.command(['storymaker', 'historiaint'], async (ctx) => {
       // Tomar opción más votada (simulado random porque la API de polls de bots no devuelve resultados)
       const winner = opts[Math.floor(Math.random() * opts.length)]
       const c2 = await groq.chat.completions.create({
+        model: 'llama-3.3-70b-versatile',
         max_tokens: 250, temperature: 1,
         messages: [
           { role: 'system', content: `Continuás la historia con UN párrafo de 2-3 oraciones que cierra dramáticamente.` },
@@ -4803,6 +5058,7 @@ bot.command(['escenavida', 'momentdevida'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 400, temperature: 0.95,
       messages: [
         { role: 'system', content: `Inventás UNA escena cinematográfica de la vida de la persona basada en sus mensajes. 4-5 oraciones con descripción visual. Tono nostálgico o épico.` },
@@ -4824,6 +5080,7 @@ bot.command(['yotrabajocomo', 'profesion'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 350, temperature: 0.85,
       messages: [
         { role: 'system', content: `Analizás la personalidad de alguien y sugerís 3 PROFESIONES ideales (1 obvia, 1 random, 1 ridícula pero perfecta). Formato:\n💼 1. Profesión — razón breve\n💼 2. ...\n💼 3. ...` },
@@ -4841,6 +5098,7 @@ bot.command(['inversafortuna', 'malasuerte'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 200, temperature: 1,
       messages: [
         { role: 'system', content: `Sos un vidente pesimista. Generás UNA predicción cómica negativa para hoy (3 oraciones). Exagerada pero divertida, no tóxica.` },
@@ -4901,6 +5159,7 @@ bot.command(['horoscopocomico', 'horoscopofun'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 250, temperature: 1,
       messages: [
         { role: 'system', content: `Sos astrólogo cómico. Generás horóscopo del día EXAGERADO, dramático y absurdo. 4-5 oraciones. Final con un consejo ridículo.` },
@@ -4966,6 +5225,7 @@ bot.command(['rolinverso', 'roleswitch'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 150, temperature: 0.9,
       messages: [
         { role: 'system', content: `Generás UNA pregunta personal interesante (no obvia) para conocer a alguien. 1 pregunta directa.` },
@@ -5039,6 +5299,7 @@ bot.command(['tarot', 'cartas'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 500, temperature: 0.95,
       messages: [
         { role: 'system', content: `Sos lector de tarot. Te dan 3 cartas (pasado/presente/futuro) y hacés una lectura mística pero práctica. Cada carta 2-3 oraciones. Final con un consejo.` },
@@ -5072,6 +5333,7 @@ bot.command(['eli5', 'comoa5'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 350, temperature: 0.7,
       messages: [
         { role: 'system', content: `Explicás cosas COMO A UN NIÑO DE 5 AÑOS. Analogías simples, lenguaje básico, sin tecnicismos. Máximo 4 oraciones.` },
@@ -5088,6 +5350,7 @@ bot.command(['eli50', 'comoa50'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 500, temperature: 0.5,
       messages: [
         { role: 'system', content: `Explicás cosas a nivel ACADÉMICO DOCTORADO. Tecnicismos correctos, referencias, profundidad. Máximo 5 oraciones densas.` },
@@ -5134,6 +5397,7 @@ bot.command(['entrevista', 'mockinterview'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 200, temperature: 0.8,
       messages: [
         { role: 'system', content: `Sos entrevistador de RRHH. Hacé UNA pregunta inicial de entrevista para el puesto. Profesional.` },
@@ -5152,6 +5416,7 @@ bot.command(['finentrevista'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 350, temperature: 0.6,
       messages: [
         { role: 'system', content: `Sos coach de carrera. Evaluás una entrevista. Da score 1-10, fortalezas (2), mejoras (2), conclusión.` },
@@ -5180,6 +5445,7 @@ bot.command(['cv', 'resumereview'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 800, temperature: 0.5,
       messages: [
         { role: 'system', content: `Sos coach de carrera. Revisás un CV y das:\n✅ Fortalezas (3 bullets)\n⚠️ Mejoras (3 bullets)\n💡 Sugerencias concretas (2-3)\n🎯 Score: X/10\nProfesional, directo, accionable.` },
@@ -5205,6 +5471,7 @@ bot.command(['coderev', 'codereview', 'revisa'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 800, temperature: 0.3,
       messages: [
         { role: 'system', content: `Sos senior dev. Revisás código y das:\n🐛 Bugs (si los hay)\n⚡ Performance issues\n🎨 Mejoras de estilo\n🔒 Seguridad\n💡 Refactor sugerido (snippet corto si aplica)\nDirecto, profesional.` },
@@ -5225,6 +5492,7 @@ bot.command(['ideas', 'startupideas'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 600, temperature: 1,
       messages: [
         { role: 'system', content: `Generás 5 ideas de startup para la industria dada. Cada idea: nombre + 1 oración de pitch. Originales, no obvias.` },
@@ -5318,6 +5586,7 @@ bot.command(['compat', 'compatibility'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 350, temperature: 0.9,
       messages: [
         { role: 'system', content: `Sos astrólogo. Calculás compatibilidad entre 2 signos: 0-100%. FORMATO:\n💕 Compatibilidad: X%\n🔥 Lo bueno: ...\n💔 Lo conflictivo: ...\n💡 Tip: ...` },
@@ -5336,6 +5605,7 @@ bot.command(['pelicula', 'movie', 'peli'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 300, temperature: 0.9,
       messages: [
         { role: 'system', content: `Recomendás UNA película según el vibe pedido. Título + año + 2 oraciones del por qué. NO uses Mainstream conocido — algo bueno pero no obvio.` },
@@ -5354,6 +5624,7 @@ bot.command(['libro', 'book'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 300, temperature: 0.9,
       messages: [
         { role: 'system', content: `Recomendás UN libro según el vibe pedido. Título + autor + 2 oraciones del por qué. Algo bueno pero no obvio.` },
@@ -5378,6 +5649,7 @@ bot.command(['summarize_url', 'resumeweb', 'resumirurl'], async (ctx) => {
     const text = html.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 8000)
     if (text.length < 100) return ctx.reply('No pude extraer texto.')
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 500, temperature: 0.5,
       messages: [
         { role: 'system', content: `Resumís páginas web. 3-5 puntos clave + 1 oración de conclusión.` },
@@ -5399,6 +5671,7 @@ bot.command(['animalspirit', 'animal'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 250, temperature: 0.95,
       messages: [
         { role: 'system', content: `Sos chamán. Asignás UN animal espiritual basado en mensajes. Animal + emoji + 3 oraciones explicando por qué.` },
@@ -5420,6 +5693,7 @@ bot.command(['casaharrypotter', 'sortinghat', 'casa'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 250, temperature: 0.9,
       messages: [
         { role: 'system', content: `Sos el Sombrero Seleccionador. Asignás UNA casa de Hogwarts (Gryffindor 🦁, Slytherin 🐍, Ravenclaw 🦅, Hufflepuff 🦡) basado en personalidad. Veredicto + razón en 3 oraciones.` },
