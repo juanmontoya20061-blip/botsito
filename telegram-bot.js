@@ -415,27 +415,36 @@ bot.command('menu', async (ctx) => {
   await ctx.reply(
     `🤖 *MENÚ — BOTSITO V4 TELEGRAM*\n\n` +
     `🎯 *Test social:*\n` +
-    `/shitest — Empezar test (484 escenarios)\n` +
-    `/shitest skip — Saltar el actual\n\n` +
+    `/shitest — 484 escenarios con IA\n` +
+    `/shitest skip — Saltar\n\n` +
     `💬 *Conversación:*\n` +
     `/chat [msg] — IA con memoria\n` +
-    `/chiste — Humor negro\n` +
-    `/fact — Dato curioso\n` +
-    `/roast — Roast random\n\n` +
-    `🎙️ *Media:*\n` +
+    `/chiste · /fact · /roast — Random\n` +
+    `/consejo · /motivacion · /piropo · /frase\n` +
+    `/horoscopo [signo] · /reto · /verdad\n\n` +
+    `📚 *Estudio:*\n` +
+    `/tarea — Resolver tarea (reply a foto/texto)\n` +
+    `/resumen — Resumir conversación reciente\n\n` +
+    `🎵 *Media:*\n` +
+    `/play [canción] — Música de YouTube\n` +
+    `/voz [texto] — TTS (audio)\n` +
+    `/sticker — (reply a foto) → sticker\n` +
     `/transcribir — (reply a audio) → texto\n` +
-    `/descargar [link] — Baja video de TikTok/IG/YT/Twitter\n` +
-    `/analizarperfil [link] — Analiza perfil TikTok/IG (modo alfa)\n\n` +
+    `/descargar [link] — TikTok/IG/YT/Twitter\n` +
+    `/analizarperfil [link] — Análisis perfil\n\n` +
+    `🎮 *Juegos:*\n` +
+    `/encuesta preg | op1 | op2... — Encuesta\n` +
+    `/8ball · /dado · /moneda\n` +
+    `/elegir op1, op2, op3 — Elige random\n\n` +
     `📸 *Auto-magia (privado):*\n` +
-    `Mandame una *foto* → te la describo/opino\n` +
-    `Mandame una *nota de voz* → te entiendo y respondo\n` +
-    `Mandame un *link de TikTok/IG/YT* → te ofrezco descargarlo\n\n` +
+    `📷 Foto → te la opino\n` +
+    `🎙️ Audio → te transcribo + respondo\n` +
+    `🔗 Solo un link → te lo descargo\n\n` +
     `👤 *Vos:*\n` +
     `/perfil — Tus stats\n` +
-    `/reset — Limpiar historial\n\n` +
-    `🛠 *Sistema:*\n` +
-    `/ping — Test latencia\n` +
-    `/menu — Este menú`,
+    `/reset — Limpiar historial\n` +
+    `/id — Chat/user ID\n` +
+    `/ping — Test latencia`,
     { parse_mode: 'Markdown' }
   )
 })
@@ -616,6 +625,268 @@ bot.command(['analizarperfil', 'analizaperfil', 'rateprofile'], async (ctx) => {
     console.log('Err analizar:', e.message)
     await ctx.reply(`❌ ${e.message.slice(0, 150)}`)
   }
+})
+
+// ── /voz [texto] — TTS ──
+bot.command(['voz', 'tts', 'speak'], async (ctx) => {
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  if (!text) return ctx.reply('🎙️ Usá: /voz <texto>\n\nEj: /voz hola, qué tal vivís')
+  await ctx.replyWithChatAction('record_voice')
+  try {
+    const gtts = require('gtts')
+    const tts = new gtts(text.slice(0, 500), 'es')
+    const tmpFile = path.join(os.tmpdir(), `tts_${Date.now()}.mp3`)
+    await new Promise((resolve, reject) => tts.save(tmpFile, (err) => err ? reject(err) : resolve()))
+    const buf = await fs.readFile(tmpFile)
+    await ctx.replyWithVoice(new InputFile(buf, 'voz.ogg'))
+    fs.unlink(tmpFile).catch(() => {})
+  } catch (e) {
+    console.log('Err TTS:', e.message)
+    await ctx.reply('❌ No pude generar audio.')
+  }
+})
+
+// ── /sticker — Reply a foto → sticker ──
+bot.command(['sticker', 's'], async (ctx) => {
+  const reply = ctx.message.reply_to_message
+  const photo = reply?.photo?.[reply.photo.length - 1]
+  const doc = reply?.document
+  const fileId = photo?.file_id || (doc && /^image\//.test(doc.mime_type || '') ? doc.file_id : null)
+  if (!fileId) return ctx.reply('🎨 Respondé a una foto con /sticker')
+  await ctx.replyWithChatAction('upload_photo')
+  try {
+    const buf = await downloadTelegramFile(ctx, fileId)
+    // Convertir a webp 512x512 (formato de sticker Telegram)
+    const webp = await sharp(buf)
+      .resize(512, 512, { fit: 'contain', background: { r:0,g:0,b:0,alpha:0 } })
+      .webp({ quality: 90 })
+      .toBuffer()
+    await ctx.replyWithSticker(new InputFile(webp, 'sticker.webp'))
+  } catch (e) {
+    console.log('Err sticker:', e.message)
+    await ctx.reply('❌ No pude crear el sticker.')
+  }
+})
+
+// ── /tarea — Resuelve tarea estudiantil (texto o reply a imagen/PDF) ──
+bot.command(['tarea', 'resolver', 'examen'], async (ctx) => {
+  const instrucciones = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  const reply = ctx.message.reply_to_message
+  await ctx.replyWithChatAction('typing')
+  try {
+    // CASO 1: reply a imagen → vision IA
+    const photo = reply?.photo?.[reply.photo.length - 1]
+    if (photo) {
+      await ctx.reply('📚 *Analizando la imagen y resolviendo...*', { parse_mode: 'Markdown' })
+      const buf = await downloadTelegramFile(ctx, photo.file_id)
+      const b64 = (await sharp(buf).resize(1280, 1280, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer()).toString('base64')
+      const sysP = `Eres un profesor universitario que resuelve tareas estudiantiles. Identificás lo que pide la foto y RESOLVÉS con procedimiento paso a paso, en español, claro y completo. Si es matemática, química, física, usá notación correcta. Si es texto, contestá lo que pide.`
+      const c = await groq.chat.completions.create({
+        model: 'meta-llama/llama-4-scout-17b-16e-instruct',
+        max_tokens: 2500,
+        temperature: 0.3,
+        messages: [
+          { role: 'system', content: sysP },
+          { role: 'user', content: [
+            { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${b64}` } },
+            { type: 'text', text: `Instrucciones extra: ${instrucciones || 'resolvé todo lo que veas'}` }
+          ]}
+        ]
+      })
+      const reply2 = c.choices[0]?.message?.content?.trim() || 'No pude resolver.'
+      // Telegram límite 4096 chars
+      for (const chunk of chunkText(reply2, 3800)) {
+        await ctx.reply(chunk, { parse_mode: 'Markdown' }).catch(() => ctx.reply(chunk))
+      }
+      return
+    }
+    // CASO 2: reply a texto / instrucciones inline
+    const sourceText = reply?.text || instrucciones
+    if (!sourceText) {
+      return ctx.reply('📚 Usá: /tarea <enunciado> o respondé a una imagen/texto con /tarea')
+    }
+    const sysP = `Profesor universitario. Resolvé este enunciado con procedimiento paso a paso, en español. Si es cálculo, mostrá pasos. Claro y completo.`
+    const c = await groq.chat.completions.create({
+      max_tokens: 2500, temperature: 0.3,
+      messages: [
+        { role: 'system', content: sysP },
+        { role: 'user', content: `${instrucciones ? `Pidió: ${instrucciones}\n\n` : ''}Enunciado:\n${sourceText}` }
+      ]
+    })
+    const reply2 = c.choices[0]?.message?.content?.trim() || 'No pude resolver.'
+    for (const chunk of chunkText(reply2, 3800)) {
+      await ctx.reply(chunk, { parse_mode: 'Markdown' }).catch(() => ctx.reply(chunk))
+    }
+  } catch (e) {
+    console.log('Err tarea:', e.message)
+    await ctx.reply(`❌ ${e.message.slice(0, 100)}`)
+  }
+})
+
+function chunkText(text, maxLen = 3800) {
+  if (text.length <= maxLen) return [text]
+  const out = []
+  let cur = ''
+  for (const line of text.split('\n')) {
+    if ((cur + line).length > maxLen) { out.push(cur); cur = line + '\n' }
+    else cur += line + '\n'
+  }
+  if (cur.trim()) out.push(cur)
+  return out
+}
+
+// ── /horoscopo [signo] ──
+bot.command(['horoscopo', 'horoscope'], async (ctx) => {
+  const signo = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim().toLowerCase() || 'random'
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 250, temperature: 0.95,
+      messages: [
+        { role: 'system', content: 'Astrólogo místico colombiano con humor. Generá un horóscopo del día, 3-4 oraciones, con tono dramático y un consejo final. Sin advertir que es ficticio.' },
+        { role: 'user', content: `Horóscopo del día para ${signo}.` }
+      ]
+    })
+    await ctx.reply(`🔮 *${signo.toUpperCase()}*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌ El cosmos no responde hoy.') }
+})
+
+// ── /motivacion [tema] ──
+bot.command(['motivacion', 'motivar'], async (ctx) => {
+  const tema = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 250, temperature: 0.9,
+      messages: [
+        { role: 'system', content: 'Motivador colombiano directo. Generá un mensaje motivacional CORTO (2-4 oraciones máximo) potente y sin cursilería. Termina con emoji.' },
+        { role: 'user', content: tema ? `Motivame sobre: ${tema}` : 'Dame motivación general.' }
+      ]
+    })
+    await ctx.reply(`🔥 ${c.choices[0]?.message?.content?.trim()}`)
+  } catch { await ctx.reply('❌ Sin motivación hoy.') }
+})
+
+// ── /consejo, /piropo, /frase ──
+async function quickAI(ctx, prompt, emoji = '💡') {
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 200, temperature: 0.95,
+      messages: [{ role: 'user', content: prompt }]
+    })
+    await ctx.reply(`${emoji} ${c.choices[0]?.message?.content?.trim()}`)
+  } catch { await ctx.reply('❌ No salió.') }
+}
+bot.command(['consejo', 'advice'], (ctx) => quickAI(ctx, 'Dame UN consejo profundo de vida, 2-3 oraciones, sin moralizar. Tono colombiano directo.', '💡'))
+bot.command(['piropo'], (ctx) => quickAI(ctx, 'Dame UN piropo creativo y atrevido (no vulgar), 1-2 oraciones, en español colombiano.', '💋'))
+bot.command(['frase'], (ctx) => quickAI(ctx, 'Dame UNA frase del día filosófica y profunda, sin atribuir a nadie real, 1-2 oraciones.', '✨'))
+bot.command(['reto', 'dare'], (ctx) => quickAI(ctx, 'Inventá UN reto divertido para hacer en chat, 1-2 oraciones, atrevido pero no peligroso.', '🎯'))
+bot.command(['verdad', 'truth'], (ctx) => quickAI(ctx, 'Inventá UNA pregunta de "verdad" para juego de verdad/reto, atrevida pero no íntima sensible, 1 oración.', '❓'))
+
+// ── /encuesta — Nativo de Telegram ──
+bot.command(['encuesta', 'poll'], async (ctx) => {
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  const parts = text.split('|').map(s => s.trim()).filter(Boolean)
+  if (parts.length < 3) {
+    return ctx.reply('📊 Usá: /encuesta pregunta | opción1 | opción2 | ...\n\nEj: /encuesta ¿Mejor red? | TikTok | Instagram | Twitter')
+  }
+  const [pregunta, ...opciones] = parts
+  if (opciones.length > 10) return ctx.reply('Máximo 10 opciones.')
+  await ctx.api.sendPoll(ctx.chat.id, pregunta, opciones.map(o => ({ text: o })), { is_anonymous: false })
+})
+
+// ── Mini juegos ──
+bot.command(['dado', 'dice'], (ctx) => ctx.replyWithDice('🎲'))
+bot.command(['moneda', 'coin'], async (ctx) => {
+  const cara = Math.random() < 0.5 ? '🪙 *Cara*' : '🪙 *Sello*'
+  await ctx.reply(cara, { parse_mode: 'Markdown' })
+})
+bot.command(['8ball', 'bola'], async (ctx) => {
+  const respuestas = ['🎱 Sí, sin duda.', '🎱 Probablemente.', '🎱 Las señales dicen sí.', '🎱 Mejor no te digo.',
+    '🎱 No cuentes con eso.', '🎱 Mis fuentes dicen NO.', '🎱 Definitivamente.', '🎱 Pregunta de nuevo.',
+    '🎱 Concéntrate y pregunta de nuevo.', '🎱 Es decididamente así.']
+  await ctx.reply(respuestas[Math.floor(Math.random() * respuestas.length)])
+})
+bot.command(['elegir', 'choose'], async (ctx) => {
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  const opts = text.split(/[,|]/).map(s => s.trim()).filter(Boolean)
+  if (opts.length < 2) return ctx.reply('🎯 Usá: /elegir opción1, opción2, opción3')
+  await ctx.reply(`🎯 Yo elijo: *${opts[Math.floor(Math.random() * opts.length)]}*`, { parse_mode: 'Markdown' })
+})
+
+// ── /resumen — Resume últimos N mensajes ──
+const resumenBuffer = new Map() // chatId -> [{author, text, ts}]
+bot.on('message:text', async (ctx, next) => {
+  // Capturar todos los mensajes de texto en buffer (para /resumen)
+  if (!ctx.message.text.startsWith('/')) {
+    const buf = resumenBuffer.get(ctx.chat.id) || []
+    buf.push({
+      author: ctx.from.first_name || 'Alguien',
+      text: ctx.message.text.slice(0, 200),
+      ts: Date.now(),
+    })
+    while (buf.length > 50) buf.shift()
+    resumenBuffer.set(ctx.chat.id, buf)
+  }
+  return next ? next() : null
+})
+
+bot.command(['resumen', 'summarize'], async (ctx) => {
+  const buf = resumenBuffer.get(ctx.chat.id) || []
+  if (buf.length < 5) return ctx.reply('🤷 Necesito al menos 5 mensajes previos para resumir.')
+  await ctx.replyWithChatAction('typing')
+  const transcript = buf.slice(-30).map(m => `${m.author}: ${m.text}`).join('\n')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 400, temperature: 0.7,
+      messages: [
+        { role: 'system', content: 'Resumes conversaciones de grupo. Sacá los puntos clave, drama si hay, y un titular gracioso. Máximo 4 puntos + 1 titular. Español colombiano.' },
+        { role: 'user', content: `Resumí estas conversaciones:\n\n${transcript}` }
+      ]
+    })
+    await ctx.reply(`📋 *RESUMEN*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌ No pude resumir.') }
+})
+
+// ── /play [canción] — Música de YouTube ──
+bot.command(['play', 'musica', 'song'], async (ctx) => {
+  const query = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  if (!query) return ctx.reply('🎵 Usá: /play <canción>\n\nEj: /play bad bunny tití me preguntó')
+  await ctx.reply(`🎵 *Buscando "${query}"...*\n_30-60 segundos._`, { parse_mode: 'Markdown' })
+  try {
+    const yt = await getYtDlp()
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'tg-play-'))
+    const out = path.join(dir, 'song.%(ext)s')
+    await yt.execPromise([
+      `ytsearch1:${query}`,
+      '-x', '--audio-format', 'mp3', '--audio-quality', '192K',
+      '--no-playlist',
+      '--no-check-certificates','--no-warnings',
+      '-o', out,
+    ], { windowsHide: true, maxBuffer: 1024 * 1024 * 64 })
+    const files = await fs.readdir(dir)
+    const audio = files.find(f => /\.mp3$/i.test(f))
+    if (!audio) throw new Error('no audio')
+    const audioBuf = await fs.readFile(path.join(dir, audio))
+    if (audioBuf.length > 49 * 1024 * 1024) {
+      await ctx.reply('❌ La canción pesa más de 50MB (límite de Telegram).')
+    } else {
+      await ctx.replyWithAudio(new InputFile(audioBuf, `${query.slice(0, 40)}.mp3`))
+    }
+    setTimeout(() => fs.rm(dir, { recursive: true, force: true }).catch(() => {}), 30_000)
+  } catch (e) {
+    console.log('Err play:', e.message)
+    await ctx.reply('❌ No pude bajar esa canción.')
+  }
+})
+
+// ── /id — IDs útiles ──
+bot.command(['id', 'chatid'], async (ctx) => {
+  await ctx.reply(
+    `🆔 *IDs*\n\nChat: \`${ctx.chat.id}\`\nTu user: \`${ctx.from.id}\`\nTipo: ${ctx.chat.type}`,
+    { parse_mode: 'Markdown' }
+  )
 })
 
 // ── /shitest ──
