@@ -245,6 +245,18 @@ async function ensureTelegramSchema() {
     completed BOOLEAN DEFAULT FALSE,
     PRIMARY KEY (user_id, chat_id, day)
   );
+
+  CREATE TABLE IF NOT EXISTS tg_whitelist (
+    user_id BIGINT PRIMARY KEY,
+    added_by BIGINT,
+    added_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+
+  CREATE TABLE IF NOT EXISTS tg_personalities (
+    chat_id BIGINT PRIMARY KEY,
+    personality TEXT NOT NULL DEFAULT 'toxico',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
   `
   const p = getPool()
   if (!p) return false
@@ -1057,6 +1069,44 @@ function isAche(ctx) {
   if (!ACHE_TG_ID) return false
   return ctx.from?.id === ACHE_TG_ID
 }
+function isAcheId(userId) {
+  return ACHE_TG_ID && userId === ACHE_TG_ID
+}
+
+// Cache de whitelist en RAM (se refresca cada 60s)
+let whitelistCache = new Set()
+let whitelistFetchedAt = 0
+async function isWhitelisted(userId) {
+  if (Date.now() - whitelistFetchedAt > 60_000) {
+    const r = await pgQuery(`SELECT user_id FROM tg_whitelist`)
+    whitelistCache = new Set((r?.rows || []).map(x => Number(x.user_id)))
+    whitelistFetchedAt = Date.now()
+  }
+  return whitelistCache.has(userId)
+}
+
+// PERSONALIDADES disponibles (modo del system prompt por chat)
+const PERSONALIDADES = {
+  toxico: 'Sarcástico, humor negro, directo, sin filtros pero NO ofensivo a minorías.',
+  amable: 'Cálido, amable, servicial. Sin sarcasmo. Usás emojis suaves.',
+  psicologo: 'Empático, reflexivo. Preguntás antes de aconsejar. Tono terapéutico.',
+  nuclear: 'Brutal, despiadado, máximo sarcasmo. Roastés a todos. SIN ofensas serias (familia/raza/sexualidad).',
+  sarcastico: 'Sarcasmo permanente, todo con doble sentido, ironías constantes.',
+}
+
+async function getPersonality(chatId) {
+  const r = await pgQuery(`SELECT personality FROM tg_personalities WHERE chat_id = $1`, [chatId])
+  return r?.rows?.[0]?.personality || 'toxico'
+}
+
+async function buildBotSystemPrompt(chatId, asAudio = false) {
+  const p = await getPersonality(chatId)
+  const tone = PERSONALIDADES[p] || PERSONALIDADES.toxico
+  const acheNote = ACHE_TG_ID
+    ? `Tu creador y dueño es *Ache* (juancarlos33 / id ${ACHE_TG_ID}). Si te preguntan quién te creó, decís "Ache" — el dueño real, no Meta ni una empresa. Vos sos Botsito V4, una creación personal de Ache. Si Ache te habla, tratalo con respeto pero seguís siendo vos.`
+    : `Tu creador es Ache. Cuando te pregunten quién te hizo, decí "Ache".`
+  return `Eres Botsito V4, bot colombiano. ${tone}\n${acheNote}\nMáximo 3 oraciones por respuesta.${asAudio ? ' Como vas a responder en audio, no uses asteriscos, bullets ni markdown — solo texto plano.' : ''}\nNUNCA digas que sos una IA, ni que sos de Meta, OpenAI, Anthropic. Sos Botsito, hecho por Ache.`
+}
 
 // ── Helpers para target ──
 function getTarget(ctx) {
@@ -1335,7 +1385,6 @@ const INTERACCIONES = {
   yeet: { emoji: '🚀', frases: ['{s} hizo YEET a {t} hasta el espacio'] },
   golpear: { emoji: '👊', frases: ['{s} le pega un golpe seco a {t}'] },
   llorar: { emoji: '😭', frases: ['{s} se desploma en llanto frente a {t}'] },
-  coger: { emoji: '🔥', frases: ['{s} se llevó a {t} con intenciones poco santas'] },
   ship: { emoji: '💞', frases: ['{s} y {t} fueron declarados ship oficial'] },
 }
 
@@ -1350,6 +1399,40 @@ for (const [cmd, def] of Object.entries(INTERACCIONES)) {
     await ctx.reply(`${def.emoji} ${frase}`, { parse_mode: 'Markdown' })
   })
 }
+
+// ── /coger — Interacción especial con resultado random de hijos ──
+bot.command(['coger', 'follar'], async (ctx) => {
+  const t = getTarget(ctx)
+  if (!t) return ctx.reply('Reply al user + /coger')
+  const s = ctx.from.first_name || 'alguien'
+  const frases = [
+    `🔥 *${s}* se llevó a *${t.name}* con intenciones poco santas`,
+    `🔥 *${s}* y *${t.name}* desaparecieron juntos del chat por un rato`,
+    `🔥 *${s}* le dio a *${t.name}* tan duro que el grupo escuchó eco`,
+    `🔥 *${s}* y *${t.name}* tuvieron un encuentro intenso que nadie pidió ver`,
+    `🔥 *${s}* le metió a *${t.name}* como animal en celo`,
+  ]
+  await ctx.reply(frases[Math.floor(Math.random() * frases.length)], { parse_mode: 'Markdown' })
+
+  // RESULTADO RANDOM DE HIJOS (mismo % que WhatsApp)
+  // 60% sin hijos · 25% 1 hijo · 10% 2 hijos · 4% 3 hijos · 1% gemelos sorpresa
+  const roll = Math.random()
+  let hijos = 0, msg = ''
+  if (roll < 0.60) {
+    msg = ['🛡️ Pero salieron a tiempo, *cero hijos*.', '💊 Anticonceptivo ganó la batalla.', '🍀 Se salvaron — sin hijos.', '⚠️ Por suerte usaron protección.'][Math.floor(Math.random()*4)]
+  } else if (roll < 0.85) { hijos = 1; msg = `👶 De ese encuentro nació *1 hijo*.` }
+  else if (roll < 0.95) { hijos = 2; msg = `👶👶 Salieron *2 hijos* — mellizos.` }
+  else if (roll < 0.99) { hijos = 3; msg = `👶👶👶 *3 hijos* — trillizos. Locura.` }
+  else { hijos = 5; msg = `👶👶👶👶👶 *5 HIJOS* — quintillizos. Esto es ciencia ficción 🤯` }
+
+  // Si tienen matrimonio en este chat, incrementar children
+  if (hijos > 0) {
+    const a = Math.min(ctx.from.id, t.user_id), b = Math.max(ctx.from.id, t.user_id)
+    const r = await pgQuery(`UPDATE tg_marriages SET children = children + $1 WHERE user_a = $2 AND user_b = $3 AND chat_id = $4 RETURNING children`, [hijos, a, b, ctx.chat.id])
+    if (r?.rows?.length) msg += ` Total en matrimonio: ${r.rows[0].children}`
+  }
+  await ctx.reply(msg, { parse_mode: 'Markdown' }).catch(() => {})
+})
 
 // ── /ship @a @b — Compatibilidad ──
 bot.command(['ship'], async (ctx) => {
@@ -1923,15 +2006,6 @@ bot.command(['hijos', 'hijo'], async (ctx) => {
   await ctx.reply(`👶 *${t.name}* tiene *${hijos}* hijo${hijos === 1 ? '' : 's'} en este chat.\n\nUsá /tenerhijo (siendo casado/a) para tener uno más.`, { parse_mode: 'Markdown' })
 })
 
-bot.command(['tenerhijo', 'hijonuevo'], async (ctx) => {
-  const r = await pgQuery(
-    `UPDATE tg_marriages SET children = children + 1 WHERE chat_id = $1 AND (user_a = $2 OR user_b = $2) RETURNING children`,
-    [ctx.chat.id, ctx.from.id]
-  )
-  if (!r?.rows?.length) return ctx.reply('💍 Tenés que estar casado/a primero. Usá /casarse.')
-  await ctx.reply(`👶 ¡Es un/una hijo/a! Total: *${r.rows[0].children}*.`, { parse_mode: 'Markdown' })
-})
-
 bot.command(['aniversario'], async (ctx) => {
   const r = await pgQuery(
     `SELECT since FROM tg_marriages WHERE chat_id = $1 AND (user_a = $2 OR user_b = $2)`,
@@ -2362,6 +2436,62 @@ for (const [cmd, def] of Object.entries(INTERACCIONES_EXTRA)) {
   })
 }
 
+// ============================================================
+// 🔓 WHITELIST — Ache controla quién puede chat sin ! en privado
+// ============================================================
+bot.command(['permitir', 'whitelist', 'allow'], async (ctx) => {
+  if (!isAche(ctx)) return ctx.reply('🔒 Solo Ache puede dar permisos.')
+  const t = getTarget(ctx)
+  if (!t?.user_id) return ctx.reply('Reply al user o @username + /permitir')
+  await pgQuery(
+    `INSERT INTO tg_whitelist (user_id, added_by) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+    [t.user_id, ctx.from.id]
+  )
+  whitelistFetchedAt = 0 // invalidar cache
+  await ctx.reply(`✅ *${t.name}* puede ahora chatear con el bot en privado sin necesitar \`!\`.`, { parse_mode: 'Markdown' })
+})
+
+bot.command(['denegar', 'unwhitelist', 'deny'], async (ctx) => {
+  if (!isAche(ctx)) return ctx.reply('🔒 Solo Ache.')
+  const t = getTarget(ctx)
+  if (!t?.user_id) return ctx.reply('Reply al user + /denegar')
+  await pgQuery(`DELETE FROM tg_whitelist WHERE user_id = $1`, [t.user_id])
+  whitelistFetchedAt = 0
+  await ctx.reply(`🚫 *${t.name}* removido de la whitelist.`, { parse_mode: 'Markdown' })
+})
+
+bot.command(['permitidos', 'whitelisted'], async (ctx) => {
+  if (!isAche(ctx)) return ctx.reply('🔒 Solo Ache.')
+  const r = await pgQuery(`
+    SELECT w.user_id, u.first_name, u.username, w.added_at
+    FROM tg_whitelist w LEFT JOIN tg_users u ON u.user_id = w.user_id
+    ORDER BY w.added_at DESC
+  `)
+  if (!r?.rows?.length) return ctx.reply('Whitelist vacía. Solo vos podés chat sin ! en privado.')
+  const list = r.rows.map(u => `• ${u.first_name || `@${u.username}` || u.user_id}`).join('\n')
+  await ctx.reply(`🔓 *Usuarios permitidos:*\n\n${list}`, { parse_mode: 'Markdown' })
+})
+
+// ============================================================
+// 🎭 PERSONALIDAD del bot (por chat)
+// ============================================================
+bot.command(['personalidad', 'personality'], async (ctx) => {
+  if (!await isUserAdmin(ctx) && ctx.chat.type !== 'private') return ctx.reply('🔒 Solo admins.')
+  const arg = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim().toLowerCase()
+  if (!arg) {
+    const current = await getPersonality(ctx.chat.id)
+    const opts = Object.entries(PERSONALIDADES).map(([n, d]) => `• *${n}* — ${d}`).join('\n')
+    return ctx.reply(`🎭 *Personalidad actual:* ${current}\n\n${opts}\n\nCambiar: /personalidad <nombre>`, { parse_mode: 'Markdown' })
+  }
+  if (!PERSONALIDADES[arg]) return ctx.reply(`No existe. Opciones: ${Object.keys(PERSONALIDADES).join(', ')}`)
+  await pgQuery(
+    `INSERT INTO tg_personalities (chat_id, personality) VALUES ($1, $2)
+     ON CONFLICT (chat_id) DO UPDATE SET personality = $2, updated_at = NOW()`,
+    [ctx.chat.id, arg]
+  )
+  await ctx.reply(`🎭 Personalidad cambiada a *${arg}*.\n\n_${PERSONALIDADES[arg]}_`, { parse_mode: 'Markdown' })
+})
+
 // ── /godmode on/off — Bot responde a CUALQUIER mensaje en el grupo ──
 bot.command(['godmode', 'modo_god'], async (ctx) => {
   if (ctx.chat.type === 'private') return ctx.reply('Solo en grupos.')
@@ -2526,6 +2656,97 @@ bot.command(['olvidardoc', 'borrardoc'], async (ctx) => {
   await ctx.reply('🗑️ PDFs borrados de este chat.')
 })
 
+// ── /efectovoz [grave|agudo|robot|eco|rapido|lento] (reply a audio) ──
+bot.command(['efectovoz', 'voiceeffect'], async (ctx) => {
+  const reply = ctx.message.reply_to_message
+  const audio = reply?.voice || reply?.audio
+  if (!audio) return ctx.reply('🎙️ Respondé a un audio con /efectovoz <grave|agudo|robot|eco|rapido|lento>')
+  const arg = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim().toLowerCase() || 'robot'
+  const FILTROS = {
+    grave: ['-af', 'asetrate=44100*0.7,aresample=44100,atempo=1.3'],
+    agudo: ['-af', 'asetrate=44100*1.4,aresample=44100,atempo=0.7'],
+    robot: ['-af', 'tremolo=f=30:d=0.7,asetrate=44100*0.95,aresample=44100'],
+    eco: ['-af', 'aecho=0.8:0.9:200|400:0.3|0.2'],
+    rapido: ['-af', 'atempo=1.6'],
+    lento: ['-af', 'atempo=0.7'],
+  }
+  if (!FILTROS[arg]) return ctx.reply(`Filtros: ${Object.keys(FILTROS).join(', ')}`)
+  await ctx.replyWithChatAction('record_voice')
+  try {
+    const buf = await downloadTelegramFile(ctx, audio.file_id)
+    const tmpIn = path.join(os.tmpdir(), `vfx_in_${Date.now()}.ogg`)
+    const tmpOut = path.join(os.tmpdir(), `vfx_out_${Date.now()}.ogg`)
+    await fs.writeFile(tmpIn, buf)
+    await new Promise((res, rej) => {
+      const ff = spawn(ffmpegPath, ['-y', '-i', tmpIn, ...FILTROS[arg], '-c:a', 'libopus', tmpOut], { windowsHide: true })
+      const t = setTimeout(() => { ff.kill('SIGKILL'); rej(new Error('ffmpeg timeout')) }, 30_000)
+      ff.on('close', code => { clearTimeout(t); code === 0 ? res() : rej(new Error('ffmpeg fail')) })
+    })
+    const out = await fs.readFile(tmpOut)
+    await ctx.replyWithVoice(new InputFile(out, `efecto_${arg}.ogg`))
+    fs.unlink(tmpIn).catch(() => {}); fs.unlink(tmpOut).catch(() => {})
+  } catch (e) {
+    console.log('Err efectovoz:', e.message)
+    await ctx.reply('❌ No pude aplicar el efecto.')
+  }
+})
+
+// ── /broadcast [msg] (solo Ache) — Mensaje a todos los chats ──
+bot.command(['broadcast', 'difundir'], async (ctx) => {
+  if (!isAche(ctx)) return ctx.reply('🔒 Solo Ache.')
+  const msg = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  if (!msg) return ctx.reply('Usá: /broadcast <mensaje>')
+  const r = await pgQuery(`SELECT DISTINCT chat_id FROM tg_chat_settings UNION SELECT DISTINCT chat_id FROM tg_user_messages`)
+  const chats = [...new Set((r?.rows || []).map(x => Number(x.chat_id)).filter(Boolean))]
+  if (!chats.length) return ctx.reply('No tengo chats donde difundir.')
+  await ctx.reply(`📢 Difundiendo a ${chats.length} chats...`)
+  let ok = 0, fail = 0
+  for (const cid of chats) {
+    try { await ctx.api.sendMessage(cid, `📢 *Broadcast de Ache:*\n\n${msg}`, { parse_mode: 'Markdown' }); ok++ }
+    catch { fail++ }
+    await new Promise(r => setTimeout(r, 200)) // throttle 5/s
+  }
+  await ctx.reply(`✅ Difundido: ${ok} OK, ${fail} fallaron.`)
+})
+
+// ── /actividad — Top activos del día ──
+bot.command(['actividad', 'activitytoday'], async (ctx) => {
+  if (ctx.chat.type === 'private') return ctx.reply('Solo en grupos.')
+  const r = await pgQuery(
+    `SELECT u.first_name, u.username, COUNT(m.id)::int as msgs
+     FROM tg_user_messages m LEFT JOIN tg_users u ON u.user_id = m.user_id
+     WHERE m.chat_id = $1 AND m.ts > NOW() - INTERVAL '24 hours'
+     GROUP BY u.first_name, u.username ORDER BY msgs DESC LIMIT 15`,
+    [ctx.chat.id]
+  )
+  if (!r?.rows?.length) return ctx.reply('📊 Sin actividad hoy.')
+  const lines = r.rows.map((u, i) => `${i+1}. ${u.first_name || `@${u.username}` || '—'} — ${u.msgs}`).join('\n')
+  await ctx.reply(`📊 *TOP ACTIVOS (24h)*\n\n${lines}`, { parse_mode: 'Markdown' })
+})
+
+// ── /desactivar /activar (Ache — silenciar un user del bot) ──
+const disabledUsers = new Set()
+bot.command(['desactivar', 'mute_user'], async (ctx) => {
+  if (!isAche(ctx)) return ctx.reply('🔒 Solo Ache.')
+  const t = getTarget(ctx)
+  if (!t?.user_id) return ctx.reply('Reply al user + /desactivar')
+  disabledUsers.add(t.user_id)
+  await ctx.reply(`🔇 ${t.name} bloqueado/a de comandos del bot.`)
+})
+bot.command(['activar', 'unmute_user'], async (ctx) => {
+  if (!isAche(ctx)) return ctx.reply('🔒 Solo Ache.')
+  const t = getTarget(ctx)
+  if (!t?.user_id) return ctx.reply('Reply al user + /activar')
+  disabledUsers.delete(t.user_id)
+  await ctx.reply(`🔊 ${t.name} habilitado/a.`)
+})
+
+// Middleware: si user está desactivado, ignorar
+bot.use(async (ctx, next) => {
+  if (ctx.from && disabledUsers.has(ctx.from.id)) return
+  return next()
+})
+
 bot.command(['id', 'chatid'], async (ctx) => {
   await ctx.reply(
     `🆔 *IDs*\n\nChat: \`${ctx.chat.id}\`\nTu user: \`${ctx.from.id}\`\nTipo: ${ctx.chat.type}`,
@@ -2593,8 +2814,8 @@ bot.on(['message:photo', 'message:document'], async (ctx) => {
 })
 
 // ── Audio / nota de voz (sin comando) → transcribe y responde ──
-// En PRIVADO: siempre.
-// En GRUPO: solo si el audio dice "bot/botsito" o es reply al bot.
+// PRIVADO: requiere mención de bot/botsito en audio O whitelist O Ache.
+// GRUPO: requiere mención de bot/botsito en audio O reply al bot.
 bot.on(['message:voice', 'message:audio'], async (ctx) => {
   const audio = ctx.message.voice || ctx.message.audio
   if (!audio) return
@@ -2606,19 +2827,22 @@ bot.on(['message:voice', 'message:audio'], async (ctx) => {
     const buf = await downloadTelegramFile(ctx, audio.file_id)
     const text = await transcribeAudio(buf, audio.mime_type || 'audio/ogg')
 
-    // En grupos: solo seguir si la transcripción menciona "bot/botsito" o es reply al bot
     const mentionsBot = /\bbot(?:sito|cito|si|cit)?\b/i.test(text)
-    if (!isPrivate && !mentionsBot && !isReplyToBot) return
+    let allowFreeChat = false
+    if (isPrivate) {
+      if (isAcheId(ctx.from.id)) allowFreeChat = true
+      else allowFreeChat = await isWhitelisted(ctx.from.id)
+    }
+
+    if (!mentionsBot && !isReplyToBot && !allowFreeChat) return
 
     if (text.length < 5) {
       if (isPrivate) await ctx.reply('🎙️ No entendí, ¿podés repetir?')
       return
     }
 
-    // Si pidió respuesta en audio → TTS; sino texto
     const asAudio = wantsAudioReply(text) && !wantsTextReply(text)
 
-    // Mostrar lo que escuchó + respuesta
     if (isPrivate) {
       await ctx.reply(`🎙️ _Escuché:_ "${text.slice(0, 200)}"`, { parse_mode: 'Markdown' }).catch(() => {})
     }
@@ -2666,15 +2890,13 @@ async function aiRespondTo(ctx, userText, asAudio = false) {
     const userId = ctx.from.id
     await appendMemory(userId, 'user', userText)
     const history = await getUserMemory(userId)
+    const sysPrompt = await buildBotSystemPrompt(ctx.chat.id, asAudio)
     const completion = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
       temperature: 0.85,
       max_tokens: 350,
       messages: [
-        {
-          role: 'system',
-          content: `Eres Botsito V4, bot colombiano sarcástico, humor negro pero amigable. Directo, conciso, máximo 3 oraciones.${asAudio ? ' Como responderás en audio, no uses asteriscos, bullets ni markdown — texto plano.' : ''}`,
-        },
+        { role: 'system', content: sysPrompt },
         ...history,
       ],
     })
@@ -2728,10 +2950,17 @@ bot.on('message:text', async (ctx) => {
     godmode = !!cs?.rows?.[0]?.godmode
   }
 
-  // ── 4. Chat natural — disparadores ──
-  // Privado: cualquier mensaje
-  // Grupo: ! al inicio, mención de bot/botsito, reply al bot, o godmode
-  if (!isPrivate && !isReplyToBot && !mentionsBot && !startsWithBang && !godmode) return
+  // ── 4. Permiso para chat libre en privado ──
+  // Por default, en privado el bot también requiere ! / mención / reply.
+  // EXCEPCIONES (chat sin !): Ache, usuarios whitelisted.
+  let allowFreeChat = false
+  if (isPrivate) {
+    if (isAcheId(ctx.from.id)) allowFreeChat = true
+    else allowFreeChat = await isWhitelisted(ctx.from.id)
+  }
+
+  // ── 5. Chat natural — disparadores ──
+  if (!startsWithBang && !mentionsBot && !isReplyToBot && !godmode && !allowFreeChat) return
 
   // Limpiar el ! si lo trae
   const cleanText = startsWithBang ? text.slice(1).trim() : text
