@@ -7166,17 +7166,28 @@ const ensureGroupMeta = async () => {
               : senderFromMessage(msg, isGroup)
             const _isAcheEarly = isAcheJid(_preSender) || _preOwn
 
-            // Pre-parseo del comando para saber si es /autorizargrupo (única excepción)
+            // Pre-parseo del comando para saber si es comando-bypass de Ache
             const _preText = getText(msg.message)
             const _preParsed = commandParts(_preText)
+            // 🆕 Comandos que Ache puede ejecutar en CUALQUIER grupo (incl. no autorizado):
+            // - autorizar/desautorizar (para activar el bot)
+            // - panic/afk/stealthstatus (emergencias anti-detección)
+            // - botoff/boton (apagado global)
+            const ACHE_BYPASS_COMMANDS = new Set([
+              'autorizargrupo','desautorizargrupo',
+              'panic','panico','panicmode',
+              'afk',
+              'stealthstatus',
+              'botoff','boton','botoffhere','botonhere',
+            ])
+            const _isAcheBypassCmd = _preParsed && ACHE_BYPASS_COMMANDS.has(_preParsed.command)
             const _isAutorizarCmd = _preParsed?.command === 'autorizargrupo'
 
             if (CONFIG.onlyPriorityGroups && isGroup && !isPriorityGroup) {
-              // Bypass ESTRICTO: solo Ache + SOLO el comando /autorizargrupo.
-              // Cualquier otra cosa (incluso de Ache) queda bloqueada hasta autorizar el grupo.
-              const acheBypass = _isAcheEarly && _isAutorizarCmd
-              // Si Ache mandó un comando en grupo no autorizado, recordarle que autorice
-              if (_isAcheEarly && _preParsed && !_isAutorizarCmd) {
+              // Bypass ESTRICTO: solo Ache + comandos de la lista.
+              const acheBypass = _isAcheEarly && _isAcheBypassCmd
+              // Si Ache mandó un comando NO bypass en grupo no autorizado, recordarle
+              if (_isAcheEarly && _preParsed && !_isAcheBypassCmd) {
                 try {
                   await sock.sendMessage(from, {
                     text: `🔒 Este grupo no está autorizado. Usa */autorizargrupo* aquí primero, después podrás usar comandos.`
