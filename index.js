@@ -7598,23 +7598,11 @@ if (chatMsg && !ownMessage) {
       /tiktok\.com|instagram\.com|twitter\.com|x\.com|youtu\.be|youtube\.com|reddit\.com|fb\.watch|facebook\.com/i.test(u)
     )
     // "compartidos" explícito en el msg → cuenta como análisis de compartidos
-    // PERO: compartidos = reposts/lo que comparto DE otros, NO mis uploads.
-    // Si el ÚNICO link es URL de perfil, ese es MI perfil (uploads) → no es "compartidos".
     const _saysCompartidos = /\b(?:compartid[ao]s|shared|reposts?|reposteos?|lo\s+que\s+comparto)\b/i.test(chatMsg)
-    const _onlyOneProfileUrl = allSocialLinks.length === 1 && !!detectProfileUrl(allSocialLinks[0])
-    // Si user dice "compartidos" pero solo mandó URL de perfil → aclararle (sin auto-route)
-    if (_saysCompartidos && _onlyOneProfileUrl) {
-      const _disp = getBestDisplayName(sender, { meta })
-      await sock.sendMessage(from, {
-        text: `⚠️ *${_disp}*, esa URL es tu *perfil* (lo que tú subiste), no tus *compartidos* (lo que reposteas de otros).\n\n• Si querías analizar tu perfil → di "*analiza mi perfil*"\n• Si querías analizar tus compartidos → mándame los *links específicos* de los videos que reposteaste`,
-        mentions: [sender],
-      }, sendOptions())
-      return
-    }
     const wantsCompartidosAnalysis = (
       (allSocialLinks.length >= 2 &&
         /\b(?:analiz[ao]|opin[ae]s?|qu[eé]\s+(?:te\s+)?parece|c[oó]mo\s+(?:se\s+)?ven|val[óo]ra|examina|compartid[ao]s|mi\s+gusto|qu[eé]\s+dice\s+de\s+m[ií])\b/i.test(chatMsg))
-      || (_saysCompartidos && !_onlyOneProfileUrl)
+      || _saysCompartidos
     ) && allSocialLinks.length >= 1
     if (wantsCompartidosAnalysis) {
       console.log(`🔍 Detectados ${allSocialLinks.length} links — análisis de compartidos`)
@@ -12592,31 +12580,87 @@ if (comando === 'analizarcompartidos' || comando === 'analizacompartidos' || com
   }
   const mode = detectAnalysisMode(argText)
   const maxLinks = 50
+  const maxProfilePosts = 50
 
-  // ── GUARD: "compartidos" = videos que REPOSTEAS de otros, NO tus uploads.
-  // Si el user mandó una URL de PERFIL como único link, probablemente está confundido:
-  // ese perfil contiene SUS UPLOADS, no sus compartidos. Le aclaramos.
+  // ── EXPAND: si la única URL es de PERFIL, intentamos:
+  //   1) `/repost` tab (reposts reales) — para TikTok
+  //   2) Fallback: uploads del perfil
+  // En ambos casos limita a maxProfilePosts.
+  let toProcess = []
+  let expandedThumbnails = []
+  let expansionLabel = '' // 'reposts' | 'uploads' | ''
+  let expandedProfileUsername = ''
   const onlyProfileUrl = socialUrls.length === 1 && detectProfileUrl(socialUrls[0])
+
   if (onlyProfileUrl) {
-    const display = getBestDisplayName(sender, { meta })
-    await sock.sendMessage(from, {
-      text: `⚠️ *${display}*, esa URL es tu *perfil* (los videos que tú subiste), no tus *compartidos* (lo que reposteas de otros).\n\n*Si quieres analizar tu perfil* (uploads + foto de perfil) → usa */analizarperfil*\n*Si quieres analizar tus compartidos* (reposts) → mándame los *links específicos* de los videos que reposteaste, uno tras otro o separados por espacios.\n\n_Ejemplo:_\n/analizarcompartidos alfa\nhttps://tiktok.com/@otro/video/123\nhttps://tiktok.com/@otra/video/456`,
-      mentions: [sender],
-    }, sendOptions())
-    return
+    expandedProfileUsername = onlyProfileUrl.username
+    // Estrategia 1: /repost (solo TikTok)
+    if (onlyProfileUrl.platform === 'TikTok') {
+      const repostUrl = onlyProfileUrl.url.replace(/\/?$/, '') + '/repost'
+      await sock.sendMessage(from, {
+        text: `🔍 *Buscando los compartidos (reposts) de @${onlyProfileUrl.username}...*\n_Intentando ${maxProfilePosts} máx — tarda 1-3 min._`
+      }, sendOptions())
+      try {
+        const r = await downloadProfileThumbnails(repostUrl, maxProfilePosts)
+        if (r?.thumbnails?.length) {
+          expandedThumbnails = r.thumbnails
+          expansionLabel = 'reposts'
+          console.log(`🔁 Reposts capturados: ${r.thumbnails.length} de @${onlyProfileUrl.username}`)
+          if (r.dir) setTimeout(() => fs.rm(r.dir, { recursive: true, force: true }).catch(() => {}), 30_000)
+        } else {
+          console.log(`🔁 /repost de @${onlyProfileUrl.username} vacío o no accesible`)
+        }
+      } catch (e) {
+        console.log(`🔁 /repost falló (probablemente no público):`, e.message?.slice(0, 80))
+      }
+    }
+    // Fallback: uploads del perfil
+    if (expandedThumbnails.length === 0) {
+      await sock.sendMessage(from, {
+        text: `⚠️ No pude acceder a la pestaña de *reposts* (TikTok no la expone públicamente sin login).\n\n🔄 Como fallback, analizo los últimos ${maxProfilePosts} *posts del perfil* en su lugar.`
+      }, sendOptions())
+      try {
+        const r = await downloadProfileThumbnails(onlyProfileUrl.url, maxProfilePosts)
+        if (r?.thumbnails?.length) {
+          expandedThumbnails = r.thumbnails
+          expansionLabel = 'uploads'
+          console.log(`📤 Uploads fallback: ${r.thumbnails.length} de @${onlyProfileUrl.username}`)
+          if (r.dir) setTimeout(() => fs.rm(r.dir, { recursive: true, force: true }).catch(() => {}), 30_000)
+        }
+      } catch (e) {
+        console.log(`Uploads fallback falló:`, e.message?.slice(0, 80))
+      }
+    }
+    if (expandedThumbnails.length === 0) {
+      await sock.sendMessage(from, {
+        text: `😔 No pude descargar contenido de @${onlyProfileUrl.username} (perfil privado, sin contenido, o restricción de la plataforma).`
+      }, sendOptions())
+      return
+    }
+  } else {
+    toProcess = socialUrls.slice(0, maxLinks)
   }
 
-  const toProcess = socialUrls.slice(0, maxLinks)
-  const totalItems = toProcess.length
+  const usingExpansion = expandedThumbnails.length > 0
+  const totalItems = usingExpansion ? expandedThumbnails.length : toProcess.length
 
-  const _eta = totalItems > 20 ? '2-4 minutos' : '1-2 minutos'
+  const _eta = usingExpansion ? '1-3 minutos' : (totalItems > 20 ? '2-4 minutos' : '1-2 minutos')
   await sock.sendMessage(from, {
-    text: `🔍 *Analizando ${totalItems} compartido${totalItems > 1 ? 's' : ''}...*\nModo: ${mode}\n_Esto puede tomar ${_eta}._`
+    text: `🔍 *Analizando ${totalItems} ${usingExpansion ? (expansionLabel === 'reposts' ? `reposts de @${expandedProfileUsername}` : `uploads de @${expandedProfileUsername}`) : `compartido${totalItems > 1 ? 's' : ''}`}...*\nModo: ${mode}\n_Esto puede tomar ${_eta}._`
   }, sendOptions())
 
   try {
     // Descargar cada link, extraer 1 frame por video (o usar la imagen si es post)
     const tiles = []
+    // Si tenemos thumbnails ya descargados del perfil, los usamos directo
+    if (usingExpansion) {
+      for (const buf of expandedThumbnails) {
+        try {
+          const tile = await sharp(buf).resize(300, 300, { fit: 'cover' }).jpeg().toBuffer()
+          if (tile.length > 1000) tiles.push(tile)
+        } catch {}
+      }
+    }
     for (const url of toProcess) {
       try {
         const dlResult = await downloadSocialMedia(url, 'Social').catch(() => null)
@@ -12690,9 +12734,14 @@ if (comando === 'analizarcompartidos' || comando === 'analizacompartidos' || com
       create: { width: cols * cellSize, height: rows * cellSize, channels: 3, background: { r: 0, g: 0, b: 0 } }
     }).composite(composite).jpeg({ quality: useSmall ? 75 : 80 }).toBuffer()
 
+    const _contextoTipo = usingExpansion
+      ? (expansionLabel === 'reposts'
+          ? `EL USUARIO ME MANDÓ SUS REPOSTS/COMPARTIDOS (videos que él REPOSTEÓ de otros creadores). Analiza qué dice esto sobre su gusto: qué tipo de contenido le llama la atención, qué estética/valores le atraen.`
+          : `EL USUARIO ME MANDÓ SUS UPLOADS (videos que él PUBLICÓ en su perfil — no son reposts, son su propio contenido). Analiza qué proyecta su feed: temas, estilo, vibe, estatus.`)
+      : `EL USUARIO ME MANDÓ SUS COMPARTIDOS (lo que reposteó de otros). Analiza qué dice su gusto.`
     const sysPrompt = (ANALYSIS_MODE_PROMPTS[mode] || ANALYSIS_MODE_PROMPTS.alfa) + `
 
-EL USUARIO ME MANDÓ SUS COMPARTIDOS (no su perfil propio sino contenido que él compartió o le gustó). Analiza qué dice este contenido sobre la persona que lo compartió: sus intereses, gustos, valores, vibe.
+${_contextoTipo}
 
 FORMATO DE RESPUESTA (estricto):
 NOTA: X/10
