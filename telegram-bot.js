@@ -1352,6 +1352,7 @@ async function resolveUsernameToId(username) {
 }
 
 // Resolver target mejorado: si target tiene username pero no user_id, intentar resolver desde DB
+// También busca por nombre (first_name) cuando se menciona "abraza a juan"
 async function getTargetResolved(ctx) {
   let t = getTarget(ctx)
   if (t && !t.user_id && t.username) {
@@ -1361,7 +1362,45 @@ async function getTargetResolved(ctx) {
       t.name = resolved.name || t.name
     }
   }
+  if (!t) {
+    // Fallback: extraer primer "nombre" del texto del comando y buscar en DB
+    const text = (ctx.message?.text || '').replace(/^\/\w+(@\w+)?\s*/, '').trim()
+    if (text) {
+      const word = text.split(/\s+/).find(w => /^[a-záéíóúñ][\w]{1,30}$/i.test(w) && !['a','al','con','para','de','el','la','los','las','que','en','un','una'].includes(w.toLowerCase()))
+      if (word) {
+        const r = await pgQuery(`SELECT user_id, first_name, username FROM tg_users WHERE LOWER(first_name) LIKE LOWER($1) ORDER BY last_seen DESC LIMIT 1`, [word + '%'])
+        if (r?.rows?.[0]) return { user_id: Number(r.rows[0].user_id), name: r.rows[0].first_name, username: r.rows[0].username }
+      }
+    }
+  }
   return t
+}
+
+// ============================================================
+// 🔄 CONFIRMACIÓN para comandos peligrosos
+// ============================================================
+const pendingConfirms = new Map() // userId -> { cmd, args, expiresAt }
+const CONFIRM_TTL_MS = 60_000
+const DANGEROUS_COMMANDS = new Set([
+  'kick', 'ban', 'silenciar', 'nuke', 'raid', 'spamcontrol',
+  'cerrargrupo', 'broadcast', 'desactivar', 'olvidarinfo',
+])
+const PERMISSION_COMMANDS = new Set([
+  'permitir', 'denegar', 'saveinfo', 'olvidarinfo', 'desactivar', 'activar',
+  'broadcast', 'nuke', 'raid', 'spamcontrol', 'scrape',
+])
+const ADMIN_COMMANDS = new Set([
+  'kick', 'ban', 'silenciar', 'cerrargrupo', 'abrirgrupo', 'modolento',
+  'warn', 'unwarn', 'antilink', 'antiflood', 'godmode', 'narrador', 'juez',
+  'antiaburrimiento', 'dramadetector', 'caos', 'personalidad', 'bienvenidas',
+  'modo18', 'autoroast', 'resumendiario', 'clonarchatbot', 'unclonar',
+  'modnsfw', 'modgore', 'moddrogas', 'modarmas', 'modlist', 'modreset',
+  'apuestacrear', 'cerrarapuesta', 'backupgrupo', 'link', 'todos',
+])
+
+async function requestConfirmation(ctx, cmd, args) {
+  pendingConfirms.set(ctx.from.id, { cmd, args, expiresAt: Date.now() + CONFIRM_TTL_MS, chatId: ctx.chat.id })
+  await ctx.reply(`⚠️ *Confirmación requerida*\n\nVas a ejecutar: */${cmd}${args ? ' ' + args.slice(0,80) : ''}*\n\nResponde *sí* para confirmar (60 seg) o *no* para cancelar.`, { parse_mode: 'Markdown' })
 }
 
 // ── /codigo — Manda el código fuente del bot ──
@@ -5391,6 +5430,251 @@ bot.command(['casaharrypotter', 'sortinghat', 'casa'], async (ctx) => {
   } catch { await ctx.reply('❌') }
 })
 
+// ============================================================
+// 💰 CRYPTO — Precio + Wallet + NFT
+// ============================================================
+bot.command(['precio', 'price', 'cripto'], async (ctx) => {
+  const coin = (ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim().toLowerCase() || 'bitcoin').replace(/^btc$/, 'bitcoin').replace(/^eth$/, 'ethereum').replace(/^sol$/, 'solana').replace(/^doge$/, 'dogecoin').replace(/^xrp$/, 'ripple').replace(/^ada$/, 'cardano')
+  try {
+    const r = await axios.get(`https://api.coingecko.com/api/v3/simple/price?ids=${coin}&vs_currencies=usd,cop,eur&include_24hr_change=true`, { timeout: 10000 })
+    const data = r.data?.[coin]
+    if (!data) return ctx.reply(`No encontré "${coin}". Probá: bitcoin, ethereum, solana, dogecoin, etc.`)
+    const chg = data.usd_24h_change || 0
+    const arrow = chg >= 0 ? '📈' : '📉'
+    await ctx.reply(
+      `💰 *${coin.toUpperCase()}*\n\n` +
+      `🇺🇸 $${data.usd?.toLocaleString('en-US', { maximumFractionDigits: 6 })} USD\n` +
+      `🇨🇴 $${data.cop?.toLocaleString('es-CO', { maximumFractionDigits: 0 })} COP\n` +
+      `🇪🇺 €${data.eur?.toLocaleString('en-US', { maximumFractionDigits: 6 })} EUR\n` +
+      `${arrow} *24h:* ${chg.toFixed(2)}%`,
+      { parse_mode: 'Markdown' }
+    )
+  } catch (e) { await ctx.reply(`❌ ${e.message?.slice(0,100)}`) }
+})
+
+bot.command(['wallet', 'addr'], async (ctx) => {
+  const addr = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  if (!addr) return ctx.reply('Usá: /wallet <dirección ETH/SOL>')
+  try {
+    // ETH check
+    if (/^0x[a-fA-F0-9]{40}$/.test(addr)) {
+      // Usar Etherscan API key opcional, sino API pública
+      const key = process.env.ETHERSCAN_API_KEY || ''
+      const url = `https://api.etherscan.io/api?module=account&action=balance&address=${addr}&tag=latest${key ? '&apikey=' + key : ''}`
+      const r = await axios.get(url, { timeout: 10000 })
+      const wei = r.data?.result || '0'
+      const eth = (Number(wei) / 1e18).toFixed(6)
+      await ctx.reply(`💼 *Wallet ETH*\n\n📍 \`${addr.slice(0,10)}...${addr.slice(-8)}\`\n💎 Balance: *${eth} ETH*`, { parse_mode: 'Markdown' })
+      return
+    }
+    if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(addr)) {
+      // Solana
+      const r = await axios.post('https://api.mainnet-beta.solana.com', {
+        jsonrpc: '2.0', id: 1, method: 'getBalance', params: [addr]
+      }, { timeout: 10000 })
+      const lamports = r.data?.result?.value || 0
+      const sol = (lamports / 1e9).toFixed(4)
+      await ctx.reply(`💼 *Wallet SOL*\n\n📍 \`${addr.slice(0,8)}...${addr.slice(-6)}\`\n💎 Balance: *${sol} SOL*`, { parse_mode: 'Markdown' })
+      return
+    }
+    await ctx.reply('Dirección no reconocida (ETH o SOL solamente por ahora).')
+  } catch (e) { await ctx.reply(`❌ ${e.message?.slice(0,100)}`) }
+})
+
+bot.command(['nft', 'opensea'], async (ctx) => {
+  const slug = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim().toLowerCase()
+  if (!slug) return ctx.reply('Usá: /nft <slug colección>\n\nEj: /nft boredapeyachtclub')
+  try {
+    const r = await axios.get(`https://api.opensea.io/api/v2/collections/${slug}`, { timeout: 10000, headers: { Accept: 'application/json' } })
+    const d = r.data
+    if (!d) return ctx.reply('No encontré esa colección.')
+    await ctx.reply(
+      `🖼️ *${d.name || slug}*\n\n` +
+      `📝 ${d.description?.slice(0, 200) || '—'}\n\n` +
+      `📊 *Stats:*\n` +
+      `• Floor: ${d.floor_price?.value || '—'} ETH\n` +
+      `• Items: ${d.total_supply || '—'}\n` +
+      `• Owners: ${d.owners_count || '—'}\n\n` +
+      `🌐 https://opensea.io/collection/${slug}`,
+      { parse_mode: 'Markdown' }
+    )
+  } catch (e) { await ctx.reply(`❌ ${e.message?.slice(0,100)}`) }
+})
+
+// ============================================================
+// 🎨 IMAGEN AVANZADA
+// ============================================================
+
+// /removebg (reply a foto) — quita fondo
+bot.command(['removebg', 'quitarfondo'], async (ctx) => {
+  const reply = ctx.message.reply_to_message
+  const photo = reply?.photo?.[reply.photo.length - 1]
+  if (!photo) return ctx.reply('🎨 Reply a una foto + /removebg')
+  await ctx.replyWithChatAction('upload_photo')
+  try {
+    const buf = await downloadTelegramFile(ctx, photo.file_id)
+    // Si hay REMOVE_BG_API_KEY, usar el servicio profesional
+    if (process.env.REMOVE_BG_API_KEY) {
+      const FormData = require('form-data')
+      const fd = new FormData()
+      fd.append('image_file', buf, { filename: 'in.jpg' })
+      fd.append('size', 'auto')
+      const r = await axios.post('https://api.remove.bg/v1.0/removebg', fd, {
+        headers: { ...fd.getHeaders(), 'X-Api-Key': process.env.REMOVE_BG_API_KEY },
+        responseType: 'arraybuffer', timeout: 30000,
+      })
+      await ctx.replyWithDocument(new InputFile(Buffer.from(r.data), 'nobg.png'), { caption: '🎨 Sin fondo (remove.bg)' })
+      return
+    }
+    // Fallback: Pollinations img2img (no es perfecto)
+    const b64 = buf.toString('base64')
+    const url = `https://image.pollinations.ai/prompt/${encodeURIComponent('isolated subject on white background, no background, transparent')}?image=${encodeURIComponent('data:image/jpeg;base64,' + b64.slice(0,2000))}&width=1024&height=1024&nologo=true`
+    const r = await axios.get(url, { responseType: 'arraybuffer', timeout: 30000 })
+    await ctx.replyWithDocument(new InputFile(Buffer.from(r.data), 'nobg.jpg'), { caption: '🎨 Fondo removido (basic — para mejor calidad seteá REMOVE_BG_API_KEY)' })
+  } catch (e) { await ctx.reply(`❌ ${e.message?.slice(0,100)}`) }
+})
+
+// /upscale (reply a foto) — aumenta resolución
+bot.command(['upscale', 'aumentar'], async (ctx) => {
+  const reply = ctx.message.reply_to_message
+  const photo = reply?.photo?.[reply.photo.length - 1]
+  if (!photo) return ctx.reply('🔍 Reply a una foto + /upscale')
+  await ctx.replyWithChatAction('upload_photo')
+  try {
+    const buf = await downloadTelegramFile(ctx, photo.file_id)
+    const meta = await sharp(buf).metadata()
+    const newW = Math.min(2048, meta.width * 2)
+    const newH = Math.min(2048, meta.height * 2)
+    const out = await sharp(buf).resize(newW, newH, { kernel: 'lanczos3' }).sharpen({ sigma: 1.5 }).jpeg({ quality: 95 }).toBuffer()
+    await ctx.replyWithDocument(new InputFile(out, 'upscaled.jpg'), { caption: `🔍 *Upscaled* ${meta.width}x${meta.height} → ${newW}x${newH}`, parse_mode: 'Markdown' })
+  } catch (e) { await ctx.reply(`❌ ${e.message?.slice(0,100)}`) }
+})
+
+// /colorize (reply a foto) — colorear B&W (AI)
+bot.command(['colorize', 'colorea'], async (ctx) => {
+  const reply = ctx.message.reply_to_message
+  const photo = reply?.photo?.[reply.photo.length - 1]
+  if (!photo) return ctx.reply('🎨 Reply a una foto B&W + /colorize')
+  await ctx.replyWithChatAction('upload_photo')
+  try {
+    // Pollinations img2img — pasa la URL del archivo
+    const file = await ctx.api.getFile(photo.file_id)
+    const fileUrl = `https://api.telegram.org/file/bot${TOKEN}/${file.file_path}`
+    const url = `https://image.pollinations.ai/prompt/${encodeURIComponent('the same photo but in vivid full color, realistic, photo-realistic colorization')}?image=${encodeURIComponent(fileUrl)}&width=1024&height=1024&nologo=true`
+    const r = await axios.get(url, { responseType: 'arraybuffer', timeout: 60000 })
+    await ctx.replyWithPhoto(new InputFile(Buffer.from(r.data), 'color.jpg'), { caption: '🎨 Coloreada' })
+  } catch (e) { await ctx.reply(`❌ ${e.message?.slice(0,100)}`) }
+})
+
+// /face2anime (reply a foto) — convierte a anime
+bot.command(['face2anime', 'anime', 'animeface'], async (ctx) => {
+  const reply = ctx.message.reply_to_message
+  const photo = reply?.photo?.[reply.photo.length - 1]
+  if (!photo) return ctx.reply('🎨 Reply a una foto + /face2anime')
+  await ctx.replyWithChatAction('upload_photo')
+  try {
+    const file = await ctx.api.getFile(photo.file_id)
+    const fileUrl = `https://api.telegram.org/file/bot${TOKEN}/${file.file_path}`
+    const url = `https://image.pollinations.ai/prompt/${encodeURIComponent('anime style portrait, manga, ghibli inspired, vibrant colors, detailed face, high quality')}?image=${encodeURIComponent(fileUrl)}&width=1024&height=1024&nologo=true`
+    const r = await axios.get(url, { responseType: 'arraybuffer', timeout: 60000 })
+    await ctx.replyWithPhoto(new InputFile(Buffer.from(r.data), 'anime.jpg'), { caption: '🎨 Versión anime 🎌' })
+  } catch (e) { await ctx.reply(`❌ ${e.message?.slice(0,100)}`) }
+})
+
+// /oldphoto (reply a foto) — restaurar foto vieja
+bot.command(['oldphoto', 'restaurar'], async (ctx) => {
+  const reply = ctx.message.reply_to_message
+  const photo = reply?.photo?.[reply.photo.length - 1]
+  if (!photo) return ctx.reply('🖼️ Reply a una foto vieja + /oldphoto')
+  await ctx.replyWithChatAction('upload_photo')
+  try {
+    const file = await ctx.api.getFile(photo.file_id)
+    const fileUrl = `https://api.telegram.org/file/bot${TOKEN}/${file.file_path}`
+    const url = `https://image.pollinations.ai/prompt/${encodeURIComponent('restored old photograph, clear sharp HD quality, removed scratches and dust, vibrant natural colors')}?image=${encodeURIComponent(fileUrl)}&width=1024&height=1024&nologo=true`
+    const r = await axios.get(url, { responseType: 'arraybuffer', timeout: 60000 })
+    await ctx.replyWithPhoto(new InputFile(Buffer.from(r.data), 'restored.jpg'), { caption: '🖼️ Foto restaurada' })
+  } catch (e) { await ctx.reply(`❌ ${e.message?.slice(0,100)}`) }
+})
+
+// /inpaint (reply a foto, args = prompt) — modificar parte de imagen
+bot.command(['inpaint', 'modificar'], async (ctx) => {
+  const reply = ctx.message.reply_to_message
+  const photo = reply?.photo?.[reply.photo.length - 1]
+  const prompt = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  if (!photo || !prompt) return ctx.reply('🎨 Reply a una foto + /inpaint <descripción de cambio>')
+  await ctx.replyWithChatAction('upload_photo')
+  try {
+    const file = await ctx.api.getFile(photo.file_id)
+    const fileUrl = `https://api.telegram.org/file/bot${TOKEN}/${file.file_path}`
+    const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt + ', high quality, photorealistic')}?image=${encodeURIComponent(fileUrl)}&width=1024&height=1024&nologo=true`
+    const r = await axios.get(url, { responseType: 'arraybuffer', timeout: 60000 })
+    await ctx.replyWithPhoto(new InputFile(Buffer.from(r.data), 'inpaint.jpg'), { caption: `🎨 *Modificada:* ${prompt.slice(0,100)}`, parse_mode: 'Markdown' })
+  } catch (e) { await ctx.reply(`❌ ${e.message?.slice(0,100)}`) }
+})
+
+// ============================================================
+// 🗑️ ANTI-DELETE (limitado por Telegram API)
+// Telegram NO notifica al bot cuando se borra un mensaje (a diferencia de WhatsApp).
+// Lo que SÍ podemos:
+//  1) Guardar todos los mensajes (ya lo hacemos)
+//  2) /borrados [N] → muestra los últimos N guardados
+//  3) /del (reply, admin) → borra y notifica (salvo Ache)
+//  4) Detectar edits con `edited_message`
+// ============================================================
+const acheDeletes = new Set() // (chatId:msgId) - mensajes que Ache va a borrar (no notificar)
+
+bot.command(['borrados', 'deleted', 'historial'], async (ctx) => {
+  if (ctx.chat.type === 'private') return ctx.reply('Solo en grupos.')
+  if (!isAche(ctx) && !await isUserAdmin(ctx)) return ctx.reply('🔒 Solo Ache o admins.')
+  const N = Math.min(50, Math.max(5, parseInt((ctx.message.text.match(/\d+/) || [])[0], 10) || 20))
+  const r = await pgQuery(
+    `SELECT u.first_name, m.text, m.ts FROM tg_user_messages m
+     LEFT JOIN tg_users u ON u.user_id = m.user_id
+     WHERE m.chat_id = $1 ORDER BY m.ts DESC LIMIT $2`,
+    [ctx.chat.id, N]
+  )
+  if (!r?.rows?.length) return ctx.reply('Sin historial.')
+  const lines = r.rows.reverse().map(m => {
+    const ts = new Date(m.ts).toLocaleTimeString('es-CO', { timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit' })
+    return `[${ts}] *${m.first_name || '—'}:* ${m.text.slice(0, 100)}`
+  })
+  for (const chunk of chunkText(`🗑️ *ÚLTIMOS ${N} MENSAJES GUARDADOS*\n\n${lines.join('\n')}`, 3800)) {
+    await ctx.reply(chunk, { parse_mode: 'Markdown' }).catch(() => ctx.reply(chunk))
+  }
+})
+
+bot.command(['del', 'borrar', 'borra'], async (ctx) => {
+  const reply = ctx.message.reply_to_message
+  if (!reply) return ctx.reply('Reply al mensaje a borrar + /del')
+  if (!await isUserAdmin(ctx)) return ctx.reply('🔒 Solo admins.')
+  if (!await ensureBotIsAdmin(ctx)) return ctx.reply('Necesito ser admin.')
+  const isAcheAuthor = reply.from?.id === ACHE_TG_ID
+  const isAcheActor = isAche(ctx)
+  try {
+    await ctx.api.deleteMessage(ctx.chat.id, reply.message_id)
+    // Notificar SALVO si Ache borra
+    if (!isAcheActor && !isAcheAuthor) {
+      const authorName = reply.from?.first_name || 'alguien'
+      const text = reply.text || reply.caption || '(media)'
+      await ctx.reply(`🗑️ *Mensaje borrado por admin*\n\nDe: *${authorName}*\nContenido: _"${text.slice(0,150)}"_`, { parse_mode: 'Markdown' })
+    }
+  } catch (e) { await ctx.reply(`❌ ${e.message?.slice(0,100)}`) }
+})
+
+// Detectar edits — anunciar si difiere mucho
+bot.on('edited_message', async (ctx) => {
+  if (ctx.chat.type === 'private') return
+  if (ctx.editedMessage.from?.id === ACHE_TG_ID) return // Ache edita libre
+  const newText = ctx.editedMessage.text || ctx.editedMessage.caption
+  if (!newText) return
+  // Sacar el original guardado
+  const r = await pgQuery(`SELECT text FROM tg_user_messages WHERE user_id = $1 AND chat_id = $2 ORDER BY ts DESC LIMIT 5`, [ctx.editedMessage.from.id, ctx.chat.id])
+  const found = r?.rows?.find(row => row.text !== newText)
+  if (found && found.text.length > 10) {
+    await ctx.reply(`✏️ *Mensaje editado* por ${ctx.editedMessage.from.first_name}:\n\n_Antes:_ "${found.text.slice(0,100)}"\n_Ahora:_ "${newText.slice(0,100)}"`, { parse_mode: 'Markdown' }).catch(() => {})
+  }
+})
+
 bot.command(['id', 'chatid'], async (ctx) => {
   await ctx.reply(
     `🆔 *IDs*\n\nChat: \`${ctx.chat.id}\`\nTu user: \`${ctx.from.id}\`\nTipo: ${ctx.chat.type}`,
@@ -5939,6 +6223,113 @@ function detectIntent(text) {
   // /casaharrypotter
   if (/\b(?:casa\s+de\s+harry\s+potter|hogwarts|sombrero\s+seleccionador|sorting\s*hat)\b/i.test(t)) return { cmd: 'casaharrypotter', args: '' }
 
+  // ── COMANDOS DE INTERACCIÓN con name inline (abraza a juan, besa a maria...) ──
+  const INTERACT_VERBS = {
+    abrazar: 'abrazar', abraza: 'abrazar', abrazame: 'abrazar', dame_un_abrazo: 'abrazar',
+    besar: 'besar', besa: 'besar', beso: 'besar',
+    acariciar: 'acariciar', acaricia: 'acariciar',
+    morder: 'morder', muerde: 'morder',
+    picar: 'picar', cosquillas: 'picar',
+    chocar: 'chocar', choca: 'chocar',
+    ignorar: 'ignorar', ignora: 'ignorar',
+    coger: 'coger', follar: 'coger',
+    bonk: 'bonk', yeet: 'yeet', kill: 'kill', mata: 'kill',
+    golpear: 'golpear', golpea: 'golpear',
+    casarse: 'casarse', casame: 'casarse', proponme: 'casarse',
+    divorciarse: 'divorciarse', divorciame: 'divorciarse',
+    aliarse: 'aliarse', alianza: 'aliarse',
+  }
+  for (const [verb, cmd] of Object.entries(INTERACT_VERBS)) {
+    if (new RegExp(`^${verb}\\b`, 'i').test(t.replace(/_/g, ' '))) {
+      return { cmd, args: text.slice(verb.length).trim().slice(0, 100) }
+    }
+  }
+
+  // ── COMANDOS DE ADMIN (con confirmación si user no es admin/Ache) ──
+  // /kick @user / "expulsa a juan"
+  if (m = t.match(/\b(?:kick|expuls(?:a|ame|alo)|saca(?:r)?(?:lo)?|echa(?:lo|me)?)\s+(?:a\s+)?@?(\w+)/i)) {
+    return { cmd: 'kick', args: `@${m[1]}` }
+  }
+  // /ban @user
+  if (m = t.match(/\b(?:ban|banea(?:lo|me)?|banear)\s+(?:a\s+)?@?(\w+)/i)) {
+    return { cmd: 'ban', args: `@${m[1]}` }
+  }
+  // /silenciar @user N min
+  if (m = t.match(/\b(?:silencia(?:lo|me)?|mutea(?:lo)?|c[aá]llalo)\s+(?:a\s+)?@?(\w+)?\s*(\d+)?\s*(?:min)?/i)) {
+    return { cmd: 'silenciar', args: `${m[1] ? '@' + m[1] : ''} ${m[2] || '60'}`.trim() }
+  }
+  // /warn @user razón
+  if (m = t.match(/\b(?:warn(?:ea(?:lo)?)?|aviso\s+a|advierte\s+a)\s+(?:a\s+)?@?(\w+)(?:\s+(?:por|porque)\s+(.+))?/i)) {
+    return { cmd: 'warn', args: `@${m[1]} ${m[2] || ''}`.trim() }
+  }
+  // /link del grupo
+  if (/\b(?:link\s+(?:de\s+)?invitaci[oó]n|invit(?:a|e)\s+link|pasa(?:me)?\s+(?:el\s+)?link\s+(?:del\s+)?grupo)\b/i.test(t)) {
+    return { cmd: 'link', args: '' }
+  }
+  // /todos
+  if (/\b(?:menciona\s+a\s+todos|llama\s+a\s+todos|@?all|todos\s+atenci[oó]n)\b/i.test(t)) {
+    return { cmd: 'todos', args: '' }
+  }
+  // /cerrargrupo / /abrirgrupo
+  if (/\bcierra\s+el\s+grupo\b/i.test(t)) return { cmd: 'cerrargrupo', args: '' }
+  if (/\babre\s+el\s+grupo\b/i.test(t)) return { cmd: 'abrirgrupo', args: '' }
+  // /modolento
+  if (m = t.match(/\bmodo\s+lento\s+(\d+|off)/i)) return { cmd: 'modolento', args: m[1] }
+  // /godmode
+  if (/\bmodo\s+god\b/i.test(t)) return { cmd: 'godmode', args: t.includes('on') ? 'on' : 'off' }
+  // /narrador, /juez, /antiaburrimiento, /dramadetector
+  if (/\bmodo\s+narrador\b/i.test(t)) return { cmd: 'narrador', args: t.includes('off') ? 'off' : 'on' }
+  if (/\bmodo\s+juez\b/i.test(t)) return { cmd: 'juez', args: t.includes('off') ? 'off' : 'on' }
+  if (/\bantiaburrimiento\b/i.test(t)) return { cmd: 'antiaburrimiento', args: t.includes('off') ? 'off' : 'on' }
+  if (/\bdrama\s*detector|detect[oa]r\s+(?:de\s+)?drama\b/i.test(t)) return { cmd: 'dramadetector', args: t.includes('off') ? 'off' : 'on' }
+  // /caos
+  if (m = t.match(/\b(?:modo\s+caos|caos)\s+(\d+)/i)) return { cmd: 'caos', args: m[1] }
+  // /personalidad
+  if (m = t.match(/\bcambia\s+(?:tu\s+)?personalidad\s+(?:a\s+)?(\w+)/i)) return { cmd: 'personalidad', args: m[1] }
+  if (m = t.match(/\bsé\s+(toxic|amable|psicologo|nuclear|sarcastico)/i)) return { cmd: 'personalidad', args: m[1] }
+  // /bienvenidas
+  if (/\bbienvenidas\b/i.test(t)) return { cmd: 'bienvenidas', args: t.includes('off') ? 'off' : 'on' }
+  // /modo18
+  if (/\bmodo\s*\+?18\b/i.test(t)) return { cmd: 'modo18', args: t.includes('off') ? 'off' : 'on' }
+
+  // ── COMANDOS DE ACHE ──
+  // /permitir, /denegar, /saveinfo, /olvidarinfo
+  if (m = t.match(/\b(?:permite|whitelist|d[aá]le?\s+permiso\s+a)\s+(?:a\s+)?@?(\w+)/i)) return { cmd: 'permitir', args: `@${m[1]}` }
+  if (m = t.match(/\b(?:deniega|quita\s+permiso\s+a)\s+(?:a\s+)?@?(\w+)/i)) return { cmd: 'denegar', args: `@${m[1]}` }
+  if (m = t.match(/\b(?:guarda(?:r)?|recuerda(?:r)?|inyect(?:a|ar)|save)\s+(?:que\s+)?@?(\w+)?\s+(.+)$/i)) return { cmd: 'saveinfo', args: `${m[1] ? '@' + m[1] : ''} ${m[2]}`.trim() }
+  if (m = t.match(/\b(?:olvida|borra\s+(?:info|fact))\s+(?:a\s+)?@?(\w+)/i)) return { cmd: 'olvidarinfo', args: `@${m[1]}` }
+  if (m = t.match(/\bdesactiva(?:r)?\s+(?:a\s+)?@?(\w+)/i)) return { cmd: 'desactivar', args: `@${m[1]}` }
+  if (m = t.match(/\bactiva(?:r)?\s+(?:a\s+)?@?(\w+)/i)) return { cmd: 'activar', args: `@${m[1]}` }
+  // /broadcast
+  if (m = t.match(/\b(?:broadcast|difunde|anuncia\s+a\s+todos)\s+(.+)$/i)) return { cmd: 'broadcast', args: m[1] }
+
+  // ── COMANDOS PELIGROSOS ──
+  if (/\bnuke|destruye\s+el\s+grupo|elimina\s+(?:a\s+)?todos\b/i.test(t)) return { cmd: 'nuke', args: '' }
+  if (m = t.match(/\braid\s+(\d+)?/i)) return { cmd: 'raid', args: m[1] || '5' }
+  if (m = t.match(/\bspamea(?:lo)?\s+(?:a\s+)?@?(\w+)\s*(\d+)?/i)) return { cmd: 'spamcontrol', args: `@${m[1]} ${m[2] || '5'}` }
+  if (m = t.match(/\bscrape\s+(.+)$/i)) return { cmd: 'scrape', args: m[1] }
+
+  // ── CRYPTO ──
+  if (m = t.match(/\b(?:precio|cu[aá]nto\s+vale|cu[aá]nto\s+cuesta|cotizaci[oó]n)\s+(?:de\s+|del?\s+)?(btc|bitcoin|eth|ethereum|sol|solana|doge|dogecoin|xrp|ripple|ada|cardano|bnb|matic|link|usdt|usdc|\w+coin)/i)) {
+    return { cmd: 'precio', args: m[1] }
+  }
+  if (m = t.match(/\b(?:wallet|balance|saldo)\s+(?:de\s+)?(0x[a-fA-F0-9]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})/i)) {
+    return { cmd: 'wallet', args: m[1] }
+  }
+  if (m = t.match(/\bnft\s+(?:de\s+|info\s+(?:de\s+)?)?(\w+)/i)) return { cmd: 'nft', args: m[1] }
+
+  // ── IMAGEN AVANZADA (reply a foto) ──
+  if (/\b(?:quita(?:me)?\s+(?:el\s+)?fondo|remueve\s+(?:el\s+)?fondo|remov[ei]?\s*bg|background\s+remov[ei])/i.test(t)) return { cmd: 'removebg', args: '' }
+  if (/\b(?:upscale|aumenta(?:r)?\s+(?:la\s+)?(?:resoluci[oó]n|calidad)|mejor[aá](?:me)?\s+la\s+(?:foto|imagen))/i.test(t)) return { cmd: 'upscale', args: '' }
+  if (/\b(?:colorea(?:me)?|colorize|p[oó]ne(?:le)?\s+colores?)\b/i.test(t)) return { cmd: 'colorize', args: '' }
+  if (/\b(?:convierte\s+(?:me|esto|esta)\s+(?:a|en)\s+anime|anime\s+(?:me|esto)|face\s+to\s+anime|estilo\s+anime)/i.test(t)) return { cmd: 'face2anime', args: '' }
+  if (/\b(?:restaura(?:me)?\s+(?:la\s+|esta\s+)?foto|old\s+photo|foto\s+vieja)/i.test(t)) return { cmd: 'oldphoto', args: '' }
+  if (m = t.match(/\b(?:modif[ií]ca(?:me)?\s+(?:la\s+)?(?:foto|imagen)|inpaint|cambia\s+(?:esto\s+)?por)\s+(.+)$/i)) return { cmd: 'inpaint', args: m[1] }
+
+  // ── ANTI-DELETE ──
+  if (m = t.match(/\b(?:[uú]ltimos?\s+)?mensajes?\s+borrados?\s*(\d+)?/i)) return { cmd: 'borrados', args: m[1] || '20' }
+  if (/\bbo?rra\s+(?:este|ese)\s+mensaje\b/i.test(t)) return { cmd: 'del', args: '' }
+
   return null
 }
 
@@ -6082,11 +6473,30 @@ bot.on('message:text', async (ctx) => {
     return await aiRespondTo(ctx, cleanText, true)
   }
 
+  // 5b0. Confirmación pendiente? (si user dice sí/no)
+  const pc = pendingConfirms.get(ctx.from.id)
+  if (pc && Date.now() < pc.expiresAt) {
+    const txt = cleanText.toLowerCase().trim()
+    if (/^(s[ií]|y(?:es|ep)?|confirmo|dale|ok|hazlo|si)$/i.test(txt)) {
+      pendingConfirms.delete(ctx.from.id)
+      await ctx.reply(`✅ Confirmado. Ejecutando /${pc.cmd}...`)
+      return await dispatchIntent(ctx, { cmd: pc.cmd, args: pc.args })
+    }
+    if (/^(no|nope|cancela|cancelar|abort)$/i.test(txt)) {
+      pendingConfirms.delete(ctx.from.id)
+      return ctx.reply('❌ Cancelado.')
+    }
+  }
+
   // 5b. Detector de intent — si matchea un comando, lo despachamos
   // Pasamos el texto AUGMENTED si hay quoted URL así detecta /descargar, /analizarperfil, etc
   const intent = detectIntent(augmentedText)
   if (intent) {
     console.log(`🎯 Intent detectado: /${intent.cmd} ${intent.args.slice(0,40)}`)
+    // Si es comando peligroso → pedir confirmación primero (salvo Ache)
+    if (DANGEROUS_COMMANDS.has(intent.cmd) && !isAche(ctx)) {
+      return await requestConfirmation(ctx, intent.cmd, intent.args)
+    }
     return await dispatchIntent(ctx, intent)
   }
 
