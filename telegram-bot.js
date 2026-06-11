@@ -3419,6 +3419,369 @@ setInterval(async () => {
   } catch {}
 }, 60 * 1000)
 
+// ============================================================
+// 💾 BACKUP GRUPO — Exporta últimos N mensajes como TXT
+// ============================================================
+bot.command(['backupgrupo', 'backup', 'export'], async (ctx) => {
+  if (ctx.chat.type === 'private') return ctx.reply('Solo en grupos.')
+  if (!await isUserAdmin(ctx)) return ctx.reply('🔒 Solo admins.')
+  const r = await pgQuery(
+    `SELECT u.first_name, u.username, m.text, m.ts
+     FROM tg_user_messages m LEFT JOIN tg_users u ON u.user_id = m.user_id
+     WHERE m.chat_id = $1 ORDER BY m.ts DESC LIMIT 2000`,
+    [ctx.chat.id]
+  )
+  if (!r?.rows?.length) return ctx.reply('Sin mensajes para exportar.')
+  const lines = r.rows.reverse().map(m => {
+    const ts = new Date(m.ts).toLocaleString('es-CO')
+    const name = m.first_name || `@${m.username}` || '—'
+    return `[${ts}] ${name}: ${m.text}`
+  })
+  const txt = `BACKUP DEL CHAT — ${new Date().toLocaleString('es-CO')}\n${'='.repeat(60)}\n\n` + lines.join('\n')
+  await ctx.replyWithDocument(new InputFile(Buffer.from(txt, 'utf8'), `backup_${Date.now()}.txt`), {
+    caption: `💾 *Backup* — ${r.rows.length} mensajes`,
+    parse_mode: 'Markdown',
+  })
+})
+
+// ============================================================
+// 🎭 /jaule — Broma "caída del grupo" (solo admins, solo apariencia)
+// ============================================================
+bot.command(['jaule', 'crash', 'fakecrash'], async (ctx) => {
+  if (!await isUserAdmin(ctx)) return ctx.reply('🔒 Solo admins.')
+  const mensajes = [
+    '🚨 *Atención:* este chat será migrado en 10 segundos...',
+    '⚠️ Detectada falla en el grupo...',
+    '🔄 Reiniciando servidores de Telegram...',
+    '❌ Error 500: connection lost',
+    '⛔ Grupo expirado. Renovación requerida.',
+    '🔌 Reconectando con el bot principal...',
+    '⏳ Sincronizando base de datos...',
+    '💥 *NOOO se cayó el grupo* 💥',
+    '😱 *Es broma, sigan en lo suyo.*',
+  ]
+  for (const m of mensajes) {
+    await ctx.api.sendMessage(ctx.chat.id, m, { parse_mode: 'Markdown' }).catch(() => {})
+    await new Promise(r => setTimeout(r, 1200))
+  }
+})
+
+// ============================================================
+// 🎨 /sticker @user o reply — Sticker desde foto de perfil
+// ============================================================
+bot.command(['stickerperfil', 'profilesticker'], async (ctx) => {
+  const t = getTarget(ctx) || { user_id: ctx.from.id, name: ctx.from.first_name }
+  if (!t.user_id) return ctx.reply('Reply al user + /stickerperfil')
+  try {
+    const photos = await ctx.api.getUserProfilePhotos(t.user_id, { limit: 1 })
+    if (!photos.photos.length) return ctx.reply(`${t.name} no tiene foto de perfil pública.`)
+    const fileId = photos.photos[0][photos.photos[0].length - 1].file_id
+    const buf = await downloadTelegramFile(ctx, fileId)
+    const webp = await sharp(buf).resize(512, 512, { fit: 'contain', background: { r:0,g:0,b:0,alpha:0 } }).webp({ quality: 90 }).toBuffer()
+    await ctx.replyWithSticker(new InputFile(webp, 'sticker.webp'))
+  } catch (e) { await ctx.reply(`❌ ${e.message?.slice(0,100)}`) }
+})
+
+// ============================================================
+// 📷 /miedo @user — Historia de terror sobre alguien
+// ============================================================
+bot.command(['miedo', 'horror', 'terror'], async (ctx) => {
+  const t = getTarget(ctx) || { name: ctx.from.first_name }
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 350, temperature: 1,
+      messages: [
+        { role: 'system', content: `Escribís UNA historia de terror corta (4-6 oraciones) sobre alguien. Tono ominoso, atmosférico, no gore. Final inquietante.` },
+        { role: 'user', content: `Historia de terror con ${t.name} como protagonista.` }
+      ]
+    })
+    await ctx.reply(`👻 *${t.name}*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 🧮 /calc [expresión] — Calculadora con mathjs
+// ============================================================
+bot.command(['calc', 'calcular', 'math'], async (ctx) => {
+  const expr = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  if (!expr) return ctx.reply('Usá: /calc <expresión>\n\nEj: /calc (2+3)*5 / sqrt(16)')
+  try {
+    const math = require('mathjs')
+    const result = math.evaluate(expr)
+    await ctx.reply(`🧮 \`${expr}\`\n*=* ${result}`, { parse_mode: 'Markdown' })
+  } catch (e) { await ctx.reply(`❌ Expresión inválida.`) }
+})
+
+// ============================================================
+// 🎲 /random [min] [max]
+// ============================================================
+bot.command(['random', 'rand'], async (ctx) => {
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  const nums = text.match(/-?\d+/g)
+  const min = nums?.[0] ? parseInt(nums[0], 10) : 1
+  const max = nums?.[1] ? parseInt(nums[1], 10) : 100
+  if (min >= max) return ctx.reply('Usá: /random <min> <max>')
+  const n = Math.floor(Math.random() * (max - min + 1)) + min
+  await ctx.reply(`🎲 ${n} _(entre ${min} y ${max})_`, { parse_mode: 'Markdown' })
+})
+
+// ============================================================
+// 🌤️ /clima_real [ciudad] — Clima real (open-meteo, gratis, sin key)
+// ============================================================
+bot.command(['climareal', 'weather', 'clima2'], async (ctx) => {
+  const city = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim() || 'Bogotá'
+  await ctx.replyWithChatAction('typing')
+  try {
+    // 1. Geocoding
+    const geoR = await axios.get(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=es`)
+    const place = geoR.data?.results?.[0]
+    if (!place) return ctx.reply(`No encontré "${city}".`)
+    // 2. Weather
+    const wR = await axios.get(`https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&timezone=auto&forecast_days=1`)
+    const w = wR.data?.current
+    if (!w) return ctx.reply('Sin datos.')
+    const codes = {0:'☀️ Despejado', 1:'🌤️ Mayormente claro', 2:'⛅ Parcial nublado', 3:'☁️ Nublado', 45:'🌫️ Niebla', 51:'🌦️ Llovizna', 61:'🌧️ Lluvia', 71:'❄️ Nieve', 80:'⛈️ Lluvia fuerte', 95:'⚡ Tormenta'}
+    const desc = codes[w.weather_code] || `Código ${w.weather_code}`
+    await ctx.reply(
+      `🌤️ *${place.name}, ${place.country || ''}*\n\n` +
+      `${desc}\n` +
+      `🌡️ Temperatura: *${w.temperature_2m}°C*\n` +
+      `💧 Humedad: ${w.relative_humidity_2m}%\n` +
+      `💨 Viento: ${w.wind_speed_10m} km/h`,
+      { parse_mode: 'Markdown' }
+    )
+  } catch (e) { await ctx.reply('❌ No pude consultar el clima.') }
+})
+
+// ============================================================
+// 🌐 /traduce [texto] — Traductor
+// ============================================================
+bot.command(['traduce', 'traducir', 'translate'], async (ctx) => {
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+                || ctx.message.reply_to_message?.text || ''
+  if (!text) return ctx.reply('Usá: /traduce <texto> o reply a un mensaje + /traduce')
+  // Detectar idioma destino
+  let target = 'inglés'
+  const langM = text.match(/^al?\s+(\w+)\s+(.+)/i)
+  let body = text
+  if (langM) { target = langM[1]; body = langM[2] }
+  else if (/[a-z]/i.test(text) && !/[áéíóúñ]/i.test(text)) target = 'español'
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 500, temperature: 0.3,
+      messages: [
+        { role: 'system', content: `Traducí el siguiente texto al ${target}. SOLO devolvé la traducción, sin explicar.` },
+        { role: 'user', content: body }
+      ]
+    })
+    await ctx.reply(`🌐 *Traducción (${target}):*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 🔒 /base64 encode/decode
+// ============================================================
+bot.command(['base64', 'b64'], async (ctx) => {
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  const m = text.match(/^(encode|decode|enc|dec)\s+(.+)$/i)
+  if (!m) return ctx.reply('Usá: /base64 encode <texto> o /base64 decode <base64>')
+  try {
+    if (/^enc/i.test(m[1])) await ctx.reply(`🔒 ${Buffer.from(m[2], 'utf8').toString('base64')}`)
+    else await ctx.reply(`🔓 ${Buffer.from(m[2], 'base64').toString('utf8')}`)
+  } catch { await ctx.reply('❌ Falló.') }
+})
+
+// ============================================================
+// 🔐 /password — Generador
+// ============================================================
+bot.command(['password', 'pass', 'pwd'], async (ctx) => {
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  const len = Math.min(64, Math.max(8, parseInt(text, 10) || 16))
+  const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*()_+-='
+  let pwd = ''
+  for (let i = 0; i < len; i++) pwd += chars[Math.floor(Math.random() * chars.length)]
+  await ctx.reply(`🔐 \`${pwd}\``, { parse_mode: 'Markdown' })
+})
+
+// ============================================================
+// 🎨 /color [hex|nombre] — Vista previa de color
+// ============================================================
+bot.command(['color', 'colorpreview'], async (ctx) => {
+  let hex = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim().toLowerCase()
+  if (!hex) return ctx.reply('Usá: /color #ff0000 o /color red')
+  const named = { red:'#ff0000', blue:'#0000ff', green:'#00ff00', black:'#000000', white:'#ffffff', yellow:'#ffff00', orange:'#ff8800', pink:'#ff69b4', purple:'#800080', cyan:'#00ffff', gray:'#808080', gold:'#ffd700' }
+  if (named[hex]) hex = named[hex]
+  if (!hex.startsWith('#')) hex = '#' + hex
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) return ctx.reply('Hex inválido. Ej: #ff5500')
+  const r = parseInt(hex.slice(1,3), 16), g = parseInt(hex.slice(3,5), 16), b = parseInt(hex.slice(5,7), 16)
+  try {
+    const buf = await sharp({ create: { width: 512, height: 512, channels: 3, background: { r, g, b } } }).jpeg().toBuffer()
+    await ctx.replyWithPhoto(new InputFile(buf, 'color.jpg'), { caption: `🎨 *${hex.toUpperCase()}*\nRGB(${r}, ${g}, ${b})`, parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 📱 /qr [texto] — QR code
+// ============================================================
+bot.command(['qr', 'qrcode'], async (ctx) => {
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  if (!text) return ctx.reply('Usá: /qr <texto o url>')
+  try {
+    const qr = require('qrcode')
+    const buf = await qr.toBuffer(text, { type: 'png', width: 512, margin: 2 })
+    await ctx.replyWithPhoto(new InputFile(buf, 'qr.png'), { caption: `📱 QR: \`${text.slice(0,100)}\``, parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
+// ============================================================
+// 📏 /info — Info del chat o user
+// ============================================================
+bot.command(['info'], async (ctx) => {
+  if (ctx.chat.type === 'private') {
+    await ctx.reply(`👤 *Chat info*\n\nTipo: Privado\nUser: ${ctx.from.first_name}\nUsername: @${ctx.from.username || '—'}\nID: \`${ctx.from.id}\``, { parse_mode: 'Markdown' })
+    return
+  }
+  try {
+    const chat = await ctx.api.getChat(ctx.chat.id)
+    const count = await ctx.api.getChatMemberCount(ctx.chat.id).catch(() => 'N/A')
+    await ctx.reply(
+      `📏 *${chat.title}*\n\n` +
+      `Tipo: ${chat.type}\n` +
+      `Miembros: ${count}\n` +
+      `ID: \`${chat.id}\`\n` +
+      `Descripción: ${chat.description || '—'}\n` +
+      `Username: ${chat.username ? '@' + chat.username : '—'}`,
+      { parse_mode: 'Markdown' }
+    )
+  } catch (e) { await ctx.reply(`❌ ${e.message?.slice(0,100)}`) }
+})
+
+// ============================================================
+// 📜 INLINE MODE — Bot funciona en cualquier chat sin estar agregado
+// Activá: @BotFather → /mybots → bot → Bot Settings → Inline Mode → Turn on
+// Después: en cualquier chat, escribís @Botsito_V4_Ache_bot <query>
+// ============================================================
+bot.on('inline_query', async (ctx) => {
+  const query = ctx.inlineQuery.query.trim()
+  if (!query) {
+    return ctx.answerInlineQuery([
+      {
+        type: 'article',
+        id: 'help',
+        title: '🤖 Botsito V4',
+        description: 'Escribí algo para que la IA responda',
+        input_message_content: { message_text: '🤖 Botsito V4 — usá @Botsito_V4_Ache_bot <pregunta>' },
+      }
+    ], { cache_time: 60 })
+  }
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 300, temperature: 0.85,
+      messages: [
+        { role: 'system', content: `Sos Botsito V4. Responder MUY breve (1-2 oraciones).` },
+        { role: 'user', content: query }
+      ]
+    })
+    const reply = c.choices[0]?.message?.content?.trim() || '🤔'
+    await ctx.answerInlineQuery([
+      {
+        type: 'article', id: 'reply', title: `Respuesta:`, description: reply.slice(0, 100),
+        input_message_content: { message_text: `🤖 ${reply}` },
+      }
+    ], { cache_time: 30 })
+  } catch (e) {
+    await ctx.answerInlineQuery([{ type: 'article', id: 'err', title: '❌ Error', input_message_content: { message_text: '❌' } }])
+  }
+})
+
+// ============================================================
+// 🎭 /esperma /nada /verdadero / etc — Comandos cortos extra
+// ============================================================
+bot.command(['suerte', 'luck'], async (ctx) => {
+  const p = Math.floor(Math.random() * 101)
+  const bar = '█'.repeat(Math.floor(p/10)) + '░'.repeat(10 - Math.floor(p/10))
+  const v = p >= 80 ? '🍀 SÚPER suerte hoy' : p >= 60 ? '🌟 Buena suerte' : p >= 40 ? '🤞 Suerte normal' : p >= 20 ? '😬 Mejor cuidate' : '💀 No salgas de casa'
+  await ctx.reply(`🍀 *Suerte del día:* ${ctx.from.first_name}\n\n${bar} ${p}%\n\n${v}`, { parse_mode: 'Markdown' })
+})
+
+bot.command(['top', 'topgen'], async (ctx) => {
+  const tema = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim() || 'cosas random'
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 350, temperature: 0.95,
+      messages: [
+        { role: 'system', content: `Generás un TOP 5 sobre el tema dado, con humor. Cada item con una frase corta de descripción.` },
+        { role: 'user', content: `Top 5 de: ${tema}` }
+      ]
+    })
+    await ctx.reply(`📊 *TOP 5 — ${tema}*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌') }
+})
+
+bot.command(['pregunta', 'yonunca'], async (ctx) => {
+  const tipo = ctx.message.command === 'yonunca' ? 'yo nunca' : 'verdad/reto'
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 100, temperature: 1,
+      messages: [
+        { role: 'system', content: `Generás UNA pregunta tipo "${tipo}" para grupo de amigos. Atrevida pero NO ofensiva. 1 oración.` },
+        { role: 'user', content: 'Dame.' }
+      ]
+    })
+    await ctx.reply(`🎯 ${c.choices[0]?.message?.content?.trim()}`)
+  } catch { await ctx.reply('❌') }
+})
+
+bot.command(['real', 'realidad'], async (ctx) => {
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      max_tokens: 200, temperature: 0.9,
+      messages: [
+        { role: 'system', content: `Generás UNA verdad profunda y reflexiva (2-3 oraciones). Tono filosófico sin cursilería.` },
+        { role: 'user', content: 'Una verdad real.' }
+      ]
+    })
+    await ctx.reply(`💎 ${c.choices[0]?.message?.content?.trim()}`)
+  } catch { await ctx.reply('❌') }
+})
+
+bot.command(['pareja', 'ruleta'], async (ctx) => {
+  if (ctx.chat.type === 'private') return ctx.reply('Solo en grupos.')
+  const r = await pgQuery(`SELECT DISTINCT u.user_id, u.first_name FROM tg_user_messages m JOIN tg_users u ON u.user_id = m.user_id WHERE m.chat_id = $1 AND m.ts > NOW() - INTERVAL '14 days'`, [ctx.chat.id])
+  const users = r?.rows || []
+  if (users.length < 2) return ctx.reply('Necesito al menos 2 personas activas.')
+  if (ctx.message.command === 'pareja') {
+    const shuffled = users.sort(() => Math.random() - 0.5)
+    const a = shuffled[0], b = shuffled[1] === a ? shuffled[2] : shuffled[1]
+    await ctx.reply(`💞 *Pareja del día:* ${a.first_name} ❤️ ${b?.first_name || ctx.from.first_name}`, { parse_mode: 'Markdown' })
+  } else {
+    const v = users[Math.floor(Math.random() * users.length)]
+    await ctx.reply(`🎰 *Víctima random:* ${v.first_name}`, { parse_mode: 'Markdown' })
+  }
+})
+
+bot.command(['titulos', 'titles'], async (ctx) => {
+  if (ctx.chat.type === 'private') return ctx.reply('Solo en grupos.')
+  const r = await pgQuery(
+    `SELECT u.first_name, COUNT(m.id) as c, AVG(LENGTH(m.text)) as avg_len
+     FROM tg_user_messages m JOIN tg_users u ON u.user_id = m.user_id
+     WHERE m.chat_id = $1 AND m.ts > NOW() - INTERVAL '30 days'
+     GROUP BY u.user_id, u.first_name HAVING COUNT(m.id) > 5 LIMIT 10`,
+    [ctx.chat.id]
+  )
+  if (!r?.rows?.length) return ctx.reply('Sin datos suficientes.')
+  // Asignar títulos dinámicos
+  const sorted = r.rows.sort((a,b) => Number(b.c) - Number(a.c))
+  const titulos = ['👑 Hablador #1', '💬 Charlatán', '🎭 Performer', '📚 Escritor', '🤐 Silencioso', '🔥 Polémico', '⭐ Estrella', '🥷 Ninja', '🎪 Payaso', '🧠 Cerebro']
+  const lines = sorted.map((u, i) => `${titulos[i] || '📌'} — *${u.first_name}* (${u.c} msgs)`).join('\n')
+  await ctx.reply(`🏆 *TÍTULOS DEL CHAT*\n\n${lines}`, { parse_mode: 'Markdown' })
+})
+
 bot.command(['id', 'chatid'], async (ctx) => {
   await ctx.reply(
     `🆔 *IDs*\n\nChat: \`${ctx.chat.id}\`\nTu user: \`${ctx.from.id}\`\nTipo: ${ctx.chat.type}`,
