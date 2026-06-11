@@ -13,9 +13,18 @@
 // ============================================================
 
 require('dotenv').config()
-const { Bot, GrammyError, HttpError, InlineKeyboard } = require('grammy')
+const { Bot, GrammyError, HttpError, InputFile } = require('grammy')
 const Groq = require('groq-sdk')
 const { Pool } = require('pg')
+const fs = require('fs').promises
+const fsSync = require('fs')
+const path = require('path')
+const os = require('os')
+const { spawn } = require('child_process')
+const axios = require('axios')
+const sharp = require('sharp')
+const ffmpegPath = require('@ffmpeg-installer/ffmpeg').path
+const YTDlpWrap = require('yt-dlp-wrap').default
 
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN
 if (!TOKEN) {
@@ -26,6 +35,23 @@ if (!TOKEN) {
 
 const { SHIT_TEST_SCENARIOS } = require('./src/constants/shittests')
 const groq = new Groq({ apiKey: process.env.GROQ_API_KEY || '' })
+
+// ── yt-dlp setup ──
+const YTDLP_PATH = path.join(__dirname, 'bin', process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp')
+let _ytDlp = null
+async function getYtDlp() {
+  if (_ytDlp) return _ytDlp
+  try {
+    await fs.mkdir(path.dirname(YTDLP_PATH), { recursive: true })
+    if (!fsSync.existsSync(YTDLP_PATH)) {
+      console.log('📥 Descargando yt-dlp...')
+      await YTDlpWrap.downloadFromGithub(YTDLP_PATH)
+      try { await fs.chmod(YTDLP_PATH, 0o755) } catch {}
+    }
+  } catch (e) { console.log('yt-dlp setup warn:', e.message) }
+  _ytDlp = new YTDlpWrap(YTDLP_PATH)
+  return _ytDlp
+}
 
 // ── Postgres ──
 let pgPool = null
@@ -172,6 +198,190 @@ async function endShitSession(userId) {
   await pgQuery(`DELETE FROM tg_shit_sessions WHERE user_id = $1`, [userId])
 }
 
+// ============================================================
+// HELPERS: descarga de archivo Telegram, audio, imagen, social
+// ============================================================
+
+async function downloadTelegramFile(ctx, fileId) {
+  const file = await ctx.api.getFile(fileId)
+  const url = `https://api.telegram.org/file/bot${TOKEN}/${file.file_path}`
+  const res = await axios.get(url, { responseType: 'arraybuffer', timeout: 30_000 })
+  return Buffer.from(res.data)
+}
+
+async function transcribeAudio(buffer, mimetype = 'audio/ogg') {
+  const tmpIn = path.join(os.tmpdir(), `tg_in_${Date.now()}.ogg`)
+  const tmpMp3 = path.join(os.tmpdir(), `tg_out_${Date.now()}.mp3`)
+  await fs.writeFile(tmpIn, buffer)
+  try {
+    await new Promise((resolve, reject) => {
+      const ff = spawn(ffmpegPath, [
+        '-y', '-i', tmpIn,
+        '-ar', '16000', '-ac', '1',
+        '-c:a', 'libmp3lame', '-q:a', '4', tmpMp3
+      ], { windowsHide: true })
+      let stderr = ''
+      const t = setTimeout(() => { ff.kill('SIGKILL'); reject(new Error('ffmpeg timeout')) }, 20_000)
+      ff.stderr.on('data', c => { stderr += c.toString() })
+      ff.on('close', code => {
+        clearTimeout(t)
+        code === 0 ? resolve() : reject(new Error(`ffmpeg ${code}: ${stderr.slice(-200)}`))
+      })
+    })
+    const transcription = await groq.audio.transcriptions.create({
+      file: fsSync.createReadStream(tmpMp3),
+      model: 'whisper-large-v3',
+      language: 'es',
+    })
+    return transcription.text || ''
+  } finally {
+    fs.unlink(tmpIn).catch(() => {})
+    fs.unlink(tmpMp3).catch(() => {})
+  }
+}
+
+async function analyzeImage(buffer, prompt = 'Describe esta imagen.') {
+  // Llama-4-scout vision con imagen base64
+  const b64 = (await sharp(buffer).resize(1024, 1024, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer()).toString('base64')
+  const completion = await groq.chat.completions.create({
+    model: 'meta-llama/llama-4-scout-17b-16e-instruct',
+    max_tokens: 500,
+    temperature: 0.7,
+    messages: [
+      { role: 'system', content: `Eres Botsito V4, bot colombiano con humor negro pero amigable. Cuando te pasan una imagen, la describes/opinas con tu personalidad. Directo, max 4 oraciones, sin moralizar.` },
+      { role: 'user', content: [
+        { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${b64}` } },
+        { type: 'text', text: prompt }
+      ]}
+    ]
+  })
+  return completion.choices[0]?.message?.content?.trim() || 'No supe qué decir de eso 😏'
+}
+
+function extractSocialUrl(text) {
+  if (!text) return null
+  const patterns = [
+    { rx: /https?:\/\/(?:www\.|vm\.|vt\.)?tiktok\.com\/\S+/i, platform: 'TikTok' },
+    { rx: /https?:\/\/(?:www\.)?instagram\.com\/\S+/i, platform: 'Instagram' },
+    { rx: /https?:\/\/(?:www\.)?(?:twitter|x)\.com\/\S+/i, platform: 'Twitter' },
+    { rx: /https?:\/\/(?:www\.)?(?:youtu\.be|youtube\.com)\/\S+/i, platform: 'YouTube' },
+    { rx: /https?:\/\/(?:www\.)?reddit\.com\/\S+/i, platform: 'Reddit' },
+    { rx: /https?:\/\/fb\.watch\/\S+/i, platform: 'Facebook' },
+  ]
+  for (const p of patterns) {
+    const m = text.match(p.rx)
+    if (m) return { url: m[0].replace(/[.,;!?]+$/, ''), platform: p.platform }
+  }
+  return null
+}
+
+function detectProfileUrl(text) {
+  if (!text) return null
+  const t = String(text)
+  const tt = t.match(/https?:\/\/(?:www\.|vm\.|vt\.)?tiktok\.com\/@([a-zA-Z0-9._]+)/i)
+  if (tt && !t.includes('/video/')) return { platform: 'TikTok', url: `https://www.tiktok.com/@${tt[1]}`, username: tt[1] }
+  const ig = t.match(/https?:\/\/(?:www\.)?instagram\.com\/([a-zA-Z0-9._]+)/i)
+  if (ig && !/\/(?:p|reel|reels|tv|stories|explore|accounts)\//.test(t)) {
+    return { platform: 'Instagram', url: `https://www.instagram.com/${ig[1]}/`, username: ig[1] }
+  }
+  return null
+}
+
+async function downloadSocialMedia(url) {
+  const yt = await getYtDlp()
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'tg-dl-'))
+  const out = path.join(dir, '%(autonumber)s.%(ext)s')
+  const flags = [
+    '--no-check-certificates','--no-warnings','--socket-timeout','30',
+    '--user-agent','Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0',
+    '--retries','3','--fragment-retries','3','--no-playlist',
+    '--format','best[filesize<45M]/best[height<=720]/best',
+    '-o', out,
+  ]
+  await yt.execPromise([url, ...flags], { windowsHide: true, maxBuffer: 1024 * 1024 * 64 })
+  const files = (await fs.readdir(dir)).sort()
+  const videoFile = files.find(f => /\.(mp4|webm|mov|mkv)$/i.test(f))
+  const imageFile = files.find(f => /\.(jpg|jpeg|png|webp)$/i.test(f))
+  let buffer = null, type = null, filename = null
+  if (videoFile) {
+    buffer = await fs.readFile(path.join(dir, videoFile))
+    type = 'video'
+    filename = videoFile
+  } else if (imageFile) {
+    buffer = await fs.readFile(path.join(dir, imageFile))
+    type = 'image'
+    filename = imageFile
+  }
+  setTimeout(() => fs.rm(dir, { recursive: true, force: true }).catch(() => {}), 30_000)
+  return { buffer, type, filename }
+}
+
+async function downloadProfileThumbnails(profileUrl, maxItems = 6) {
+  const yt = await getYtDlp()
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'tg-prof-'))
+  const flags = [
+    '--no-check-certificates','--no-warnings','--socket-timeout','30',
+    '--user-agent','Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+    '--retries','2','--playlist-end',String(maxItems),
+    '--skip-download','--write-thumbnail','--convert-thumbnails','jpg',
+    '-o', path.join(dir, '%(playlist_index)s.%(ext)s'),
+  ]
+  try {
+    await yt.execPromise([profileUrl, ...flags], { windowsHide: true, maxBuffer: 1024 * 1024 * 8 })
+  } catch (e) {
+    console.log('Thumbs fail:', e.message?.slice(0,80))
+  }
+  const files = (await fs.readdir(dir)).filter(f => /\.(jpg|jpeg|png|webp)$/i.test(f))
+  const thumbnails = []
+  for (const f of files.slice(0, maxItems)) {
+    try {
+      const buf = await fs.readFile(path.join(dir, f))
+      if (buf.length > 1000) thumbnails.push(buf)
+    } catch {}
+  }
+  setTimeout(() => fs.rm(dir, { recursive: true, force: true }).catch(() => {}), 30_000)
+  return thumbnails
+}
+
+async function analyzeProfile(profileInfo) {
+  const thumbnails = await downloadProfileThumbnails(profileInfo.url, 6)
+  if (!thumbnails.length) throw new Error('No pude descargar contenido del perfil (¿privado o sin posts?)')
+  // Grid 3x2
+  const tiles = []
+  for (const tBuf of thumbnails) {
+    try { tiles.push(await sharp(tBuf).resize(300, 300, { fit: 'cover' }).jpeg().toBuffer()) } catch {}
+  }
+  const cols = 3, rows = Math.ceil(tiles.length / cols)
+  const composite = tiles.map((t, i) => ({ input: t, top: Math.floor(i/cols)*300, left: (i%cols)*300 }))
+  const gridBuf = await sharp({
+    create: { width: cols*300, height: rows*300, channels: 3, background: { r:0,g:0,b:0 } }
+  }).composite(composite).jpeg({ quality: 80 }).toBuffer()
+
+  const sysPrompt = `Analizás perfiles de redes para determinar qué tan "alfa/cool/confiado" se ve. Sumás por: deportes, gym, viajes, amigos, trabajo, estilo. Restás por: tristeza, selfies vacíos, exceso de atención. Calificá 0-10. Directo y constructivo.
+
+FORMATO ESTRICTO:
+NOTA: X/10
+RESUMEN: 1-2 oraciones
+LO BUENO: max 3 bullets
+LO MALO: max 3 bullets
+VEREDICTO: 1 oración cerrando`
+
+  const completion = await groq.chat.completions.create({
+    model: 'meta-llama/llama-4-scout-17b-16e-instruct',
+    max_tokens: 500,
+    temperature: 0.7,
+    messages: [
+      { role: 'system', content: sysPrompt },
+      { role: 'user', content: [
+        { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${gridBuf.toString('base64')}` } },
+        { type: 'text', text: `Analiza el perfil de @${profileInfo.username} en ${profileInfo.platform}.` }
+      ]}
+    ]
+  })
+  const reply = completion.choices[0]?.message?.content?.trim() || 'Sin análisis.'
+  return { reply, count: thumbnails.length, gridBuf }
+}
+
 // ── Bot ──
 const bot = new Bot(TOKEN)
 
@@ -205,14 +415,21 @@ bot.command('menu', async (ctx) => {
   await ctx.reply(
     `🤖 *MENÚ — BOTSITO V4 TELEGRAM*\n\n` +
     `🎯 *Test social:*\n` +
-    `/shitest — Empezar test\n` +
-    `/shitest skip — Saltar el actual\n` +
-    `/shitest stats — Tu promedio y nivel\n\n` +
+    `/shitest — Empezar test (484 escenarios)\n` +
+    `/shitest skip — Saltar el actual\n\n` +
     `💬 *Conversación:*\n` +
     `/chat [msg] — IA con memoria\n` +
     `/chiste — Humor negro\n` +
     `/fact — Dato curioso\n` +
     `/roast — Roast random\n\n` +
+    `🎙️ *Media:*\n` +
+    `/transcribir — (reply a audio) → texto\n` +
+    `/descargar [link] — Baja video de TikTok/IG/YT/Twitter\n` +
+    `/analizarperfil [link] — Analiza perfil TikTok/IG (modo alfa)\n\n` +
+    `📸 *Auto-magia (privado):*\n` +
+    `Mandame una *foto* → te la describo/opino\n` +
+    `Mandame una *nota de voz* → te entiendo y respondo\n` +
+    `Mandame un *link de TikTok/IG/YT* → te ofrezco descargarlo\n\n` +
     `👤 *Vos:*\n` +
     `/perfil — Tus stats\n` +
     `/reset — Limpiar historial\n\n` +
@@ -339,6 +556,68 @@ bot.command('perfil', async (ctx) => {
   )
 })
 
+// ── /transcribir — Convierte audio citado a texto ──
+bot.command(['transcribir', 'transcribe'], async (ctx) => {
+  const reply = ctx.message.reply_to_message
+  const audio = reply?.voice || reply?.audio
+  if (!audio) {
+    return ctx.reply('🎙️ Respondé a un audio o nota de voz con /transcribir')
+  }
+  await ctx.replyWithChatAction('typing')
+  try {
+    const buf = await downloadTelegramFile(ctx, audio.file_id)
+    const text = await transcribeAudio(buf, audio.mime_type || 'audio/ogg')
+    await ctx.reply(`🎙️ *Transcripción:*\n\n_${text}_`, { parse_mode: 'Markdown' })
+  } catch (e) {
+    console.log('Err transcribir:', e.message)
+    await ctx.reply('❌ No pude transcribir ese audio.')
+  }
+})
+
+// ── /descargar — Descarga TikTok/IG/YT/etc ──
+bot.command(['descargar', 'download', 'dl'], async (ctx) => {
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+                || ctx.message.reply_to_message?.text || ''
+  const social = extractSocialUrl(text)
+  if (!social) {
+    return ctx.reply('🔗 Usá: /descargar <link de TikTok/IG/YT/Twitter>\nO respondé a un mensaje con el link.')
+  }
+  await ctx.reply(`⬇️ *Descargando de ${social.platform}...*\n_30-60 segundos._`, { parse_mode: 'Markdown' })
+  try {
+    const dl = await downloadSocialMedia(social.url)
+    if (!dl.buffer) throw new Error('No se obtuvo media')
+    if (dl.type === 'video') {
+      await ctx.replyWithVideo(new InputFile(dl.buffer, dl.filename))
+    } else {
+      await ctx.replyWithPhoto(new InputFile(dl.buffer, dl.filename))
+    }
+  } catch (e) {
+    console.log('Err descargar:', e.message)
+    await ctx.reply(`❌ No pude descargar: ${e.message.slice(0,100)}`)
+  }
+})
+
+// ── /analizarperfil — Analiza perfil TikTok/IG ──
+bot.command(['analizarperfil', 'analizaperfil', 'rateprofile'], async (ctx) => {
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+                || ctx.message.reply_to_message?.text || ''
+  const profile = detectProfileUrl(text)
+  if (!profile) {
+    return ctx.reply('🔍 Usá: /analizarperfil <URL del perfil>\n\nEj: /analizarperfil https://tiktok.com/@usuario')
+  }
+  await ctx.reply(`🔍 *Analizando perfil de @${profile.username} (${profile.platform})...*\n_20-40 segundos._`, { parse_mode: 'Markdown' })
+  try {
+    const r = await analyzeProfile(profile)
+    await ctx.replyWithPhoto(new InputFile(r.gridBuf, 'analisis.jpg'), {
+      caption: `🔍 *@${profile.username}* — ${profile.platform}\n_${r.count} posts_\n\n${r.reply}`,
+      parse_mode: 'Markdown'
+    })
+  } catch (e) {
+    console.log('Err analizar:', e.message)
+    await ctx.reply(`❌ ${e.message.slice(0, 150)}`)
+  }
+})
+
 // ── /shitest ──
 bot.command(['shitest', 'shittest', 'sht', 'prueba'], async (ctx) => {
   const args = ctx.message.text.split(/\s+/).slice(1)
@@ -375,6 +654,66 @@ bot.command(['shitest', 'shittest', 'sht', 'prueba'], async (ctx) => {
 })
 
 // ── Manejo de mensajes naturales (respuesta a shitest o chat) ──
+// ── Foto enviada (sin comando) → analiza con IA ──
+bot.on(['message:photo', 'message:document'], async (ctx) => {
+  const photo = ctx.message.photo?.[ctx.message.photo.length - 1] // mayor resolución
+  const doc = ctx.message.document
+  const fileId = photo?.file_id || (doc && /^image\//.test(doc.mime_type || '') ? doc.file_id : null)
+  if (!fileId) return
+
+  const isPrivate = ctx.chat.type === 'private'
+  const caption = ctx.message.caption || ''
+  const mentionsBot = /bot(?:sito|cito)?/i.test(caption)
+  if (!isPrivate && !mentionsBot) return
+
+  await ctx.replyWithChatAction('typing')
+  try {
+    const buf = await downloadTelegramFile(ctx, fileId)
+    const reply = await analyzeImage(buf, caption || '¿Qué ves en esta imagen?')
+    await ctx.reply(reply, { reply_parameters: { message_id: ctx.message.message_id } })
+  } catch (e) {
+    console.log('Err analizar img:', e.message)
+    if (isPrivate) await ctx.reply('❌ No pude analizar esa imagen.')
+  }
+})
+
+// ── Audio / nota de voz (sin comando) → transcribe y responde ──
+bot.on(['message:voice', 'message:audio'], async (ctx) => {
+  const audio = ctx.message.voice || ctx.message.audio
+  if (!audio) return
+  const isPrivate = ctx.chat.type === 'private'
+  if (!isPrivate) return // En grupos solo con /transcribir explícito
+
+  await ctx.replyWithChatAction('typing')
+  try {
+    const buf = await downloadTelegramFile(ctx, audio.file_id)
+    const text = await transcribeAudio(buf, audio.mime_type || 'audio/ogg')
+    // Si el audio menciona algo, le contestamos como un mensaje normal
+    if (text.length < 10) {
+      await ctx.reply(`🎙️ _"${text}"_\n\nNo entendí bien, ¿podés repetir?`, { parse_mode: 'Markdown' })
+      return
+    }
+    const userId = ctx.from.id
+    await appendMemory(userId, 'user', text)
+    const history = await getUserMemory(userId)
+    const completion = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
+      temperature: 0.85,
+      max_tokens: 350,
+      messages: [
+        { role: 'system', content: `Eres Botsito V4, bot colombiano sarcástico. Te acaban de mandar una nota de voz que dice: "${text}". Respondé con tu personalidad, max 3 oraciones.` },
+        ...history,
+      ],
+    })
+    const reply = completion.choices[0]?.message?.content?.trim() || '🤔'
+    await appendMemory(userId, 'assistant', reply)
+    await ctx.reply(`🎙️ _Escuché:_ "${text.slice(0, 200)}"\n\n${reply}`, { parse_mode: 'Markdown' })
+  } catch (e) {
+    console.log('Err audio:', e.message)
+  }
+})
+
+// ── Link de TikTok/IG sin comando → ofrece descargar ──
 bot.on('message:text', async (ctx) => {
   const text = ctx.message.text
   if (text.startsWith('/')) return
@@ -389,7 +728,26 @@ bot.on('message:text', async (ctx) => {
     return handleShitestResponse(ctx, session, text)
   }
 
-  // ── 2. Chat natural (privado, mención o reply) ──
+  // ── 2. Link social en privado → auto-descargar ──
+  const social = extractSocialUrl(text)
+  if (isPrivate && social && /^https?:\/\/[^\s]+$/i.test(text.trim())) {
+    // Mensaje es SOLO un link → auto descargar
+    await ctx.reply(`⬇️ *Descargando de ${social.platform}...*`, { parse_mode: 'Markdown' })
+    try {
+      const dl = await downloadSocialMedia(social.url)
+      if (!dl.buffer) throw new Error('No se obtuvo media')
+      if (dl.type === 'video') {
+        await ctx.replyWithVideo(new InputFile(dl.buffer, dl.filename))
+      } else {
+        await ctx.replyWithPhoto(new InputFile(dl.buffer, dl.filename))
+      }
+    } catch (e) {
+      await ctx.reply(`❌ No pude descargar: ${e.message.slice(0,100)}`)
+    }
+    return
+  }
+
+  // ── 3. Chat natural (privado, mención o reply) ──
   if (!isPrivate && !isReplyToBot && !mentionsBot) return
 
   await ctx.replyWithChatAction('typing')
