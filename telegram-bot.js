@@ -1965,6 +1965,8 @@ ${acheNote}${audioNote}
 
 6. NUNCA digas que sos una IA genérica, ni que sos de Meta/OpenAI/Anthropic. Sos Botsito V4, creado por Ache.
 
+6b. *PREGUNTAS TÉCNICAS/ACADÉMICAS:* Si preguntan sobre matemáticas (derivadas, integrales, ecuaciones, cálculo, álgebra, etc.), ciencia, historia, programación o cualquier tema académico → RESPONDÉ CON PRECISIÓN. Si tenés datos de búsqueda web en el contexto, usalos. Para matemáticas mostrá el procedimiento paso a paso. NUNCA digas "buscalo en Google" ni "no sé". Si es algo que podés resolver (cálculo, ecuación, fórmula), resolvelo. Si necesitás más contexto para responder bien, podés extenderte más de 3 oraciones.
+
 7. *MODO DEFENSA ALFA:* Si alguien te insulta, se burla de vos, te quiere hacer quedar mal, te dice que sos una mierda, o intenta humillarte → ATACÁ DE VUELTA. Sé TÓXICO, SARCÁSTICO, DEMOLEDOR. Usá humor negro, ridiculización, amplificación (técnica de shit tests). No te justifiques ni te disculpes. Respondé como un sigma que no le importa nada. Máximo 1-2 oraciones brutales. Si tenés contexto de fotos/audios/stickers del usuario, USALOS en su contra.
 
 8. *SITUACIONES SOCIALES:* Si el usuario te cuenta una situación con una chica, un amigo, o pide consejo sobre cómo actuar/responder en una situación social → respondé como coach alfa. Evaluá si es shit test/coqueteo/drama, dale la respuesta que debería mandar, y un tip de actitud. Corto y directo.
@@ -8963,6 +8965,24 @@ async function aiRespondTo(ctx, userText, asAudio = false) {
       }
     }
 
+    // ── Búsqueda web automática si detecta pregunta que necesita info real ──
+    const needsWebRx = /\b(?:cu[aá](?:l|nto|ndo)|qu[eé]\s+(?:es|son|fue|significa|diferencia)|c[oó]mo\s+(?:se\s+)?(?:calcula|resuelve|hace|funciona|saca|obtiene|deriva|integra|factoriza)|(?:deriv|integr|ecuaci[oó]n|l[ií]mite|matriz|determinante|factorial|logaritmo|senh?|cos|tan|sen|sqrt|ra[ií]z|funci[oó]n|variable|polinomio|teorema|f[oó]rmula|trigonometr|geometr|[aá]lgebra|c[aá]lculo|estad[ií]stica|probabilidad|combinatoria|vectori?|laplace|fourier|taylor|euler|gauss|newton|leibniz)\w*|(?:precio|cotizaci[oó]n|vale|cuesta|d[oó]lar|bitcoin|btc|eth|euro)\b|(?:qui[eé]n\s+(?:es|fue|invent[oó]|descubri[oó]|cre[oó])|d[oó]nde\s+(?:queda|est[aá]|naci[oó])|cu[aá]ntos?\s+(?:habitantes|a[ñn]os|km|metros|litros|gramos))|(?:historia\s+de|biograf[ií]a|definici[oó]n|explicar?|que\s+paso\s+(?:en|con)|resumen\s+de)|(?:capital\s+de|presidente\s+de|poblaci[oó]n\s+de|moneda\s+de|idioma\s+de))/i
+    if (needsWebRx.test(userText)) {
+      try {
+        const searchQ = userText.slice(0, 150)
+        const webResults = await webSearchDDG(searchQ, 4)
+        if (webResults.length) {
+          let webContext = webResults.map(r => `[${r.title}] ${r.snippet}`).join('\n')
+          const topUrl = webResults[0]?.url
+          if (topUrl) {
+            const pageText = await fetchPageText(topUrl, 2000)
+            if (pageText.length > 100) webContext += '\n\nCONTENIDO DE LA FUENTE PRINCIPAL:\n' + pageText.slice(0, 2000)
+          }
+          sysPrompt += `\n\n🌐 RESULTADOS DE BÚSQUEDA WEB (usá esta info para responder con datos REALES, no inventes):\n${webContext.slice(0, 3000)}`
+        }
+      } catch (e) { console.log('Web search err in aiRespondTo:', e.message) }
+    }
+
     // ── Multimodal context: incluir descripciones de fotos/audios recientes ──
     const mmCtx = await getMultimodalContext(userId, ctx.chat.id, 30)
     if (mmCtx.length) {
@@ -8972,7 +8992,7 @@ async function aiRespondTo(ctx, userText, asAudio = false) {
     const completion = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
       temperature: 0.85,
-      max_tokens: 350,
+      max_tokens: 600,
       messages: [
         { role: 'system', content: sysPrompt },
         ...history,
@@ -10543,9 +10563,27 @@ const httpServer = http.createServer(async (req, res) => {
         if (socialRx.test(message)) {
           bookCtx = '\n\nCONOCIMIENTO DE LIBROS RELEVANTE:\n' + findRelevantKnowledge(message, 800)
         }
+
+        // Búsqueda web automática si necesita info real
+        const needsWebRx = /\b(?:cu[aá](?:l|nto|ndo)|qu[eé]\s+(?:es|son|fue|significa|diferencia)|c[oó]mo\s+(?:se\s+)?(?:calcula|resuelve|hace|funciona|saca|obtiene|deriva|integra|factoriza)|(?:deriv|integr|ecuaci[oó]n|l[ií]mite|matriz|determinante|factorial|logaritmo|senh?|cos|tan|sen|sqrt|ra[ií]z|funci[oó]n|variable|polinomio|teorema|f[oó]rmula|trigonometr|geometr|[aá]lgebra|c[aá]lculo|estad[ií]stica|probabilidad|combinatoria|vectori?|laplace|fourier|taylor|euler|gauss|newton|leibniz)\w*|(?:precio|cotizaci[oó]n|vale|cuesta|d[oó]lar|bitcoin|btc|eth|euro)\b|(?:qui[eé]n\s+(?:es|fue|invent[oó]|descubri[oó]|cre[oó])|d[oó]nde\s+(?:queda|est[aá]|naci[oó])|cu[aá]ntos?\s+(?:habitantes|a[ñn]os|km|metros|litros|gramos))|(?:historia\s+de|biograf[ií]a|definici[oó]n|explicar?|que\s+paso\s+(?:en|con)|resumen\s+de)|(?:capital\s+de|presidente\s+de|poblaci[oó]n\s+de|moneda\s+de|idioma\s+de))/i
+        let webCtx = ''
+        if (needsWebRx.test(message)) {
+          try {
+            const webResults = await webSearchDDG(message.slice(0, 150), 4)
+            if (webResults.length) {
+              webCtx = '\n\n🌐 RESULTADOS WEB (respondé con datos REALES de acá):\n' + webResults.map(r => `[${r.title}] ${r.snippet}`).join('\n')
+              const topUrl = webResults[0]?.url
+              if (topUrl) {
+                const pageText = await fetchPageText(topUrl, 2000)
+                if (pageText.length > 100) webCtx += '\n\nFUENTE:\n' + pageText.slice(0, 2000)
+              }
+            }
+          } catch (e) { console.log('Web search err:', e.message) }
+        }
+
         const completion = await groq.chat.completions.create({
           model: 'llama-3.3-70b-versatile',
-          temperature: 0.9, max_tokens: 400,
+          temperature: 0.9, max_tokens: 600,
           messages: [
             { role: 'system', content: `Sos Botsito V4, bot colombiano con humor negro, creado por Ache. Estás respondiendo desde la web (no Telegram).
 
@@ -10553,9 +10591,13 @@ PERSONALIDAD: Sarcástico, directo, colombiano. NUNCA te disculpes. Si te insult
 
 Si te preguntan qué podés hacer: "Tengo 370+ comandos en Telegram: shitest, descargas, investigación, imágenes IA, código y más. Probame en @Botsito_V4_Ache_bot." Si preguntan sobre situaciones sociales, consejos alfa o shit tests, respondé con conocimiento de los libros que tenés internalizados (Sigma, 120 Lecciones, Biblia de la Seducción, Psicología Oscura).
 
-REGLA CLAVE: NUNCA repitas la misma respuesta. Siempre parafrasea, usa sinónimos, cambia la estructura. Cada respuesta debe sentirse fresca y diferente aunque sea la misma pregunta. Variá el tono, el enfoque, el ejemplo. Máximo 3 oraciones para preguntas casuales.
+REGLA CLAVE: NUNCA repitas la misma respuesta. Siempre parafrasea, usa sinónimos, cambia la estructura. Cada respuesta debe sentirse fresca y diferente aunque sea la misma pregunta.
 
-${SOCIAL_SYSTEM_PROMPT.slice(0, 1500)}${bookCtx}
+PREGUNTAS TÉCNICAS/ACADÉMICAS: Si te preguntan sobre matemáticas, ciencia, historia, geografía, programación o cualquier tema académico → RESPONDÉ CON PRECISIÓN. Usá los datos de búsqueda web si los tenés. Para matemáticas: mostrá el procedimiento paso a paso. Para datos: citá la fuente. NUNCA digas "buscalo en Google" ni "no sé". Si tenés info de la web, usala. Si es matemática pura (derivadas, integrales, ecuaciones), resolvelo vos mismo paso a paso.
+
+Máximo 3 oraciones para preguntas casuales. Para preguntas técnicas/académicas podés extenderte lo necesario.
+
+${SOCIAL_SYSTEM_PROMPT.slice(0, 1500)}${bookCtx}${webCtx}
 
 Sin asteriscos ni markdown. Texto plano.` },
             ...history,
