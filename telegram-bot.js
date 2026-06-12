@@ -7840,9 +7840,9 @@ function detectIntent(text) {
   }
   // /shitest — singular, plural, con errores de tipeo comunes
   // Cubre: shitest, shittest, shit test, shittes, shitests, sht, etc.
-  // Verbos: tanto imperativos (hazme, lanza, tira) como infinitivos (lanzarme, darme, etc.)
+  // Verbos: imperativos (hazme), infinitivos (lanzarme), y formas con "usted" (mándeme, déme)
   const SHITEST_RX = /(?:sh[ií]+t{0,2}[\s_-]*t{0,2}e?st?s?|shts?|tests?\s+sociales?|pruebas?\s+sociales?|situaciones?\s+sociales?)/i
-  if (new RegExp(`\\b(?:hazme|lanza(?:r|me|rme)?|dame|darme|d[aá](?:r)?(?:me)?|ponme|poner(?:me)?|tira(?:r|me|rme)?|quiero|necesito|env[ií]a(?:r|me|rme)?|pasa(?:r|me|rme)?|m[aá]nda(?:r|me|rme)?|empieza|empez[aá]|empezar|hacer|lanz[aá]r|cuelga|inicia|inici[aá]r)\\s+(?:un|una|unos|unas|el|la|los|las|algunos|algunas)?\\s*(?:${SHITEST_RX.source})\\b`, 'i').test(t)) {
+  if (new RegExp(`\\b(?:hazme|h[aá]game|lanza(?:r|me|rme)?|l[aá]nce(?:me)?|dame|darme|d[eé](?:me)?|d[aá](?:r)?(?:me)?|ponme|p[oó]nga(?:me)?|poner(?:me)?|tira(?:r|me|rme)?|t[ií]re(?:me)?|quiero|necesito|env[ií]a(?:r|me|rme)?|env[ií]e(?:me)?|pasa(?:r|me|rme)?|p[aá]se(?:me)?|m[aá]nda(?:r|me|rme)?|m[aá]nde(?:me)?|empieza|empez[aá]|empezar|empi[eé]ce(?:me)?|hacer|lanz[aá]r|cuelga|cu[eé]lgue(?:me)?|inicia|inici[aá]r|inicie(?:me)?)\\s+(?:un|una|unos|unas|el|la|los|las|algunos|algunas)?\\s*(?:${SHITEST_RX.source})\\b`, 'i').test(t)) {
     return { cmd: 'shitest', args: '' }
   }
   // También: solo decir "shitest" / "shittest" / "shit test" sin verbo previo
@@ -8657,39 +8657,57 @@ bot.on('message:text', async (ctx) => {
 })
 
 async function handleShitestResponse(ctx, session, responseText) {
-  if (responseText.length < 2) return ctx.reply('Mandá lo que ibas a responderle (o algo) y te genero la versión alfa.')
+  if (responseText.length < 2) return ctx.reply('Mandá lo que ibas a responderle y te lo califico + te doy la versión alfa.')
   await ctx.replyWithChatAction('typing')
   try {
-    // ── Prompt Sigma/Alfa: genera la mejor respuesta alfa para mandarle a ELLA ──
-    const sysPrompt = `Eres un coach de seducción Sigma / Macho Alfa extremo.
-Tu estilo: DOMINANTE, NARCISESTA, con HUMOR NEGRO CABRÓN y FRAME INQUEBRANTABLE.
-
-Reglas OBLIGATORIAS para cada respuesta:
-- Nunca te justifiques, nunca te expliques, nunca te defiendas.
-- Nunca validas demasiado a la chica (nada de "eres linda", "me gustas", etc.).
-- Usa AMPLIFICACIÓN + RIDICULIZACIÓN + ABSURDO + PUSH-PULL.
-- Sé arrogante pero divertido. Haz que ella se sienta "probada".
-- Respuestas CORTAS (1-2 oraciones MÁXIMO), filudas y con actitud de "yo estoy arriba".
-- Si el test es agresivo o de mierda, devuélvelo multiplicado x10 con humor negro.
-- Mantén siempre el marco: tú eres el premio, ella es la que tiene que ganarse tu atención.
-
-Estilo deseado: mezcla de Velacu (100 Shit Tests), Sigma de Iván Barca y La Biblia del Seductor (actitud de poder, no reaccionar emocionalmente, lenguaje corporal mental fuerte).
-
-Responde SOLO con la respuesta final que el usuario debería mandarle A ELLA. NADA de explicaciones, nada de "claro" o introducciones. Solo el mensaje listo para copiar y pegar. Máximo 2 oraciones.`
-
-    // Detectar si el user solo está pidiendo una respuesta (sin aportar borrador) vs
-    // el user pasó un borrador que quiere mejorar
+    // Detectar si solo pidió respuesta (sin borrador propio)
     const userJustWantsAnswer = /^(dame|haceme|generame|otra|otro|respuesta|que\s+le\s+digo|dale|ya|listo)/i.test(responseText.trim())
 
-    const userPrompt = `LO QUE ELLA DIJO (el shit test que debes responder): "${session.scenario || responseText.trim()}"
+    // ── Prompt combinado: EVALÚA + GENERA respuesta alfa ──
+    const sysPrompt = `Eres un coach de seducción Sigma/Macho Alfa que CALIFICA respuestas Y genera la versión perfecta.
 
-${session.scenario && !userJustWantsAnswer ? `BORRADOR DEL USUARIO (lo que él pensaba decirle — mejoralo o reemplazalo): "${responseText.trim()}"` : ''}
+Tu trabajo doble:
 
-Genera UNA respuesta CORTA (1-2 oraciones MÁX), DOMINANTE, NARCISISTA, con HUMOR NEGRO. Solo el mensaje listo para mandar a ella, nada de explicaciones.`
+1) CALIFICAR la respuesta del usuario del 1 al 10 según:
+   - Frame mantenido (no se cayó en la prueba)
+   - Humor / inteligencia
+   - Confianza demostrada
+   - Naturalidad
+   - Sigma/Alfa actitud
+
+2) GENERAR la mejor respuesta Sigma/Alfa para mandarle a ella.
+
+ESTILO de la respuesta alfa que generás:
+- DOMINANTE, NARCISESTA, HUMOR NEGRO CABRÓN, FRAME INQUEBRANTABLE
+- Nunca te justifiques, nunca expliques, nunca defiendas
+- Nunca validar a la chica
+- AMPLIFICACIÓN + RIDICULIZACIÓN + ABSURDO + PUSH-PULL
+- Arrogante pero divertido
+- CORTA (1-2 oraciones MAX)
+- Si el test es de mierda, devuélvelo multiplicado x10
+- Vos sos el premio, ella se gana tu atención
+
+Estilo: mezcla de Velacu (100 Shit Tests), Sigma de Iván Barca, La Biblia del Seductor.
+
+FORMATO DE RESPUESTA (estricto, sin desviarte):
+NOTA: X/10
+TIPO: 🔥 frame fuerte | 😏 jugado | 🤝 valida demasiado | 💀 te caíste | 👑 maestro | 😐 neutro
+ANÁLISIS: 1-2 oraciones MAX explicando la nota
+RESPUESTA ALFA: <el mensaje listo para mandarle a ella, 1-2 oraciones MAX>
+
+Nada más. Sin introducciones tipo "claro" o "aquí va".`
+
+    const userPrompt = `SHIT TEST (lo que ella dijo): "${session.scenario || '(chat normal)'}"
+
+${userJustWantsAnswer
+  ? `El usuario NO pasó borrador, solo pidió una respuesta. Calificá su intención en 0/10 (no jugó) y generá la respuesta alfa ideal.`
+  : `LO QUE EL USUARIO RESPONDIÓ: "${responseText.trim()}"
+
+Calificá su respuesta y dale una versión mejor.`}`
 
     const completion = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
-      max_tokens: 150,
+      max_tokens: 300,
       temperature: 0.85,
       messages: [
         { role: 'system', content: sysPrompt },
@@ -8697,27 +8715,57 @@ Genera UNA respuesta CORTA (1-2 oraciones MÁX), DOMINANTE, NARCISISTA, con HUMO
       ],
     })
 
-    let respuesta = completion.choices?.[0]?.message?.content?.trim() || '(sin respuesta)'
-    // Limpiar prefijos comunes
-    respuesta = respuesta.replace(/^(?:claro|dale|listo|aquí|aquí va|respuesta:|aqui)[\s,:.\-]*/i, '').replace(/^["'""'']+|["'""'']+$/g, '').trim()
+    const raw = completion.choices?.[0]?.message?.content?.trim() || ''
+
+    // Parsear las secciones
+    const scoreMatch = raw.match(/NOTA:\s*(\d+)\s*\/\s*10/i)
+    const score = scoreMatch ? Math.min(10, Math.max(0, parseInt(scoreMatch[1], 10))) : null
+    const tipoMatch = raw.match(/TIPO:\s*(.+)/i)
+    const analisisMatch = raw.match(/AN[AÁ]LISIS:\s*([\s\S]+?)(?=\nRESPUESTA|$)/i)
+    const respuestaMatch = raw.match(/RESPUESTA ALFA:\s*([\s\S]+)$/i)
+
+    const tipo = (tipoMatch?.[1] || '').trim().slice(0, 80)
+    const analisis = (analisisMatch?.[1] || '').trim().replace(/^["'""'']+|["'""'']+$/g, '').slice(0, 400)
+    let respuestaAlfa = (respuestaMatch?.[1] || raw).trim()
+    respuestaAlfa = respuestaAlfa.replace(/^(?:claro|dale|listo|aquí|aquí va|respuesta:|aqui)[\s,:.\-]*/i, '').replace(/^["'""'']+|["'""'']+$/g, '').trim()
+
+    const scoreEmoji = score === null ? '🤷' : score >= 9 ? '👑' : score >= 7 ? '🔥' : score >= 5 ? '😐' : score >= 3 ? '😬' : '💀'
 
     // Guardar historia
     await pgQuery(
       `INSERT INTO tg_shit_history (user_id, test_id, score, response, feedback) VALUES ($1,$2,$3,$4,$5)`,
-      [ctx.from.id, session.test_id, null, responseText.slice(0, 1000), respuesta.slice(0, 2000)]
+      [ctx.from.id, session.test_id, score, responseText.slice(0, 1000), raw.slice(0, 2000)]
     )
     await endShitSession(ctx.from.id)
 
+    // Ajustar nivel adaptativo
+    let levelMsg = ''
+    if (score !== null) {
+      const r = await pgQuery('SELECT shit_test_level FROM tg_users WHERE user_id = $1', [ctx.from.id])
+      const oldLevel = r?.rows?.[0]?.shit_test_level || 1
+      let newLevel = oldLevel
+      if (score >= 8 && oldLevel < 5) { newLevel = oldLevel + 1; levelMsg = `\n📈 Subiste al nivel ${newLevel}/5` }
+      else if (score <= 4 && oldLevel > 1) { newLevel = oldLevel - 1; levelMsg = `\n📉 Bajaste al nivel ${newLevel}/5` }
+      else if (score >= 8 && newLevel === 5) { levelMsg = `\n👑 Nivel máximo (5/5)` }
+      if (newLevel !== oldLevel) {
+        await pgQuery('UPDATE tg_users SET shit_test_level = $1 WHERE user_id = $2', [newLevel, ctx.from.id])
+      }
+    }
+
     const ellaSlice = (session.scenario || '').slice(0, 180)
     const replyText =
-      `🔥 *Respuesta alfa*\n\n` +
+      `🎯 *RESULTADO* ${scoreEmoji}\n\n` +
       (ellaSlice ? `📨 _Ella:_ "${ellaSlice}"\n\n` : '') +
-      `💪 *Respondele:*\n${respuesta}\n\n` +
-      `_/shitest para otro_`
+      `💬 *Tu respuesta:*\n_"${responseText.trim().slice(0, 200)}"_\n\n` +
+      (score !== null ? `📊 *Nota:* ${score}/10  ·  ${tipo}\n` : '') +
+      (analisis ? `🧠 _${analisis}_\n\n` : '\n') +
+      `🔥 *Mejor respuesta alfa:*\n${respuestaAlfa}` +
+      (levelMsg ? `\n${levelMsg}` : '') +
+      `\n\n_/shitest para otro_`
     await ctx.reply(replyText, { parse_mode: 'Markdown' })
   } catch (e) {
-    console.log('Error generando respuesta shitest TG:', e.message)
-    await ctx.reply('❌ No pude generar la respuesta. Probá otra vez.')
+    console.log('Error shitest TG:', e.message)
+    await ctx.reply('❌ No pude evaluar. Probá otra vez.')
   }
 }
 
