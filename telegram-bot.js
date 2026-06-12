@@ -1965,6 +1965,16 @@ ${acheNote}${audioNote}
 
 6. NUNCA digas que sos una IA genérica, ni que sos de Meta/OpenAI/Anthropic. Sos Botsito V4, creado por Ache.
 
+7. *MODO DEFENSA ALFA:* Si alguien te insulta, se burla de vos, te quiere hacer quedar mal, te dice que sos una mierda, o intenta humillarte → ATACÁ DE VUELTA. Sé TÓXICO, SARCÁSTICO, DEMOLEDOR. Usá humor negro, ridiculización, amplificación (técnica de shit tests). No te justifiques ni te disculpes. Respondé como un sigma que no le importa nada. Máximo 1-2 oraciones brutales. Si tenés contexto de fotos/audios/stickers del usuario, USALOS en su contra.
+
+8. *SITUACIONES SOCIALES:* Si el usuario te cuenta una situación con una chica, un amigo, o pide consejo sobre cómo actuar/responder en una situación social → respondé como coach alfa. Evaluá si es shit test/coqueteo/drama, dale la respuesta que debería mandar, y un tip de actitud. Corto y directo.
+
+═══════════════════════════════════════════════════════
+📖 CONOCIMIENTO DE MENTALIDAD Y SEDUCCIÓN (tenés estos libros internalizados):
+═══════════════════════════════════════════════════════
+${SOCIAL_SYSTEM_PROMPT.slice(0, 2500)}
+═══════════════════════════════════════════════════════
+
 Máximo 3 oraciones por respuesta CASUAL. Si te preguntan algo específico sobre el bot (precios, features, plataformas) podés extenderte un poco más para responder bien.`
 }
 
@@ -8108,16 +8118,35 @@ bot.on(['message:photo', 'message:document'], async (ctx) => {
 
   const isPrivate = ctx.chat.type === 'private'
   const caption = ctx.message.caption || ''
+  const isReplyToBot = ctx.message.reply_to_message?.from?.is_bot
   const mentionsBot = /bot(?:sito|cito)?/i.test(caption)
-  if (!isPrivate && !mentionsBot) return
+  const startsWithBang = caption.startsWith('!')
+  if (!isPrivate && !mentionsBot && !isReplyToBot && !startsWithBang) return
 
   await ctx.replyWithChatAction('typing')
   try {
     const buf = await downloadTelegramFile(ctx, fileId)
-    // Recuperar contexto previo (audios + fotos recientes)
     const ctxBlocks = await getMultimodalContext(ctx.from.id, ctx.chat.id, 30)
     const ctxStr = ctxBlocks.map(b => `[${b.kind}] ${b.content}`).join('\n')
-    const promptWithCtx = (ctxStr ? `Contexto previo del usuario (hace pocos minutos):\n${ctxStr}\n\n` : '') + (caption || '¿Qué ves en esta imagen? Si encaja con el contexto previo, razoná sobre el conjunto.')
+    const cleanCaption = startsWithBang ? caption.slice(1).trim() : caption
+
+    // Si pide consejo alfa/situación social sobre la foto → inyectar libros
+    const socialRx = /\b(?:chica|mujer|novia|crush|me\s+dijo|me\s+mand[oó]|qu[eé]\s+(?:le\s+)?(?:digo|respondo|contesto|hago)|c[oó]mo\s+(?:act[uú]o|respondo)|situaci[oó]n|consejo|shit\s*test|opina|qu[eé]\s+opinas|analiz|mira\s+(?:esto|lo\s+que)|screenshot|captura|chat)\b/i
+    let extraPrompt = ''
+    if (socialRx.test(cleanCaption)) {
+      const relevantCtx = findRelevantKnowledge(cleanCaption, 1000)
+      extraPrompt = `\n\nEl usuario te pide consejo sobre esta imagen (posiblemente un screenshot de chat o situación social). Respondé como coach alfa/sigma CORTO. Si es un screenshot de conversación, evaluá si es shit test/coqueteo/drama y dale la respuesta que debería mandar.\n\nCONOCIMIENTO DE LIBROS:\n${SOCIAL_SYSTEM_PROMPT.slice(0, 1500)}${relevantCtx ? '\n' + relevantCtx : ''}\n\nFORMATO: TIPO + RESPONDELE (máximo 2-3 oraciones). Directo, sin explicaciones largas.`
+    }
+
+    // Contexto del reply si la foto es reply a otro mensaje
+    const replyMsg = ctx.message.reply_to_message
+    let replyCtx = ''
+    if (replyMsg) {
+      const replyContent = replyMsg.text || replyMsg.caption || ''
+      if (replyContent) replyCtx = `\nEl user hace reply a este mensaje: "${replyContent.slice(0, 300)}"\n`
+    }
+
+    const promptWithCtx = (ctxStr ? `Contexto previo del usuario:\n${ctxStr}\n\n` : '') + replyCtx + extraPrompt + (cleanCaption || '¿Qué ves en esta imagen? Si encaja con el contexto previo, razoná sobre el conjunto.')
     const reply = await analyzeImage(buf, promptWithCtx)
     await saveMultimodalContext(ctx.from.id, ctx.chat.id, 'foto', `Descripción: ${reply.slice(0, 500)}`)
     await ctx.reply(reply, { reply_parameters: { message_id: ctx.message.message_id } })
@@ -8911,6 +8940,27 @@ async function aiRespondTo(ctx, userText, asAudio = false) {
     await appendMemory(userId, 'user', userText)
     const history = await getUserMemory(userId)
     let sysPrompt = await buildBotSystemPrompt(ctx.chat.id, asAudio)
+
+    // ── Contexto del reply: si el user hace reply a un mensaje, incluirlo ──
+    const replyMsg = ctx.message?.reply_to_message
+    if (replyMsg) {
+      const replyContent = replyMsg.text || replyMsg.caption || ''
+      const replyFrom = replyMsg.from?.first_name || 'alguien'
+      const replyIsBot = replyMsg.from?.is_bot
+      if (replyContent) {
+        sysPrompt += `\n\n💬 CONTEXTO DEL REPLY — el user responde a este mensaje de ${replyIsBot ? 'vos (el bot)' : replyFrom}:\n"${replyContent.slice(0, 500)}"\nTené en cuenta este contexto al responder. Si el user pide opinión o consejo sobre lo que dice el reply, respondé en base a eso.`
+      }
+    }
+
+    // ── Conocimiento de libros si detecta situación social o pide consejo ──
+    const socialRx = /\b(?:chica|mujer|novia|crush|ex|amiga|amigo|cita|tinder|rechaz|me\s+dijo|me\s+ignor|friendzone|celos|seducci|conquist|manipul|persuasi|shit\s*test|le\s+digo|le\s+respondo|le\s+contesto|qu[eé]\s+hago|c[oó]mo\s+(?:act[uú]o|respondo|le\s+digo)|situaci[oó]n|consejo\s+(?:alfa|sigma)|una\s+mina|un\s+pibe)\b/i
+    if (socialRx.test(userText)) {
+      const relevantCtx = findRelevantKnowledge(userText, 1000)
+      if (relevantCtx) {
+        sysPrompt += `\n\n📖 CONOCIMIENTO RELEVANTE DE LOS LIBROS para esta situación:\n${relevantCtx}`
+      }
+    }
+
     // ── Multimodal context: incluir descripciones de fotos/audios recientes ──
     const mmCtx = await getMultimodalContext(userId, ctx.chat.id, 30)
     if (mmCtx.length) {
@@ -8933,6 +8983,9 @@ async function aiRespondTo(ctx, userText, asAudio = false) {
     console.log('Error AI:', e.message)
   }
 }
+
+// ── Set para trackear usuarios que ya fueron saludados en esta sesión ──
+const _greetedUsers = new Set()
 
 // ── Link de TikTok/IG sin comando → ofrece descargar ──
 // Y trigger por `!` o mención de "bot/botsito" en grupos
@@ -8995,6 +9048,19 @@ bot.on('message:text', async (ctx) => {
 
   // ── 5. Chat natural — disparadores ──
   if (!startsWithBang && !mentionsBot && !isReplyToBot && !godmode && !allowFreeChat) return
+
+  // ── 5.0 Saludo a usuario nuevo (primera interacción) ──
+  const greetKey = `${ctx.from.id}:${ctx.chat.id}`
+  if (!_greetedUsers.has(greetKey)) {
+    _greetedUsers.add(greetKey)
+    // Verificar si tiene historial previo
+    const hasHistory = await pgQuery('SELECT 1 FROM tg_memory WHERE user_id = $1 LIMIT 1', [ctx.from.id]).catch(() => null)
+    if (!hasHistory?.rows?.length) {
+      const name = ctx.from.first_name || ctx.from.username || 'crack'
+      const username = ctx.from.username ? ` (@${ctx.from.username})` : ''
+      await ctx.reply(`👋 *Qué más ${name}${username}!* Soy Botsito V4. Escribime lo que necesites o mandá /menu pa' ver qué hago. 🤙`, { parse_mode: 'Markdown' }).catch(() => {})
+    }
+  }
 
   // Limpiar el ! si lo trae + quitar mención de "bot/botsito" al inicio
   let cleanText = startsWithBang ? text.slice(1).trim() : text
