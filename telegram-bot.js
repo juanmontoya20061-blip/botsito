@@ -9058,7 +9058,7 @@ bot.on('message:text', async (ctx) => {
     if (!hasHistory?.rows?.length) {
       const name = ctx.from.first_name || ctx.from.username || 'crack'
       const username = ctx.from.username ? ` (@${ctx.from.username})` : ''
-      await ctx.reply(`👋 *Qué más ${name}${username}!* Soy Botsito V4. Escribime lo que necesites o mandá /menu pa' ver qué hago. 🤙`, { parse_mode: 'Markdown' }).catch(() => {})
+      await ctx.reply(`👋 *Qué más ${name}${username}!* Soy Botsito V4.\n\n⚠️ Para hablar conmigo escribí *!* al inicio de cada mensaje.\nEj: *!hola qué tal* o *!dame un consejo*\n\nO mandá /menu pa' ver todo lo que hago. 🤙`, { parse_mode: 'Markdown' }).catch(() => {})
     }
   }
 
