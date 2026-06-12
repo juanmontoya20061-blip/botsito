@@ -1028,7 +1028,13 @@ bot.command('menu1', async (ctx) => {
     `/chat [msg] — Chat con memoria\n` +
     `/chiste · /fact · /consejo · /motivacion\n` +
     `/piropo · /frase · /reto · /verdad\n` +
-    `/horoscopo [signo]\n` +
+    `/horoscopo [signo]\n\n` +
+    `🐺 *Mentalidad & Seducción:*\n` +
+    `/leccion [tema] — Lección de mentalidad\n` +
+    `/sigma — Píldora sigma del día\n` +
+    `/seduccion [tema] — Tip de seducción\n` +
+    `/psicologiaoscura — Técnica de persuasión\n` +
+    `/frasealfa — Frase alfa/sigma\n\n` +
     `/insulto · /elogio (reply)\n` +
     `/roast (reply o solo)\n` +
     `/deeproast suave|normal|nuclear (reply)\n` +
@@ -1534,6 +1540,97 @@ bot.command(['frase'], (ctx) => quickAI(ctx, 'Dame UNA frase del día filosófic
 bot.command(['reto', 'dare'], (ctx) => quickAI(ctx, 'Inventá UN reto divertido para hacer en chat, 1-2 oraciones, atrevido pero no peligroso.', '🎯'))
 bot.command(['verdad', 'truth'], (ctx) => quickAI(ctx, 'Inventá UNA pregunta de "verdad" para juego de verdad/reto, atrevida pero no íntima sensible, 1 oración.', '❓'))
 
+// ── /leccion — Lección random de mentalidad/vida (basado en libros: Sigma, 120 Lecciones, Biblia de la Seducción, Psicología Oscura) ──
+bot.command(['leccion', 'lesson'], async (ctx) => {
+  const tema = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
+      max_tokens: 300, temperature: 0.92,
+      messages: [
+        { role: 'system', content: `Eres un mentor masculino directo y sin filtro, inspirado en la filosofía sigma/estoica y libros de desarrollo masculino como "Sigma" de Mateo Muñoz, "120 Lecciones", "La Biblia de la Seducción".
+Temas clave: marco mental fuerte, no buscar validación, disciplina > motivación, valor propio, no ser reactivo, estrategia de vida, no depender emocionalmente de nadie, trabajar en silencio, cuidar tu cuerpo y mente, hipergamia, preselección, confianza real vs fingida, propósito.
+Da UNA lección poderosa en 3-5 oraciones. Tono directo, sin moraleja cursi. Español latino natural. Si te dan un tema, enfócate en ese tema.` },
+        { role: 'user', content: tema ? `Lección sobre: ${tema}` : 'Dame una lección random de mentalidad masculina.' }
+      ]
+    })
+    await ctx.reply(`🐺 *LECCIÓN*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌ Hoy no hay lección.') }
+})
+
+// ── /sigma — Píldora de mentalidad sigma ──
+bot.command(['sigma', 'sigmapill'], async (ctx) => {
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
+      max_tokens: 250, temperature: 0.93,
+      messages: [
+        { role: 'system', content: `Eres una voz interna sigma/estoica que da píldoras de realidad. Inspirado en el libro "SIGMA" de Mateo Muñoz.
+Conceptos: el hombre es descartable por naturaleza por eso debe volverse indispensable, marco mental pragmático, no fantasías ni deseos irreales, planifica de principio a fin, nada debe quedar a la suerte, ponerte a ti primero, ser implacable con tus objetivos, cuidar cuerpo/mente/espíritu, disciplina espartana, sangre fría, no ser esclavo del sistema ni de las emociones, antifragilidad, mentalidad vikinga, ajedrez y poker como herramientas mentales, el rechazo es un filtro no un fracaso, nunca mostrar desesperación.
+Da UNA píldora sigma en 2-4 oraciones. Directo, crudo, sin cursilería. Español latino.` },
+        { role: 'user', content: 'Dame una píldora sigma del día.' }
+      ]
+    })
+    await ctx.reply(`🗡️ *SIGMA PILL*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌ Sin píldora hoy.') }
+})
+
+// ── /seduccion — Tip de seducción ──
+bot.command(['seduccion', 'seduction', 'seduce'], async (ctx) => {
+  const tema = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
+      max_tokens: 300, temperature: 0.9,
+      messages: [
+        { role: 'system', content: `Eres un coach de seducción inspirado en "La Biblia de la Seducción" de Academia Para Caballeros y "100 Shit Tests" de Velacu.
+Temas: atracción (qué atrae y por qué), identidad poderosa, lenguaje corporal alfa, push-pull, no buscar validación, cómo romper el hielo, escalar físicamente, manejar el rechazo sin afectarte, preselección, status, presencia, dejar la friendzone, shit tests y cómo pasarlos (amplificar/exagerar, reducción al absurdo, cambiar dirección, nunca justificarse), conversaciones emocionales no lógicas, no ser el "nice guy", crear tensión sexual.
+Da UN tip de seducción práctico en 3-5 oraciones. Directo, sin romanticismo. Si dan tema, enfócate en eso. Español latino.` },
+        { role: 'user', content: tema ? `Tip de seducción sobre: ${tema}` : 'Dame un tip de seducción random.' }
+      ]
+    })
+    await ctx.reply(`🔥 *TIP DE SEDUCCIÓN*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌ Sin tip hoy.') }
+})
+
+// ── /psicologiaoscura — Técnica de psicología oscura/persuasión ──
+bot.command(['psicologiaoscura', 'darkpsy', 'manipulacion'], async (ctx) => {
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
+      max_tokens: 300, temperature: 0.9,
+      messages: [
+        { role: 'system', content: `Eres un experto en psicología oscura y persuasión, inspirado en "Manipulación y Psicología Oscura" de Alejandro Mendoza y "Psicología Social".
+Temas: lectura de personas, lenguaje corporal, microexpresiones, técnicas de persuasión (reciprocidad, escasez, autoridad, compromiso, prueba social, simpatía), control de marco (frame control), gaslighting defensivo, cómo detectar manipuladores, PNL básica, anclaje emocional, efecto halo, disonancia cognitiva, sesgos cognitivos útiles, cómo proyectar autoridad, técnicas de negociación, guerra psicológica sutil, cómo protegerte de manipulación.
+Da UNA técnica o insight de psicología oscura en 3-5 oraciones. Enfoque educativo/defensivo. Español latino directo.` },
+        { role: 'user', content: 'Dame una técnica de psicología oscura random.' }
+      ]
+    })
+    await ctx.reply(`🧠 *PSICOLOGÍA OSCURA*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
+  } catch { await ctx.reply('❌ Sin técnica hoy.') }
+})
+
+// ── /frasealfa — Frase alfa/sigma motivacional ──
+bot.command(['frasealfa', 'alphaquote', 'frasesigma'], async (ctx) => {
+  await ctx.replyWithChatAction('typing')
+  try {
+    const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
+      max_tokens: 150, temperature: 0.95,
+      messages: [
+        { role: 'system', content: `Genera UNA frase corta y poderosa estilo sigma/alfa/estoico. Inspirada en mentalidad de libros como Sigma, 48 Leyes del Poder, El Arte de la Guerra.
+Debe ser 1-2 oraciones máximo. Contundente, memorable, sin cursilería. Estilo: "Los perros ladran, el león no se inmuta." o "Tu silencio vale más que mil explicaciones." No atribuir a nadie real. Español latino.` },
+        { role: 'user', content: 'Genera una frase alfa/sigma.' }
+      ]
+    })
+    await ctx.reply(`🦁 ${c.choices[0]?.message?.content?.trim()}`)
+  } catch { await ctx.reply('❌ Sin frase hoy.') }
+})
+
 // ── /encuesta — Nativo de Telegram ──
 bot.command(['encuesta', 'poll'], async (ctx) => {
   const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
@@ -1774,6 +1871,7 @@ ${acheNote}${audioNote}
 - Generación: imágenes IA, videos, podcast TTS, landing pages HTML, código en 14 lenguajes
 - Investigación: agente estilo Perplexity con búsqueda web + PDF con bibliografía
 - 484 shit tests con respuestas Sigma/Alfa generadas por IA
+- Mentalidad & Seducción: lecciones, píldoras sigma, tips de seducción, psicología oscura, frases alfa
 - Sistema social: matrimonio, alianzas, hijos, karma, /coger, interacciones con GIFs
 - Juegos: trivia, ahorcado, ppt, blackjack, quiz, apuestas con karma
 - Moderación visual con IA: NSFW, gore, drogas, armas
@@ -8143,6 +8241,28 @@ function detectIntent(text) {
   if (/\b(?:dame|tira(?:me)?)\s+(?:una?\s+)?frase\b/i.test(t)) return { cmd: 'frase', args: '' }
   if (/\b(?:dame|tira(?:me)?)\s+(?:un\s+)?reto\b/i.test(t)) return { cmd: 'reto', args: '' }
   if (/\b(?:dame|tira(?:me)?)\s+(?:una?\s+)?verdad\b/i.test(t)) return { cmd: 'verdad', args: '' }
+  // /leccion
+  if (m = t.match(/\b(?:dame|tira(?:me)?|env[ií]ame)\s+(?:una?\s+)?lecci[oó]n(?:\s+(?:de|sobre|para)\s+(.+))?/i)) {
+    return { cmd: 'leccion', args: (m[1] || '').slice(0, 100) }
+  }
+  if (/\b(?:lecci[oó]n\s+(?:de\s+vida|sigma|alfa|masculina))\b/i.test(t)) return { cmd: 'leccion', args: '' }
+  // /sigma
+  if (/\b(?:dame|tira(?:me)?|env[ií]ame)\s+(?:una?\s+)?(?:p[ií]ldora\s+sigma|sigma\s*pill)\b/i.test(t)) return { cmd: 'sigma', args: '' }
+  if (/\b(?:p[ií]ldora|pill)\s+sigma\b/i.test(t)) return { cmd: 'sigma', args: '' }
+  if (/^sigma$/i.test(t.trim())) return { cmd: 'sigma', args: '' }
+  // /seduccion
+  if (m = t.match(/\b(?:dame|tira(?:me)?|env[ií]ame)\s+(?:un\s+)?(?:tip|consejo)\s+de\s+seducci[oó]n(?:\s+(?:sobre|de|para)\s+(.+))?/i)) {
+    return { cmd: 'seduccion', args: (m[1] || '').slice(0, 100) }
+  }
+  if (/\b(?:tip\s+de\s+seducci[oó]n|consejo\s+de\s+seducci[oó]n|seducci[oó]n)\b/i.test(t) && /\b(?:dame|tira|env[ií]a)\b/i.test(t)) return { cmd: 'seduccion', args: '' }
+  // /psicologiaoscura
+  if (/\b(?:dame|tira(?:me)?|env[ií]ame)\s+(?:una?\s+)?(?:t[eé]cnica\s+(?:de\s+)?(?:psicolog[ií]a\s+oscura|manipulaci[oó]n|persuasi[oó]n)|psicolog[ií]a\s+oscura|dark\s*psy)\b/i.test(t)) {
+    return { cmd: 'psicologiaoscura', args: '' }
+  }
+  if (/\bpsicolog[ií]a\s+oscura\b/i.test(t)) return { cmd: 'psicologiaoscura', args: '' }
+  // /frasealfa
+  if (/\b(?:dame|tira(?:me)?|env[ií]ame)\s+(?:una?\s+)?(?:frase\s+(?:alfa|sigma)|alpha\s*quote)\b/i.test(t)) return { cmd: 'frasealfa', args: '' }
+  if (/\bfrase\s+(?:alfa|sigma)\b/i.test(t)) return { cmd: 'frasealfa', args: '' }
   // /motivacion (con tema opcional)
   if (m = t.match(/\b(?:motiv[aá]me|dame\s+motivaci[oó]n|necesito\s+motivaci[oó]n|motivaci[oó]n\s+(?:sobre|de|para)\s+(.+))\b/i)) {
     return { cmd: 'motivacion', args: (m[1] || '').slice(0, 100) }
@@ -10022,6 +10142,11 @@ const COMMANDS = [
   { name: '/sueño', desc: 'Interpretación de sueños', cat: 'ia' },
   { name: '/consejo', desc: 'Consejo random', cat: 'ia' },
   { name: '/motivacion', desc: 'Motivación', cat: 'ia' },
+  { name: '/leccion', desc: 'Lección de mentalidad', cat: 'ia' },
+  { name: '/sigma', desc: 'Píldora sigma', cat: 'ia' },
+  { name: '/seduccion', desc: 'Tip de seducción', cat: 'ia' },
+  { name: '/psicologiaoscura', desc: 'Psicología oscura', cat: 'ia' },
+  { name: '/frasealfa', desc: 'Frase alfa/sigma', cat: 'ia' },
   // Media
   { name: '/play', desc: 'Música de YouTube', cat: 'media' },
   { name: '/voz', desc: 'Texto a voz', cat: 'media' },
