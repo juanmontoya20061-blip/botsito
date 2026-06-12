@@ -334,6 +334,28 @@ async function ensureTelegramSchema() {
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
 
+  CREATE TABLE IF NOT EXISTS tg_reminders (
+    id SERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    chat_id BIGINT NOT NULL,
+    message TEXT NOT NULL,
+    fire_at TIMESTAMPTZ NOT NULL,
+    recurrence TEXT,
+    last_fired_at TIMESTAMPTZ,
+    active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS tg_rem_active_idx ON tg_reminders(active, fire_at) WHERE active = TRUE;
+
+  CREATE TABLE IF NOT EXISTS tg_multimodal_context (
+    user_id BIGINT NOT NULL,
+    chat_id BIGINT NOT NULL,
+    kind TEXT NOT NULL,
+    content TEXT NOT NULL,
+    ts TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS tg_mm_user_idx ON tg_multimodal_context(user_id, chat_id, ts DESC);
+
   CREATE TABLE IF NOT EXISTS tg_payments (
     id SERIAL PRIMARY KEY,
     user_id BIGINT NOT NULL,
@@ -6796,6 +6818,379 @@ bot.command(['pagospendientes', 'pendingpayments'], async (ctx) => {
   await ctx.reply(`💰 *Pagos pendientes:*\n\n${lines}`, { parse_mode: 'Markdown' })
 })
 
+// ============================================================
+// 🔔 RECORDATORIOS CRON con lenguaje natural
+// "Todos los lunes 9am preguntame por mi semana"
+// "El 15 del próximo mes recordame pagar el arriendo"
+// "Si en 7 días no he reportado, escribime"
+// ============================================================
+async function parseReminderNatural(text, now = new Date()) {
+  // LLM parsea lenguaje natural → JSON
+  try {
+    const sysP = `Sos un parser de recordatorios. Recibís lenguaje natural en español y devolvés un JSON estricto.
+
+FECHA/HORA actual de referencia: ${now.toISOString()} (zona Bogotá UTC-5)
+
+FORMATO de respuesta (SOLO JSON, nada más):
+{
+  "fire_at_iso": "2026-06-15T09:00:00-05:00",  // primera vez que se dispara, en ISO con timezone Bogotá
+  "recurrence": null | "daily" | "weekly" | "monthly" | "custom",
+  "weekday": null | 0-6 (0=domingo, 1=lunes, ..., 6=sábado),
+  "day_of_month": null | 1-31,
+  "hour": 0-23,
+  "minute": 0-59,
+  "message": "lo que tiene que decir el recordatorio"
+}
+
+Reglas:
+- "todos los lunes 9am" → recurrence="weekly", weekday=1, hour=9
+- "el 15 del próximo mes" → recurrence="monthly", day_of_month=15
+- "en 30 minutos" → recurrence=null, fire_at_iso calculado
+- "mañana a las 8" → recurrence=null
+- "diario a las 7am" → recurrence="daily", hour=7
+- "cada hora" → recurrence="custom" (no implementado bien, devolvé null)
+- Si no podés parsear claramente, devolvé {"error": "no entendí"}
+
+Si recurrence es weekly/daily/monthly, fire_at_iso DEBE ser la PRÓXIMA aparición desde NOW.`
+    const c = await groq.chat.completions.create({
+      model: 'llama-3.1-8b-instant',
+      max_tokens: 300, temperature: 0.1,
+      messages: [
+        { role: 'system', content: sysP },
+        { role: 'user', content: text }
+      ]
+    })
+    const raw = c.choices[0]?.message?.content?.trim() || ''
+    const json = JSON.parse(raw.match(/\{[\s\S]*\}/)?.[0] || '{}')
+    if (json.error) return null
+    if (!json.fire_at_iso) return null
+    return json
+  } catch (e) {
+    console.log('parseReminderNatural err:', e.message)
+    return null
+  }
+}
+
+bot.command(['recordame', 'recordarme', 'reminder', 'remember', 'recordatorio'], async (ctx) => {
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  if (!text) return ctx.reply('🔔 Usá: /recordame <descripción natural>\n\nEj:\n• /recordame todos los lunes 9am preguntame por mi semana\n• /recordame el 15 del próximo mes pagar arriendo\n• /recordame en 30 min sacar la basura')
+  await ctx.replyWithChatAction('typing')
+  const parsed = await parseReminderNatural(text)
+  if (!parsed?.fire_at_iso) return ctx.reply('❌ No entendí cuándo. Probá más explícito (fecha, hora).')
+  const fireAt = new Date(parsed.fire_at_iso)
+  if (isNaN(fireAt) || fireAt < new Date()) return ctx.reply('❌ La fecha quedó en el pasado. Probá de nuevo.')
+  const r = await pgQuery(
+    `INSERT INTO tg_reminders (user_id, chat_id, message, fire_at, recurrence) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+    [ctx.from.id, ctx.chat.id, parsed.message || text, fireAt, parsed.recurrence || null]
+  )
+  const id = r?.rows?.[0]?.id
+  const recur = parsed.recurrence ? ` (se repite *${parsed.recurrence}*)` : ''
+  await ctx.reply(`✅ Listo. Te aviso el *${fireAt.toLocaleString('es-CO')}*${recur}.\n\n📝 _"${(parsed.message || text).slice(0,150)}"_\n\n_ID: ${id}_`, { parse_mode: 'Markdown' })
+})
+
+bot.command(['misrecordatorios', 'reminders', 'reminders_list'], async (ctx) => {
+  const r = await pgQuery(`SELECT id, message, fire_at, recurrence FROM tg_reminders WHERE user_id = $1 AND active = TRUE ORDER BY fire_at LIMIT 20`, [ctx.from.id])
+  if (!r?.rows?.length) return ctx.reply('📭 No tenés recordatorios activos.')
+  const lines = r.rows.map(x => `#${x.id} — *${new Date(x.fire_at).toLocaleString('es-CO')}*${x.recurrence ? ` (${x.recurrence})` : ''}\n  _"${x.message.slice(0,80)}"_`).join('\n\n')
+  await ctx.reply(`🔔 *Tus recordatorios:*\n\n${lines}\n\n_Cancelar uno: /cancelarrecordatorio <id>_`, { parse_mode: 'Markdown' })
+})
+
+bot.command(['cancelarrecordatorio', 'cancelreminder', 'borrarrecordatorio'], async (ctx) => {
+  const id = parseInt((ctx.message.text.match(/\d+/) || [])[0], 10)
+  if (!id) return ctx.reply('Usá: /cancelarrecordatorio <id>')
+  const r = await pgQuery(`DELETE FROM tg_reminders WHERE id = $1 AND user_id = $2 RETURNING id`, [id, ctx.from.id])
+  if (!r?.rows?.length) return ctx.reply('No encontré ese recordatorio.')
+  await ctx.reply(`🗑️ Recordatorio #${id} cancelado.`)
+})
+
+// Cron: cada minuto revisa qué recordatorios disparar
+setInterval(async () => {
+  try {
+    const r = await pgQuery(`SELECT id, user_id, chat_id, message, fire_at, recurrence FROM tg_reminders WHERE active = TRUE AND fire_at <= NOW() LIMIT 30`)
+    for (const row of r?.rows || []) {
+      try {
+        await bot.api.sendMessage(Number(row.chat_id), `🔔 *RECORDATORIO*\n\n${row.message}`, { parse_mode: 'Markdown' })
+      } catch {}
+      // Reagendar si es recurrente
+      if (row.recurrence) {
+        const next = new Date(row.fire_at)
+        if (row.recurrence === 'daily') next.setDate(next.getDate() + 1)
+        else if (row.recurrence === 'weekly') next.setDate(next.getDate() + 7)
+        else if (row.recurrence === 'monthly') next.setMonth(next.getMonth() + 1)
+        else { await pgQuery(`UPDATE tg_reminders SET active = FALSE WHERE id = $1`, [row.id]); continue }
+        await pgQuery(`UPDATE tg_reminders SET fire_at = $1, last_fired_at = NOW() WHERE id = $2`, [next, row.id])
+      } else {
+        await pgQuery(`UPDATE tg_reminders SET active = FALSE, last_fired_at = NOW() WHERE id = $1`, [row.id])
+      }
+    }
+  } catch {}
+}, 60 * 1000)
+
+// ============================================================
+// 🔍 AGENTE INVESTIGADOR — busca web, sintetiza, devuelve PDF
+// ============================================================
+async function webSearchDDG(query, maxResults = 8) {
+  // Scrapeo simple DDG HTML (no requiere API key)
+  try {
+    const r = await axios.get(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
+      timeout: 15_000,
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0' }
+    })
+    const html = String(r.data || '')
+    const results = []
+    const rx = /<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?<a[^>]+class="result__snippet"[^>]*>([\s\S]*?)<\/a>/gi
+    let m
+    while ((m = rx.exec(html)) && results.length < maxResults) {
+      let url = m[1].replace(/^\/\/duckduckgo\.com\/l\/\?uddg=/, '')
+      try { url = decodeURIComponent(url) } catch {}
+      url = url.split('&rut=')[0]
+      const title = m[2].replace(/<[^>]+>/g, '').trim()
+      const snippet = m[3].replace(/<[^>]+>/g, '').trim()
+      if (url.startsWith('http')) results.push({ url, title, snippet })
+    }
+    return results
+  } catch (e) { console.log('DDG search err:', e.message); return [] }
+}
+
+async function fetchPageText(url, maxLen = 5000) {
+  try {
+    const r = await axios.get(url, {
+      timeout: 12_000,
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+      maxRedirects: 5,
+    })
+    const html = String(r.data || '')
+    const text = html.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+    return text.slice(0, maxLen)
+  } catch { return '' }
+}
+
+bot.command(['investigar', 'investigame', 'research', 'perplexity'], async (ctx) => {
+  const tema = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  if (!tema) return ctx.reply('🔍 Usá: /investigar <tema>\n\nEj: /investigar inteligencia artificial en colombia 2026')
+  await ctx.reply(`🔍 *Investigando: "${tema}"*\n_Buscando 8 fuentes, leyendo, sintetizando..._\n_1-2 minutos._`, { parse_mode: 'Markdown' })
+  try {
+    const results = await webSearchDDG(tema, 8)
+    if (!results.length) return ctx.reply('❌ Sin resultados de búsqueda.')
+    // Bajar texto de las primeras 5 fuentes
+    const fuentes = []
+    for (const r of results.slice(0, 5)) {
+      const text = await fetchPageText(r.url, 4000)
+      if (text.length > 200) fuentes.push({ ...r, text })
+    }
+    if (!fuentes.length) return ctx.reply('❌ No pude leer las fuentes.')
+    // Sintetizar
+    const corpus = fuentes.map((f, i) => `[FUENTE ${i+1}] ${f.title}\nURL: ${f.url}\n${f.text.slice(0, 3000)}`).join('\n\n---\n\n')
+    const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
+      max_tokens: 2500, temperature: 0.4,
+      messages: [
+        { role: 'system', content: `Sos un investigador profesional. Sintetizás información de múltiples fuentes en un reporte completo en español.
+
+FORMATO ESTRICTO:
+# Reporte sobre "{tema}"
+
+## Resumen ejecutivo
+[3-4 oraciones]
+
+## Hallazgos principales
+1. [hallazgo + [F1]]
+2. [hallazgo + [F2]]
+...
+
+## Análisis detallado
+[Párrafos profundizando, citando [F1] [F2] etc.]
+
+## Conclusiones
+[2-3 oraciones]
+
+## Bibliografía
+[F1] Título — URL
+[F2] Título — URL
+...
+
+Usá citas [F1], [F2] etc. para referencias. Sé objetivo.` },
+        { role: 'user', content: `TEMA: ${tema}\n\nFUENTES:\n\n${corpus}` }
+      ]
+    })
+    const reporte = c.choices[0]?.message?.content?.trim() || 'Sin reporte.'
+
+    // Generar PDF
+    const PDFDocument = require('pdfkit')
+    const tmp = path.join(os.tmpdir(), `inv_${Date.now()}.pdf`)
+    const doc = new PDFDocument({ size: 'A4', margin: 50 })
+    const stream = fsSync.createWriteStream(tmp)
+    doc.pipe(stream)
+    doc.font('Helvetica-Bold').fontSize(18).text(`Investigación: ${tema}`, { align: 'left' })
+    doc.moveDown(0.5)
+    doc.font('Helvetica').fontSize(10).fillColor('gray').text(`Generado por Botsito V4 — ${new Date().toLocaleString('es-CO')}`)
+    doc.moveDown(1)
+    doc.fillColor('black').fontSize(11).font('Helvetica').text(reporte, { lineGap: 2 })
+    doc.end()
+    await new Promise(r => stream.on('finish', r))
+    const buf = await fs.readFile(tmp)
+    await ctx.replyWithDocument(new InputFile(buf, `investigacion_${tema.slice(0,30).replace(/[^\w]/g,'_')}.pdf`), {
+      caption: `🔍 *Reporte:* ${tema.slice(0,80)}\n📚 ${fuentes.length} fuentes consultadas`,
+      parse_mode: 'Markdown',
+    })
+    fs.unlink(tmp).catch(() => {})
+    // Resumen breve en texto
+    for (const chunk of chunkText(`📋 *Vista previa del reporte:*\n\n${reporte.slice(0, 2500)}`, 3800)) {
+      await ctx.reply(chunk, { parse_mode: 'Markdown' }).catch(() => ctx.reply(chunk))
+    }
+  } catch (e) {
+    console.log('Err investigar:', e.message)
+    await ctx.reply(`❌ ${e.message?.slice(0, 100)}`)
+  }
+})
+
+// ============================================================
+// 📊 ANÁLISIS DE ARCHIVOS — CSV / Excel / JSON
+// ============================================================
+bot.command(['analizararchivo', 'analyzefile', 'analizadatos'], async (ctx) => {
+  const reply = ctx.message.reply_to_message
+  const doc = reply?.document
+  if (!doc) return ctx.reply('📊 Reply a un archivo CSV/Excel/JSON + /analizararchivo')
+  const fileName = (doc.file_name || '').toLowerCase()
+  const ext = fileName.split('.').pop()
+  await ctx.reply(`📊 *Analizando ${doc.file_name}...*\n_30-60 segundos._`, { parse_mode: 'Markdown' })
+  try {
+    const buf = await downloadTelegramFile(ctx, doc.file_id)
+    let data = null
+    let headers = []
+    if (ext === 'csv' || /text\/csv/.test(doc.mime_type || '')) {
+      const text = buf.toString('utf8')
+      const lines = text.split(/\r?\n/).filter(l => l.trim())
+      headers = lines[0].split(/[,;\t]/).map(h => h.trim())
+      data = lines.slice(1, 1001).map(l => l.split(/[,;\t]/).map(c => c.trim()))
+    } else if (ext === 'json') {
+      const j = JSON.parse(buf.toString('utf8'))
+      if (Array.isArray(j) && j.length) {
+        headers = Object.keys(j[0])
+        data = j.slice(0, 1000).map(row => headers.map(h => String(row[h] ?? '')))
+      } else {
+        return ctx.reply(JSON.stringify(j, null, 2).slice(0, 3000))
+      }
+    } else if (ext === 'xlsx' || ext === 'xls') {
+      try {
+        const XLSX = require('xlsx')
+        const wb = XLSX.read(buf, { type: 'buffer' })
+        const sheet = wb.Sheets[wb.SheetNames[0]]
+        const rows = XLSX.utils.sheet_to_json(sheet, { header: 1 })
+        if (rows.length) {
+          headers = rows[0].map(h => String(h || ''))
+          data = rows.slice(1, 1001).map(r => r.map(c => String(c ?? '')))
+        }
+      } catch (e) { return ctx.reply(`❌ Falta xlsx: ${e.message.slice(0,80)}`) }
+    } else {
+      return ctx.reply(`❌ Formato no soportado (${ext}). Usá CSV, JSON o XLSX.`)
+    }
+    if (!data?.length) return ctx.reply('❌ Archivo vacío o no pude parsearlo.')
+    // Resumen a IA
+    const preview = `Columnas: ${headers.join(', ')}\nFilas: ${data.length}\n\nMuestra (primeras 20 filas):\n${headers.join(' | ')}\n${data.slice(0, 20).map(r => r.join(' | ')).join('\n')}`
+    const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
+      max_tokens: 1200, temperature: 0.4,
+      messages: [
+        { role: 'system', content: `Sos un data analyst. Te dan datos tabulares y respondés con un análisis completo en español:\n## 📊 Resumen\n- Tipo de datos\n- N filas, N columnas\n\n## 🔍 Hallazgos clave\n- 3-5 insights\n\n## 📈 Tendencias\n- Patrones detectados\n\n## 💡 Recomendaciones\n- 2-3 sugerencias accionables` },
+        { role: 'user', content: preview }
+      ]
+    })
+    const analisis = c.choices[0]?.message?.content?.trim() || 'Sin análisis.'
+    for (const chunk of chunkText(`📊 *Análisis de ${doc.file_name}*\n\n${analisis}`, 3800)) {
+      await ctx.reply(chunk, { parse_mode: 'Markdown' }).catch(() => ctx.reply(chunk))
+    }
+    // Generar gráfico si hay columna numérica
+    try {
+      const numCol = headers.find((h, i) => data.slice(0, 50).every(r => r[i] && !isNaN(parseFloat(r[i]))))
+      const labelCol = headers[0] !== numCol ? headers[0] : headers[1]
+      if (numCol && labelCol) {
+        const colIdx = headers.indexOf(numCol)
+        const lblIdx = headers.indexOf(labelCol)
+        const points = data.slice(0, 15).map(r => ({ label: r[lblIdx], value: parseFloat(r[colIdx]) }))
+        const chartCfg = {
+          type: 'bar',
+          data: {
+            labels: points.map(p => p.label),
+            datasets: [{ label: numCol, data: points.map(p => p.value), backgroundColor: '#00d4ff' }]
+          },
+          options: { plugins: { title: { display: true, text: `${numCol} por ${labelCol}` } } }
+        }
+        const chartUrl = `https://quickchart.io/chart?c=${encodeURIComponent(JSON.stringify(chartCfg))}&w=800&h=500&bkg=white`
+        const chartRes = await axios.get(chartUrl, { responseType: 'arraybuffer', timeout: 15000 })
+        await ctx.replyWithPhoto(new InputFile(Buffer.from(chartRes.data), 'chart.png'), { caption: `📈 ${numCol} por ${labelCol}` })
+      }
+    } catch (e) { console.log('Chart err:', e.message?.slice(0,50)) }
+  } catch (e) {
+    console.log('Err analizararchivo:', e.message)
+    await ctx.reply(`❌ ${e.message?.slice(0,100)}`)
+  }
+})
+
+// ============================================================
+// 💻 CODE SANDBOX — Ejecuta código en sandbox público (Piston)
+// ============================================================
+const PISTON_API = 'https://emkc.org/api/v2/piston/execute'
+const PISTON_LANGS = {
+  python: { lang: 'python', ver: '3.10.0' },
+  py: { lang: 'python', ver: '3.10.0' },
+  javascript: { lang: 'javascript', ver: '18.15.0' },
+  js: { lang: 'javascript', ver: '18.15.0' },
+  node: { lang: 'javascript', ver: '18.15.0' },
+  typescript: { lang: 'typescript', ver: '5.0.3' },
+  ts: { lang: 'typescript', ver: '5.0.3' },
+  bash: { lang: 'bash', ver: '5.2.0' },
+  c: { lang: 'c', ver: '10.2.0' },
+  cpp: { lang: 'c++', ver: '10.2.0' },
+  java: { lang: 'java', ver: '15.0.2' },
+  go: { lang: 'go', ver: '1.16.2' },
+  rust: { lang: 'rust', ver: '1.68.2' },
+  ruby: { lang: 'ruby', ver: '3.0.1' },
+  php: { lang: 'php', ver: '8.2.3' },
+}
+
+bot.command(['ejecutar', 'run', 'exec'], async (ctx) => {
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  if (!text) return ctx.reply('💻 Usá: /ejecutar <lenguaje>\n```\ncódigo\n```\n\nEj:\n/ejecutar python\nprint(2+2)\n\nLenguajes: ' + Object.keys(PISTON_LANGS).join(', '))
+  // Detectar lenguaje (primera palabra) y código (el resto)
+  const lines = text.split('\n')
+  const firstLine = lines[0].trim().toLowerCase()
+  let langKey = firstLine.split(/\s+/)[0]
+  let code = lines.slice(1).join('\n').trim()
+  // Si no hay newline, el código está en backticks
+  if (!code) {
+    const m = text.match(/```(\w+)?\n?([\s\S]*?)```/)
+    if (m) { langKey = (m[1] || langKey).toLowerCase(); code = m[2] }
+  }
+  if (!PISTON_LANGS[langKey]) return ctx.reply(`Lenguaje "${langKey}" no soportado. Disponibles: ${Object.keys(PISTON_LANGS).join(', ')}`)
+  if (!code) return ctx.reply('❌ Falta el código.')
+  await ctx.reply(`💻 *Ejecutando ${langKey}...*`, { parse_mode: 'Markdown' })
+  try {
+    const r = await axios.post(PISTON_API, {
+      language: PISTON_LANGS[langKey].lang,
+      version: PISTON_LANGS[langKey].ver,
+      files: [{ content: code }],
+      stdin: '',
+      run_timeout: 5000,
+      compile_timeout: 5000,
+    }, { timeout: 30_000 })
+    const out = r.data?.run || {}
+    const stdout = (out.stdout || '').slice(0, 3000)
+    const stderr = (out.stderr || '').slice(0, 1500)
+    const exitCode = out.code
+    let resp = `💻 *${langKey}* — exit code: ${exitCode}\n\n`
+    if (stdout) resp += `📤 *stdout:*\n\`\`\`\n${stdout}\n\`\`\`\n`
+    if (stderr) resp += `🚨 *stderr:*\n\`\`\`\n${stderr}\n\`\`\``
+    if (!stdout && !stderr) resp += `_(sin salida)_`
+    for (const chunk of chunkText(resp, 3800)) {
+      await ctx.reply(chunk, { parse_mode: 'Markdown' }).catch(() => ctx.reply(chunk))
+    }
+  } catch (e) {
+    console.log('Err piston:', e.message)
+    await ctx.reply(`❌ ${e.message?.slice(0,150)}`)
+  }
+})
+
 bot.command(['id', 'chatid'], async (ctx) => {
   await ctx.reply(
     `🆔 *IDs*\n\nChat: \`${ctx.chat.id}\`\nTu user: \`${ctx.from.id}\`\nTipo: ${ctx.chat.type}`,
@@ -6839,9 +7234,40 @@ bot.command(['shitest', 'shittest', 'sht', 'prueba'], async (ctx) => {
 })
 
 // ── Manejo de mensajes naturales (respuesta a shitest o chat) ──
-// ── Foto enviada (sin comando) → analiza con IA ──
+// Guarda contexto multimodal (foto/audio) para razonamiento continuo
+async function saveMultimodalContext(userId, chatId, kind, content) {
+  try {
+    await pgQuery(
+      `INSERT INTO tg_multimodal_context (user_id, chat_id, kind, content) VALUES ($1,$2,$3,$4)`,
+      [userId, chatId, kind, content.slice(0, 2000)]
+    )
+    // Cleanup: mantener solo los 30 más recientes por user+chat
+    await pgQuery(
+      `DELETE FROM tg_multimodal_context WHERE ctid IN (
+         SELECT ctid FROM tg_multimodal_context
+         WHERE user_id = $1 AND chat_id = $2
+         ORDER BY ts DESC OFFSET 30
+       )`,
+      [userId, chatId]
+    )
+  } catch {}
+}
+
+async function getMultimodalContext(userId, chatId, sinceMinutes = 30) {
+  try {
+    const r = await pgQuery(
+      `SELECT kind, content, ts FROM tg_multimodal_context
+       WHERE user_id = $1 AND chat_id = $2 AND ts > NOW() - ($3 || ' minutes')::interval
+       ORDER BY ts DESC LIMIT 10`,
+      [userId, chatId, String(sinceMinutes)]
+    )
+    return (r?.rows || []).reverse()
+  } catch { return [] }
+}
+
+// ── Foto enviada (sin comando) → analiza con IA + guarda en contexto multimodal ──
 bot.on(['message:photo', 'message:document'], async (ctx) => {
-  const photo = ctx.message.photo?.[ctx.message.photo.length - 1] // mayor resolución
+  const photo = ctx.message.photo?.[ctx.message.photo.length - 1]
   const doc = ctx.message.document
   const fileId = photo?.file_id || (doc && /^image\//.test(doc.mime_type || '') ? doc.file_id : null)
   if (!fileId) return
@@ -6854,7 +7280,12 @@ bot.on(['message:photo', 'message:document'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
     const buf = await downloadTelegramFile(ctx, fileId)
-    const reply = await analyzeImage(buf, caption || '¿Qué ves en esta imagen?')
+    // Recuperar contexto previo (audios + fotos recientes)
+    const ctxBlocks = await getMultimodalContext(ctx.from.id, ctx.chat.id, 30)
+    const ctxStr = ctxBlocks.map(b => `[${b.kind}] ${b.content}`).join('\n')
+    const promptWithCtx = (ctxStr ? `Contexto previo del usuario (hace pocos minutos):\n${ctxStr}\n\n` : '') + (caption || '¿Qué ves en esta imagen? Si encaja con el contexto previo, razoná sobre el conjunto.')
+    const reply = await analyzeImage(buf, promptWithCtx)
+    await saveMultimodalContext(ctx.from.id, ctx.chat.id, 'foto', `Descripción: ${reply.slice(0, 500)}`)
     await ctx.reply(reply, { reply_parameters: { message_id: ctx.message.message_id } })
   } catch (e) {
     console.log('Err analizar img:', e.message)
@@ -6908,6 +7339,9 @@ bot.on(['message:voice', 'message:audio'], async (ctx) => {
     const asAudio = explicitAudio ? true : (explicitText ? false : true) // default audio
 
     // NO mostrar "Escuché esto" — bot responde directo y natural
+
+    // Guardar audio en contexto multimodal para razonamiento continuo
+    await saveMultimodalContext(ctx.from.id, ctx.chat.id, 'audio', `El usuario dijo en voz: "${text.slice(0, 500)}"`)
 
     // Limpiar mención del bot del texto transcripto
     const cleanText = text.replace(/^(?:bot(?:sito|cito|sci?to|vot\w*)|botsito|bot)\s*[,:.\s]+/i, '').trim()
@@ -7483,6 +7917,31 @@ function detectIntent(text) {
   if (m = t.match(/\b(?:[uú]ltimos?\s+)?mensajes?\s+borrados?\s*(\d+)?/i)) return { cmd: 'borrados', args: m[1] || '20' }
   if (/\bbo?rra\s+(?:este|ese)\s+mensaje\b/i.test(t)) return { cmd: 'del', args: '' }
 
+  // ── RECORDATORIOS NATURALES ──
+  // "recordame el lunes a las 9", "todos los lunes...", "en 30 min...", "el 15 del próximo mes..."
+  if (m = t.match(/\b(?:record[aá]me|reminder|av[ií]same|av[ií]sa(?:me)?|escr[ií]b[ei](?:me)?\s+en|en\s+\d+\s+(?:min|hora|d[ií]a)|ma[ñn]ana\s+a\s+las|todos\s+los|cada\s+(?:lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|d[ií]a|semana|mes)|el\s+\d+\s+(?:del|de))\b/i)) {
+    return { cmd: 'recordame', args: text.slice(0, 300) }
+  }
+  if (/\bmis\s+recordatorios?\b/i.test(t)) return { cmd: 'misrecordatorios', args: '' }
+  if (m = t.match(/\b(?:cancela(?:r)?|borra(?:r)?)\s+(?:el\s+)?recordatorio\s+(\d+)/i)) {
+    return { cmd: 'cancelarrecordatorio', args: m[1] }
+  }
+
+  // ── INVESTIGAR ──
+  if (m = t.match(/\b(?:investig[aá](?:me|nos)?|h[aá]z(?:me)?\s+una?\s+investigaci[oó]n|busca(?:me)?\s+(?:info|informaci[oó]n)\s+(?:de|sobre)|perplexity)\s+(?:sobre\s+|de\s+|acerca\s+de\s+)?(.+)$/i)) {
+    return { cmd: 'investigar', args: m[1].slice(0, 200) }
+  }
+
+  // ── ANALIZAR ARCHIVO (reply a doc) ──
+  if (/\b(?:analiz[aá](?:me)?\s+(?:este|ese|el)\s+(?:archivo|csv|excel|json|datos)|qu[eé]\s+dice\s+(?:este|ese)\s+archivo|datos\s+del\s+archivo)\b/i.test(t)) {
+    return { cmd: 'analizararchivo', args: '' }
+  }
+
+  // ── EJECUTAR CÓDIGO ──
+  if (m = t.match(/\b(?:ejecut[aá](?:me)?|corre|run|exec(?:ute|uta)?)\s+(?:este\s+|esto\s+en\s+|el\s+)?(python|py|javascript|js|node|typescript|ts|bash|c\+\+|cpp|java|go|rust|ruby|php|c)\b/i)) {
+    return { cmd: 'ejecutar', args: text.replace(/^.*?(?:ejecut[aá](?:me)?|corre|run|exec\w*)\s+/i, '').slice(0, 3000) }
+  }
+
   // ── /salir — despedida con humor (no kicks reales, solo respuesta) ──
   if (/\b(?:me\s+(?:quiero|voy\s+a)\s+(?:salir|ir)\s+(?:del\s+(?:grupo|chat)|de\s+(?:aqu[ií]|aca))|chao\s+a\s+todos|me\s+voy\s+(?:del\s+(?:grupo|chat)|para\s+siempre)|adi[oó]s\s+(?:a\s+todos|grupo))/i.test(t)) {
     return { cmd: 'salir', args: '' }
@@ -7542,7 +8001,13 @@ async function aiRespondTo(ctx, userText, asAudio = false) {
     const userId = ctx.from.id
     await appendMemory(userId, 'user', userText)
     const history = await getUserMemory(userId)
-    const sysPrompt = await buildBotSystemPrompt(ctx.chat.id, asAudio)
+    let sysPrompt = await buildBotSystemPrompt(ctx.chat.id, asAudio)
+    // ── Multimodal context: incluir descripciones de fotos/audios recientes ──
+    const mmCtx = await getMultimodalContext(userId, ctx.chat.id, 30)
+    if (mmCtx.length) {
+      sysPrompt += `\n\n📷🎙️ CONTEXTO MULTIMODAL RECIENTE (el user mandó esto hace pocos minutos, integralo si es relevante):\n` +
+        mmCtx.map(b => `[${b.kind}] ${b.content}`).join('\n')
+    }
     const completion = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
       temperature: 0.85,
