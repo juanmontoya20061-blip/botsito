@@ -8275,38 +8275,45 @@ function detectIntent(text) {
   if (new RegExp(`^(?:${SHITEST_RX.source})$`, 'i').test(t.trim())) {
     return { cmd: 'shitest', args: '' }
   }
-  // /chiste, /fact, /trivia, /roast, /consejo, /motivacion, /piropo, /frase, /reto, /verdad
-  if (/\b(?:dame|cu[eé]ntame|hazme|tira(?:me)?|env[ií]a(?:me)?)\s+(?:un\s+)?chiste\b/i.test(t)) return { cmd: 'chiste', args: '' }
-  if (/\b(?:dame|cu[eé]ntame|tira(?:me)?)\s+(?:un\s+)?(?:dato|fact|curiosidad)/i.test(t)) return { cmd: 'fact', args: '' }
-  if (/\b(?:dame|hazme|tira(?:me)?|ponme)\s+(?:una?\s+)?trivia\b/i.test(t)) return { cmd: 'trivia', args: '' }
-  if (/\b(?:dame|tira(?:me)?)\s+(?:un\s+)?(?:acertijo|adivinanza)/i.test(t)) return { cmd: 'acertijo', args: '' }
-  if (/\b(?:dame|tira(?:me)?)\s+(?:un\s+)?consejo\b/i.test(t)) return { cmd: 'consejo', args: '' }
-  if (/\b(?:dame|tira(?:me)?|env[ií]ame)\s+(?:un\s+)?piropo\b/i.test(t)) return { cmd: 'piropo', args: '' }
-  if (/\b(?:dame|tira(?:me)?)\s+(?:una?\s+)?frase\b/i.test(t)) return { cmd: 'frase', args: '' }
-  if (/\b(?:dame|tira(?:me)?)\s+(?:un\s+)?reto\b/i.test(t)) return { cmd: 'reto', args: '' }
-  if (/\b(?:dame|tira(?:me)?)\s+(?:una?\s+)?verdad\b/i.test(t)) return { cmd: 'verdad', args: '' }
+  // Verbos genéricos reutilizables (tú + usted + infinitivo)
+  const V = `(?:dame|darme|d[eé](?:me)?|hazme|h[aá]game|tira(?:r|me|rme)?|t[ií]re(?:me)?|env[ií]a(?:r|me|rme)?|env[ií]e(?:me)?|pasa(?:r|me|rme)?|p[aá]se(?:me)?|m[aá]nda(?:r|me|rme)?|m[aá]nde(?:me)?|ponme|p[oó]nga(?:me)?|lanza(?:r|me|rme)?|l[aá]nce(?:me)?|quiero|necesito|dime|d[ií]ga(?:me)?|cu[eé]ntame|cu[eé]nte(?:me)?|reg[aá]la(?:me)?|reg[aá]le(?:me)?|mu[eé]stra(?:me)?|mu[eé]stre(?:me)?|comparte(?:me)?|comp[aá]rta(?:me)?|saca(?:me)?|s[aá]que(?:me)?)`
+  const VRX = (noun) => new RegExp(`\\b${V}\\s+(?:una?\\s+)?${noun}\\b`, 'i')
+  // === ESPECÍFICOS primero (evitar que "consejo", "frase" genéricos los atrapen) ===
   // /leccion
-  if (m = t.match(/\b(?:dame|tira(?:me)?|env[ií]ame)\s+(?:una?\s+)?lecci[oó]n(?:\s+(?:de|sobre|para)\s+(.+))?/i)) {
+  if (m = t.match(new RegExp(`\\b${V}\\s+(?:una?\\s+)?lecci[oó]n(?:\\s+(?:de|sobre|para)\\s+(.+))?`, 'i'))) {
     return { cmd: 'leccion', args: (m[1] || '').slice(0, 100) }
   }
   if (/\b(?:lecci[oó]n\s+(?:de\s+vida|sigma|alfa|masculina))\b/i.test(t)) return { cmd: 'leccion', args: '' }
   // /sigma
-  if (/\b(?:dame|tira(?:me)?|env[ií]ame)\s+(?:una?\s+)?(?:p[ií]ldora\s+sigma|sigma\s*pill)\b/i.test(t)) return { cmd: 'sigma', args: '' }
+  if (new RegExp(`\\b${V}\\s+(?:una?\\s+)?(?:p[ií]ldora\\s+sigma|sigma\\s*pill)\\b`, 'i').test(t)) return { cmd: 'sigma', args: '' }
   if (/\b(?:p[ií]ldora|pill)\s+sigma\b/i.test(t)) return { cmd: 'sigma', args: '' }
   if (/^sigma$/i.test(t.trim())) return { cmd: 'sigma', args: '' }
-  // /seduccion
-  if (m = t.match(/\b(?:dame|tira(?:me)?|env[ií]ame)\s+(?:un\s+)?(?:tip|consejo)\s+de\s+seducci[oó]n(?:\s+(?:sobre|de|para)\s+(.+))?/i)) {
+  // /seduccion — "consejo de seducción" va aquí, NO a /consejo
+  if (m = t.match(new RegExp(`\\b${V}\\s+(?:un\\s+)?(?:tip|consejo)\\s+de\\s+seducci[oó]n(?:\\s+(?:sobre|de|para)\\s+(.+))?`, 'i'))) {
     return { cmd: 'seduccion', args: (m[1] || '').slice(0, 100) }
   }
-  if (/\b(?:tip\s+de\s+seducci[oó]n|consejo\s+de\s+seducci[oó]n|seducci[oó]n)\b/i.test(t) && /\b(?:dame|tira|env[ií]a)\b/i.test(t)) return { cmd: 'seduccion', args: '' }
+  if (/\b(?:tip\s+de\s+seducci[oó]n|consejo\s+de\s+seducci[oó]n)\b/i.test(t) && new RegExp(`\\b${V}\\b`, 'i').test(t)) return { cmd: 'seduccion', args: '' }
+  if (new RegExp(`\\b${V}\\s+(?:una?\\s+)?(?:seducci[oó]n|tip\\s+(?:de\\s+)?seducci[oó]n)`, 'i').test(t)) return { cmd: 'seduccion', args: '' }
   // /psicologiaoscura
-  if (/\b(?:dame|tira(?:me)?|env[ií]ame)\s+(?:una?\s+)?(?:t[eé]cnica\s+(?:de\s+)?(?:psicolog[ií]a\s+oscura|manipulaci[oó]n|persuasi[oó]n)|psicolog[ií]a\s+oscura|dark\s*psy)\b/i.test(t)) {
+  if (new RegExp(`\\b${V}\\s+(?:una?\\s+)?(?:t[eé]cnica\\s+(?:de\\s+)?(?:psicolog[ií]a\\s+oscura|manipulaci[oó]n|persuasi[oó]n)|psicolog[ií]a\\s+oscura|dark\\s*psy)\\b`, 'i').test(t)) {
     return { cmd: 'psicologiaoscura', args: '' }
   }
   if (/\bpsicolog[ií]a\s+oscura\b/i.test(t)) return { cmd: 'psicologiaoscura', args: '' }
-  // /frasealfa
-  if (/\b(?:dame|tira(?:me)?|env[ií]ame)\s+(?:una?\s+)?(?:frase\s+(?:alfa|sigma)|alpha\s*quote)\b/i.test(t)) return { cmd: 'frasealfa', args: '' }
+  if (new RegExp(`\\b${V}\\s+(?:una?\\s+)?(?:manipulaci[oó]n|persuasi[oó]n|t[eé]cnica\\s+oscura)`, 'i').test(t)) return { cmd: 'psicologiaoscura', args: '' }
+  // /frasealfa — "frase alfa/sigma" va aquí, NO a /frase
+  if (new RegExp(`\\b${V}\\s+(?:una?\\s+)?(?:frase\\s+(?:alfa|sigma)|alpha\\s*quote)\\b`, 'i').test(t)) return { cmd: 'frasealfa', args: '' }
   if (/\bfrase\s+(?:alfa|sigma)\b/i.test(t)) return { cmd: 'frasealfa', args: '' }
+  // === GENÉRICOS después ===
+  // /chiste, /fact, /trivia, /roast, /consejo, /piropo, /frase, /reto, /verdad
+  if (VRX('chiste').test(t)) return { cmd: 'chiste', args: '' }
+  if (VRX('(?:dato|fact|curiosidad)').test(t)) return { cmd: 'fact', args: '' }
+  if (VRX('trivia').test(t)) return { cmd: 'trivia', args: '' }
+  if (VRX('(?:acertijo|adivinanza)').test(t)) return { cmd: 'acertijo', args: '' }
+  if (VRX('consejo').test(t)) return { cmd: 'consejo', args: '' }
+  if (VRX('piropo').test(t)) return { cmd: 'piropo', args: '' }
+  if (VRX('frase').test(t)) return { cmd: 'frase', args: '' }
+  if (VRX('reto').test(t)) return { cmd: 'reto', args: '' }
+  if (VRX('verdad').test(t)) return { cmd: 'verdad', args: '' }
   // /motivacion (con tema opcional)
   if (m = t.match(/\b(?:motiv[aá]me|dame\s+motivaci[oó]n|necesito\s+motivaci[oó]n|motivaci[oó]n\s+(?:sobre|de|para)\s+(.+))\b/i)) {
     return { cmd: 'motivacion', args: (m[1] || '').slice(0, 100) }
