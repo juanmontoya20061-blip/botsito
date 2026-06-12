@@ -6899,42 +6899,76 @@ bot.callbackQuery(/^lnk:(\w+):(\d+)$/, async (ctx) => {
   if (action === 'audio') {
     await ctx.reply(`🎵 *Bajando audio de ${pl.platform}...*`, { parse_mode: 'Markdown' })
     try {
-      // Reutilizar /play con la URL
+      const url = await resolveShortUrl(pl.url)
       const yt = await getYtDlp()
       const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'tg-audio-'))
       const out = path.join(dir, 'song.%(ext)s')
       const flags = [
         '-x','--audio-format','mp3','--audio-quality','192K','--no-playlist',
         '--no-check-certificates','--no-warnings','--socket-timeout','30','--retries','3',
-        '--extractor-args','youtube:player_client=android,web',
         '-o', out,
       ]
-      let ok = false
-      try { await yt.execPromise([pl.url, ...flags], { windowsHide: true, maxBuffer: 1024 * 1024 * 64 }); ok = true } catch {}
-      if (!ok) {
-        // ytdl-core fallback
-        const fb = await youtubeFallback(pl.url, true)
-        if (fb?.buffer) {
-          await ctx.replyWithAudio(new InputFile(fb.buffer, fb.filename))
-          await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
-          return
-        }
-        // cobalt fallback
-        const cb = await cobaltFallback(pl.url, true)
-        if (cb?.buffer) {
-          await ctx.replyWithAudio(new InputFile(cb.buffer, cb.filename))
-          await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
-          return
-        }
-        throw new Error('todos los métodos fallaron')
+      if (pl.platform === 'TikTok') {
+        flags.push(
+          '--user-agent','Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+          '--add-header','Referer: https://www.tiktok.com/',
+        )
+      } else if (pl.platform === 'Instagram') {
+        flags.push(
+          '--user-agent','Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)',
+          '--add-header','Referer: https://www.instagram.com/',
+        )
+      } else {
+        flags.push('--extractor-args','youtube:player_client=android,web')
       }
-      const files = await fs.readdir(dir)
-      const audio = files.find(f => /\.mp3$/i.test(f))
-      if (audio) {
-        const buf = await fs.readFile(path.join(dir, audio))
-        await ctx.replyWithAudio(new InputFile(buf, `${pl.platform}_${Date.now()}.mp3`))
+      let ok = false
+      try { await yt.execPromise([url, ...flags], { windowsHide: true, maxBuffer: 1024 * 1024 * 64 }); ok = true } catch {}
+      if (ok) {
+        const files = await fs.readdir(dir)
+        const audio = files.find(f => /\.mp3$/i.test(f))
+        if (audio) {
+          const buf = await fs.readFile(path.join(dir, audio))
+          await ctx.replyWithAudio(new InputFile(buf, `${pl.platform}_${Date.now()}.mp3`))
+          await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
+          return
+        }
+      }
+      // ytdl-core fallback (solo YouTube)
+      const fb = await youtubeFallback(url, true)
+      if (fb?.buffer) {
+        await ctx.replyWithAudio(new InputFile(fb.buffer, fb.filename))
+        await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
+        return
+      }
+      // cobalt fallback (extracción de audio directa)
+      const cb = await cobaltFallback(url, true)
+      if (cb?.buffer) {
+        await ctx.replyWithAudio(new InputFile(cb.buffer, cb.filename))
+        await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
+        return
+      }
+      // Último recurso: bajar el video (con todos los fallbacks, incl. tikwm para TikTok)
+      // y extraerle el audio con ffmpeg
+      const vid = await downloadSocialMedia(url).catch(() => null)
+      if (vid?.buffer && vid.type === 'video') {
+        const tmpIn = path.join(dir, 'in.mp4')
+        const tmpMp3 = path.join(dir, 'out.mp3')
+        await fs.writeFile(tmpIn, vid.buffer)
+        const converted = await new Promise((res) => {
+          const ff = spawn(ffmpegPath, ['-y','-i',tmpIn,'-vn','-ar','44100','-ac','2','-c:a','libmp3lame','-q:a','2',tmpMp3], { windowsHide: true })
+          const t = setTimeout(() => { ff.kill('SIGKILL'); res(false) }, 30_000)
+          ff.on('close', code => { clearTimeout(t); res(code === 0) })
+          ff.on('error', () => res(false))
+        })
+        if (converted) {
+          const buf = await fs.readFile(tmpMp3)
+          await ctx.replyWithAudio(new InputFile(buf, `${pl.platform.toLowerCase()}_${Date.now()}.mp3`))
+          await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
+          return
+        }
       }
       await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
+      throw new Error('todos los métodos fallaron')
     } catch (e) { await ctx.reply(`❌ ${e.message.slice(0,150)}`) }
     return
   }
