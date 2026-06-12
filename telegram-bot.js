@@ -6565,9 +6565,18 @@ bot.callbackQuery(/^lnk:(\w+):(\d+)$/, async (ctx) => {
   if (action === 'opina') {
     const profile = detectProfileUrl(pl.url)
     if (profile) {
-      return dispatchIntent(ctx, { cmd: 'analizarperfil', args: pl.url })
+      // Analizar perfil directamente (sin dispatchIntent, más confiable desde callback)
+      await ctx.reply(`🔍 *Analizando perfil de @${profile.username} (${profile.platform})...*\n_20-40 segundos._`, { parse_mode: 'Markdown' })
+      try {
+        const result = await analyzeProfile(profile)
+        const header = `🔍 *@${profile.username}* — ${profile.platform}\n_${result.count} posts${result.hasPic ? ' + foto de perfil' : ''} analizados_\n\n`
+        await ctx.replyWithPhoto(new InputFile(result.gridBuf, 'analisis.jpg'), {
+          caption: header + result.reply, parse_mode: 'Markdown',
+        })
+      } catch (e) { await ctx.reply(`❌ ${e.message?.slice(0,150)}`) }
+      return
     }
-    return opinarVideo(ctx, pl.url)
+    return opinarVideo(ctx, pl.url, 'Opina sobre este contenido con tu personalidad')
   }
   if (action === 'trans') {
     await ctx.reply(`📝 *Bajando y transcribiendo...*`, { parse_mode: 'Markdown' })
@@ -7490,17 +7499,22 @@ function detectIntent(text) {
 // Helper para "ejecutar" un intent simulando un comando
 async function dispatchIntent(ctx, intent) {
   try {
-    // Reescribir text del mensaje y volver a despachar via grammy
     const fakeText = `/${intent.cmd}${intent.args ? ' ' + intent.args : ''}`
-    // Disparar el comando — simulamos modificando el text del mensaje
-    const original = ctx.message.text
-    ctx.message.text = fakeText
-    // Llamar al dispatcher manualmente: emitimos un nuevo update
+    // ctx.message puede ser undefined si estamos en un callback query → reconstruir
+    const baseMessage = ctx.message || ctx.callbackQuery?.message || {}
+    const fakeMessage = {
+      message_id: baseMessage.message_id || Date.now(),
+      from: ctx.from,
+      chat: ctx.chat,
+      date: Math.floor(Date.now() / 1000),
+      ...baseMessage,
+      text: fakeText,
+      entities: [{ type: 'bot_command', offset: 0, length: intent.cmd.length + 1 }],
+    }
     await bot.handleUpdate({
       update_id: Date.now(),
-      message: { ...ctx.message, text: fakeText, entities: [{ type: 'bot_command', offset: 0, length: intent.cmd.length + 1 }] }
+      message: fakeMessage,
     })
-    ctx.message.text = original
   } catch (e) {
     console.log('dispatchIntent err:', e.message)
   }
