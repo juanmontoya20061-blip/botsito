@@ -873,21 +873,25 @@ async function analyzeVideoFrames(videoBuffer, prompt = 'Opina sobre este video'
   }
 }
 
-async function opinarVideo(ctx, url) {
+async function opinarVideo(ctx, url, customPrompt) {
   const social = extractSocialUrl(url)
   if (!social) return ctx.reply('❌ No reconocí el link.')
   await ctx.reply(`🎬 *Descargando y opinando del ${social.platform}...*\n_20-40 segundos._`, { parse_mode: 'Markdown' })
   try {
     const dl = await downloadSocialMedia(social.url)
     if (!dl?.buffer) throw new Error('No pude descargar')
+    // En callback queries ctx.message es undefined — usamos customPrompt o default
+    const prompt = customPrompt || ctx.message?.text || 'Opina con tu personalidad sobre este contenido'
     if (dl.type === 'video') {
-      const opinion = await analyzeVideoFrames(dl.buffer, ctx.message.text || 'Opina')
+      const opinion = await analyzeVideoFrames(dl.buffer, prompt)
       await ctx.reply(`🎬 *Mi opinión* (${social.platform}):\n\n${opinion}`, { parse_mode: 'Markdown' })
     } else if (dl.type === 'image') {
       const opinion = await analyzeImage(dl.buffer, '¿Qué ves? Opina.')
       await ctx.reply(`📷 *Mi opinión* (${social.platform}):\n\n${opinion}`, { parse_mode: 'Markdown' })
+    } else {
+      throw new Error('No se obtuvo contenido analizable')
     }
-  } catch (e) { await ctx.reply(`❌ ${e.message?.slice(0,100)}`) }
+  } catch (e) { await ctx.reply(`❌ ${e.message?.slice(0,150)}`) }
 }
 
 async function analyzeProfile(profileInfo) {
