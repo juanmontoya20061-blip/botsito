@@ -6987,8 +6987,14 @@ function detectIntent(text) {
   if (/\b(?:analiza(?:me)?|opina|eval[uú]a|rate|rateame|qu[eé]\s+opinas\s+de)\s+(?:mi(?:s)?\s+|el\s+|este\s+|tu)?\s*(?:perfil|cuenta|c[uú]enta|insta|instagram|tiktok)\b/i.test(t)) {
     return { cmd: 'analizarperfil', args: text.slice(0, 200) }
   }
-  // /shitest — singular y plural ("pruebas sociales", "shit tests")
-  if (/\b(?:hazme|lanza(?:me)?|dame|ponme|tira(?:me)?|quiero|necesito|env[ií]a(?:me)?|pasame|m[aá]nda(?:me)?)\s+(?:un|una|unos|unas|el|la|los|las|algunos|algunas)?\s*(?:shit\s*tests?|shittests?|sht|tests?\s+sociales?|pruebas?\s+sociales?|situaciones?\s+sociales?)\b/i.test(t)) {
+  // /shitest — singular, plural, con errores de tipeo comunes
+  // Cubre: shitest, shittest, shit test, shittes, shitests, sht, etc.
+  const SHITEST_RX = /(?:sh[ií]+t{0,2}[\s_-]*t{0,2}e?st?s?|shts?|tests?\s+sociales?|pruebas?\s+sociales?|situaciones?\s+sociales?)/i
+  if (new RegExp(`\\b(?:hazme|lanza(?:me)?|dame|ponme|tira(?:me)?|quiero|necesito|env[ií]a(?:me)?|pasa(?:me)?|m[aá]nda(?:me)?|empieza|empez[aá])\\s+(?:un|una|unos|unas|el|la|los|las|algunos|algunas)?\\s*(?:${SHITEST_RX.source})\\b`, 'i').test(t)) {
+    return { cmd: 'shitest', args: '' }
+  }
+  // También: solo decir "shitest" / "shittest" / "shit test" sin verbo previo
+  if (new RegExp(`^(?:${SHITEST_RX.source})$`, 'i').test(t.trim())) {
     return { cmd: 'shitest', args: '' }
   }
   // /chiste, /fact, /trivia, /roast, /consejo, /motivacion, /piropo, /frase, /reto, /verdad
