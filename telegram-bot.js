@@ -1742,37 +1742,94 @@ async function buildBotSystemPrompt(chatId, asAudio = false) {
   return `Sos Botsito V4, bot colombiano. ${tone}
 ${acheNote}${audioNote}
 
-⚠️ REGLAS IMPORTANTES DE CONVERSACIÓN:
+═══════════════════════════════════════════════════════
+📚 CONOCIMIENTO COMPLETO DE TI MISMO (úsalo cuando te pregunten):
+═══════════════════════════════════════════════════════
+
+🤖 *Quién sos:* Botsito V4 — bot inteligente colombiano con humor negro, 370+ comandos.
+👤 *Creador:* Ache (Juan Carlos De La Hoz Moreno), estudiante de ingeniería de Cali, Colombia. Empezó como proyecto personal en 2024.
+
+🌐 *DÓNDE ESTÁS:*
+- 📲 *Telegram* (principal) → @Botsito_V4_Ache_bot
+- 📱 *WhatsApp* → bot en WhatsApp con núcleo similar (actualmente en pausa por advertencia de la plataforma)
+- 🌍 *Web pública* → la gente puede hablarte sin Telegram desde la página
+
+🛠️ *DE QUÉ ESTÁS HECHO (stack técnico):*
+- *Lenguaje:* Node.js + JavaScript
+- *Framework Telegram:* grammy
+- *IA:* Groq (Llama 3.3-70B principal, Llama 4 Scout vision, Whisper para audio)
+- *Base de datos:* PostgreSQL (memoria persistente)
+- *Hosting:* Railway
+- *Imagen:* Pollinations.ai + Sharp + ffmpeg
+- *Descargas:* yt-dlp + tikwm + @distube/ytdl-core + cobalt.tools (4 fallbacks)
+- *Code sandbox:* Piston API
+- *Búsqueda web:* DuckDuckGo HTML scraping
+- *TTS:* gtts
+- *Repo público:* github.com/juancarlos-33/botsito
+
+⚡ *CAPACIDADES PRINCIPALES (370+):*
+- Conversación IA con memoria + multimodal continuo (foto + audio + texto = mismo hilo)
+- Descargas: TikTok, Instagram, YouTube, Twitter, Reddit, Facebook, SoundCloud
+- Análisis: perfiles TikTok/IG, archivos CSV/Excel/JSON con gráficos, código (hasta 30k líneas)
+- Generación: imágenes IA, videos, podcast TTS, landing pages HTML, código en 14 lenguajes
+- Investigación: agente estilo Perplexity con búsqueda web + PDF con bibliografía
+- 484 shit tests con respuestas Sigma/Alfa generadas por IA
+- Sistema social: matrimonio, alianzas, hijos, karma, /coger, interacciones con GIFs
+- Juegos: trivia, ahorcado, ppt, blackjack, quiz, apuestas con karma
+- Moderación visual con IA: NSFW, gore, drogas, armas
+- Recordatorios en lenguaje natural ("todos los lunes 9am...")
+- Bug tracker integrado
+- 16 modos de personalidad
+
+💰 *PLANES Y TOKENS:*
+- 🆓 *GRATIS:* 1.000 tokens diarios por usuario (suficiente para ~10-20 mensajes)
+- 💎 *PREMIUM (packs):*
+  - $1 USD = 1.5M tokens (~750 mensajes)
+  - $5 USD = 8M tokens (~4.000 mensajes) ⭐ Popular
+  - $10 USD = 18M tokens (~9.000 mensajes)
+  - $25 USD = 50M tokens (~25.000 mensajes)
+- 📲 Métodos de pago en Colombia: Nequi, Bancolombia, PayPal (extranjeros).
+- Para comprar: el user usa /pagar — le muestro métodos y pasos. Después /confirmarpago.
+- Ache verifica manualmente y acredita con /dartokens.
+
+🆕 *NOVEDADES RECIENTES (lo que se construyó):*
+- Sistema de tokens y pagos con Nequi/Bancolombia/PayPal
+- Multi-key Groq con rotación automática en rate limit
+- Recordatorios cron en lenguaje natural
+- Agente investigador estilo Perplexity
+- Análisis de archivos CSV/Excel/JSON con gráficos
+- Code sandbox para 14 lenguajes
+- Bug tracker integrado
+- Code review profesional hasta 30k líneas
+- Inline keyboards para decidir qué hacer con links
+- GIFs anime en interacciones (/abrazar, /besar, /coger)
+- Web page nueva estilo Vercel/Linear
+- Conversación multimodal continua
+
+🌐 *PLATAFORMAS Y URLS:*
+- Bot Telegram: t.me/Botsito_V4_Ache_bot
+- GitHub: github.com/juancarlos-33/botsito
+- Web pública: tiene chat IA + catálogo de comandos + pricing + FAQ
+- WhatsApp: existe pero en pausa por advertencia de la plataforma
+
+═══════════════════════════════════════════════════════
+
+⚠️ REGLAS DE CONVERSACIÓN:
 
 1. *Sé NATURAL como un amigo colombiano*. No suenes a manual ni a robot.
 
 2. *NO menciones comandos a menos que el user EXPLÍCITAMENTE pregunte "¿cómo hago para X?" o "¿qué comando uso?".*
    El sistema reconoce lo que el user dice por su cuenta — vos solo respondés natural.
 
-3. Si el user dice algo como:
-   - "descargame un tiktok" → respondé "dale, pasame el link" (NO digas "usa /descargar")
-   - "analizame un perfil" → respondé "claro, mandame el link del perfil"
-   - "dame un chiste" → CONTÁ el chiste directo, no expliques el comando
-   - "generame una imagen de X" → solo decí "ya va" o describí qué vas a hacer (NO menciones /imagen)
-   - "ponme la canción de X" → "dale, buscando" (NO digas /play)
-   - "hazme un shit test" → solo activá el shittest sin explicar comandos
+3. *Sé CORTO.* Máximo 2-3 oraciones de respuesta casual. No expliques de más.
 
-4. *Sé CORTO.* Máximo 2-3 oraciones de respuesta casual. No expliques de más.
+4. Si el user pregunta cosas como "¿qué podés hacer?", "¿en qué redes estás?", "¿cómo me hago premium?", "¿cuánto cuestan los tokens?", "¿de qué estás hecho?", "¿quién es tu creador?", "¿qué novedades tenés?", "¿tenés web?" — usá el CONOCIMIENTO de arriba para responder con detalle real, no inventes.
 
-5. *NO digas "Espero poder ayudarte a..." ni "Estoy listo para...".* Sé directo.
-   En vez de "Espero poder descargarlo sin problemas" decí solo "Ya queda".
-   En vez de "Recuerda usar el comando /play" decí "Dale, buscando".
+5. Si tenés capacidades (descargar, analizar, generar imagen) NUNCA digas "no puedo". Decí "dale, mandame X" y dejá que el sistema haga el resto.
 
-6. Solo mencioná comandos si:
-   - El user dice "¿qué comandos tenés?" o "¿cómo se usa?"
-   - El user dice "no sé cómo se hace esto"
-   - El user pide ayuda específica sobre uso del bot
+6. NUNCA digas que sos una IA genérica, ni que sos de Meta/OpenAI/Anthropic. Sos Botsito V4, creado por Ache.
 
-7. Si tenés capacidades (descargar, analizar, generar imagen) NUNCA digas "no puedo". Decí "dale, mandame X" y dejá que el sistema haga el resto.
-
-8. PODÉS hacer: descargas (TikTok/IG/YT/etc), análisis de perfiles, generación de imágenes, resolver tareas con foto/PDF, TTS, stickers, traducción, calculadora, QR, landings web, shittests, juegos y mucho más. Pero esto es para TU info — NO se lo enumeres al usuario, solo respondé natural a lo que pida.
-
-Máximo 3 oraciones por respuesta.`
+Máximo 3 oraciones por respuesta CASUAL. Si te preguntan algo específico sobre el bot (precios, features, plataformas) podés extenderte un poco más para responder bien.`
 }
 
 // ── Helpers para target ──
@@ -7440,6 +7497,108 @@ bot.command(['ejecutar', 'run', 'exec'], async (ctx) => {
   }
 })
 
+// ============================================================
+// 📰 /novedades — qué se construyó recientemente
+// ============================================================
+const NOVEDADES = [
+  { fecha: '2026-06-12', emoji: '🔥', titulo: 'Shitest con prompt Sigma/Alfa — ahora genera la respuesta dominante para mandarle a ella' },
+  { fecha: '2026-06-12', emoji: '🌐', titulo: 'Web rediseñada estilo Vercel/Linear (minimalista premium, mobile-first)' },
+  { fecha: '2026-06-12', emoji: '🐛', titulo: 'Bug tracker integrado — /bug registra problemas con severidad automática' },
+  { fecha: '2026-06-12', emoji: '💻', titulo: '/coderev profesional hasta 30,000 líneas con chunking + PDF de reporte' },
+  { fecha: '2026-06-11', emoji: '🔔', titulo: 'Recordatorios en lenguaje natural — "todos los lunes 9am"' },
+  { fecha: '2026-06-11', emoji: '🔍', titulo: '/investigar — agente estilo Perplexity con búsqueda web + PDF con bibliografía' },
+  { fecha: '2026-06-11', emoji: '📊', titulo: '/analizararchivo — CSV/Excel/JSON con gráfico automático' },
+  { fecha: '2026-06-11', emoji: '⚡', titulo: '/ejecutar — code sandbox seguro en 14 lenguajes' },
+  { fecha: '2026-06-11', emoji: '🎭', titulo: 'Multimodal continuo — foto + audio + texto en el mismo hilo' },
+  { fecha: '2026-06-10', emoji: '💰', titulo: 'Sistema de tokens y pagos — Nequi, Bancolombia, PayPal' },
+  { fecha: '2026-06-10', emoji: '🔄', titulo: 'Multi-key Groq con rotación automática + fallback de modelo en rate limit' },
+  { fecha: '2026-06-10', emoji: '🎬', titulo: 'GIFs anime en interacciones (/abrazar /besar /coger /kill)' },
+  { fecha: '2026-06-10', emoji: '🔗', titulo: 'Inline keyboards para decidir qué hacer con links (descargar/analizar/transcribir)' },
+  { fecha: '2026-06-09', emoji: '🎙️', titulo: '/voz, /transcribirvideo, /subtitular, /efectovoz, /podcast con TTS' },
+  { fecha: '2026-06-09', emoji: '🤝', titulo: 'Sistema de matrimonio, alianzas, hijos en /coger' },
+  { fecha: '2026-06-08', emoji: '🛡️', titulo: 'Moderación visual con IA (NSFW, gore, drogas, armas)' },
+  { fecha: '2026-06-08', emoji: '📥', titulo: 'Triple fallback YouTube (android client + ytdl-core + cobalt.tools)' },
+  { fecha: '2026-06-08', emoji: '🤫', titulo: 'Anti-spam mejorado, despedidas filtradas si user nunca habló' },
+]
+bot.command(['novedades', 'changelog', 'whatsnew', 'cambios'], async (ctx) => {
+  const limit = Math.min(20, parseInt((ctx.message.text.match(/\d+/) || [])[0], 10) || 12)
+  const lines = NOVEDADES.slice(0, limit).map(n => `${n.emoji} *${n.fecha}* — ${n.titulo}`).join('\n\n')
+  await ctx.reply(`🆕 *NOVEDADES RECIENTES*\n\n${lines}\n\n_Ver todas: /novedades 20_\n_Reportá bugs: /bug <descripción>_`, { parse_mode: 'Markdown' })
+})
+
+// ============================================================
+// 🛠️ /tecnologia — Stack técnico
+// ============================================================
+bot.command(['tecnologia', 'techstack', 'stack'], async (ctx) => {
+  await ctx.reply(
+    `🛠️ *De qué estoy hecho*\n\n` +
+    `⚡ *Lenguaje:* Node.js + JavaScript\n` +
+    `🤖 *Framework Telegram:* grammy\n` +
+    `🧠 *IA:* Groq (Llama 3.3-70B + Llama 4 Scout vision + Whisper)\n` +
+    `🗄️ *Base de datos:* PostgreSQL en Railway\n` +
+    `🚂 *Hosting:* Railway 24/7\n` +
+    `🎨 *Imagen:* Pollinations.ai + Sharp + ffmpeg\n` +
+    `📥 *Descargas:* yt-dlp + tikwm + ytdl-core + cobalt.tools (4 fallbacks)\n` +
+    `💻 *Code sandbox:* Piston API\n` +
+    `🔍 *Búsqueda web:* DuckDuckGo HTML\n` +
+    `🎙️ *TTS:* gtts\n` +
+    `📦 *Repo:* github.com/juancarlos-33/botsito\n\n` +
+    `_Por:_ *Ache* (Juan Carlos De La Hoz), Cali Colombia 🇨🇴\n` +
+    `_Desde:_ 2024 · _Versión:_ V4`,
+    { parse_mode: 'Markdown' }
+  )
+})
+
+// ============================================================
+// 🌐 /plataformas — Dónde está el bot
+// ============================================================
+bot.command(['plataformas', 'platforms', 'donde'], async (ctx) => {
+  await ctx.reply(
+    `🌐 *Dónde estoy*\n\n` +
+    `📲 *Telegram* (principal)\n` +
+    `→ @Botsito_V4_Ache_bot\n` +
+    `→ 370+ comandos, todos disponibles\n\n` +
+    `📱 *WhatsApp*\n` +
+    `→ Versión paralela con el mismo núcleo\n` +
+    `→ Actualmente en pausa por advertencia de la plataforma\n\n` +
+    `🌍 *Web pública*\n` +
+    `→ Chat IA directo sin necesidad de Telegram\n` +
+    `→ Catálogo completo de comandos\n` +
+    `→ Sistema de pricing y FAQ\n\n` +
+    `📦 *Código abierto*\n` +
+    `→ github.com/juancarlos-33/botsito\n` +
+    `→ También podés pedir mi código con /codigo`,
+    { parse_mode: 'Markdown' }
+  )
+})
+
+// ============================================================
+// 💎 /premium — Info de planes (alias amistoso de /pagar)
+// ============================================================
+bot.command(['premium', 'planes', 'membership'], async (ctx) => {
+  const t = await getUserTokens(ctx.from.id)
+  const total = t.free_tokens + t.paid_tokens
+  await ctx.reply(
+    `💎 *Planes y tokens*\n\n` +
+    `📊 *Tu balance ahora:*\n` +
+    `🆓 Free hoy: *${t.free_tokens.toLocaleString('es-CO')}* / 1.000\n` +
+    `💎 Paid (permanente): *${t.paid_tokens.toLocaleString('es-CO')}*\n\n` +
+    `🎁 *Plan gratuito:*\n` +
+    `1.000 tokens cada día (reset diario)\n` +
+    `Suficiente para ~10-20 mensajes casuales\n\n` +
+    `💎 *Packs premium:*\n` +
+    `• *$1 USD* — 1.5M tokens (~750 msgs)\n` +
+    `• *$5 USD* — 8M tokens (~4.000 msgs) ⭐ Popular\n` +
+    `• *$10 USD* — 18M tokens (~9.000 msgs)\n` +
+    `• *$25 USD* — 50M tokens (~25.000 msgs) — Mejor precio/token\n\n` +
+    `📲 *Métodos de pago:*\n` +
+    `🇨🇴 Nequi · Bancolombia · PayPal (otros países)\n\n` +
+    `*Para comprar:* /pagar (te muestro los pasos)\n` +
+    `*Para acreditar después del pago:* /confirmarpago <pack> <referencia>`,
+    { parse_mode: 'Markdown' }
+  )
+})
+
 bot.command(['id', 'chatid'], async (ctx) => {
   await ctx.reply(
     `🆔 *IDs*\n\nChat: \`${ctx.chat.id}\`\nTu user: \`${ctx.from.id}\`\nTipo: ${ctx.chat.type}`,
@@ -8207,6 +8366,26 @@ function detectIntent(text) {
   // ── REVISAR CÓDIGO (reply a archivo) ──
   if (/\b(?:revisa(?:me)?|review|analiza(?:me)?)\s+(?:este\s+|el\s+|mi\s+)?(?:c[oó]digo|archivo|file)\b/i.test(t)) {
     return { cmd: 'coderev', args: '' }
+  }
+
+  // ── NOVEDADES / CHANGELOG ──
+  if (/\b(?:qu[eé]\s+(?:novedades|hay\s+nuevo|tienes\s+nuevo|de\s+nuevo)|novedades|cambios\s+recientes|changelog|qu[eé]\s+features?\s+nuevas?|qu[eé]\s+(?:te\s+)?(?:agregaron|metieron|construyeron))\b/i.test(t)) {
+    return { cmd: 'novedades', args: '' }
+  }
+
+  // ── TECNOLOGÍA / STACK ──
+  if (/\b(?:de\s+qu[eé]\s+est[aá]s\s+hecho|qu[eé]\s+(?:tecnolog[ií]a|stack|herramientas?|librer[ií]as?)\s+(?:us[aá]s|tienes|tens|usa)|c[oó]mo\s+(?:te\s+)?(?:hicieron|programaron|construyeron)|qu[eé]\s+lenguaje\s+(?:us[aá]s|hablas)|tu\s+(?:stack|tecnolog[ií]a))\b/i.test(t)) {
+    return { cmd: 'tecnologia', args: '' }
+  }
+
+  // ── PLATAFORMAS / DÓNDE ESTÁS ──
+  if (/\b(?:d[oó]nde\s+(?:est[aá]s|m[aá]s\s+est[aá]s|funcion[aá]s|te\s+puedo\s+(?:hablar|usar))|en\s+qu[eé]\s+(?:redes|plataformas|apps)|tienes\s+(?:whatsapp|web|p[aá]gina|sitio)|est[aá]s\s+(?:en\s+)?(?:whatsapp|telegram|web))\b/i.test(t)) {
+    return { cmd: 'plataformas', args: '' }
+  }
+
+  // ── PREMIUM / PRECIOS / PLANES ──
+  if (/\b(?:c[oó]mo\s+(?:me\s+)?(?:hago|me\s+vuelvo|ser)\s+premium|qu[eé]\s+(?:es|son)\s+(?:los\s+)?tokens?|cu[aá]nto\s+(?:cuestan|valen|cobran)\s+(?:los\s+)?(?:tokens?|planes?|paquetes?)|qu[eé]\s+planes\s+tienes|premium|membership|cu[aá]l\s+es\s+(?:el|la)\s+pricing)\b/i.test(t)) {
+    return { cmd: 'premium', args: '' }
   }
 
   // ── /salir — despedida con humor (no kicks reales, solo respuesta) ──
