@@ -39,14 +39,31 @@ const groq = new Groq({ apiKey: process.env.GROQ_API_KEY || '' })
 // ── yt-dlp setup ──
 const YTDLP_PATH = path.join(__dirname, 'bin', process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp')
 let _ytDlp = null
-async function getYtDlp() {
-  if (_ytDlp) return _ytDlp
+let _ytDlpLastUpdate = 0
+async function getYtDlp(forceUpdate = false) {
+  // Re-download cada 6 horas para mantener actualizado (TikTok/IG cambian seguido)
+  const needsRefresh = forceUpdate || (Date.now() - _ytDlpLastUpdate > 6 * 60 * 60 * 1000)
+  if (_ytDlp && !needsRefresh) return _ytDlp
   try {
     await fs.mkdir(path.dirname(YTDLP_PATH), { recursive: true })
-    if (!fsSync.existsSync(YTDLP_PATH)) {
-      console.log('📥 Descargando yt-dlp...')
-      await YTDlpWrap.downloadFromGithub(YTDLP_PATH)
-      try { await fs.chmod(YTDLP_PATH, 0o755) } catch {}
+    if (!fsSync.existsSync(YTDLP_PATH) || needsRefresh) {
+      console.log(`📥 ${fsSync.existsSync(YTDLP_PATH) ? 'Actualizando' : 'Descargando'} yt-dlp NIGHTLY...`)
+      // Usar el binario NIGHTLY directo desde GitHub (más actualizado)
+      try {
+        const isWin = process.platform === 'win32'
+        const isLinux = process.platform === 'linux'
+        const binaryName = isWin ? 'yt-dlp.exe' : isLinux ? 'yt-dlp_linux' : 'yt-dlp_macos'
+        const url = `https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/latest/download/${binaryName}`
+        const r = await axios.get(url, { responseType: 'arraybuffer', timeout: 60_000 })
+        await fs.writeFile(YTDLP_PATH, Buffer.from(r.data))
+        try { await fs.chmod(YTDLP_PATH, 0o755) } catch {}
+        console.log(`✅ yt-dlp NIGHTLY descargado (${Buffer.from(r.data).length} bytes)`)
+      } catch (eNightly) {
+        console.log('Nightly falló, intentando stable:', eNightly.message?.slice(0,60))
+        await YTDlpWrap.downloadFromGithub(YTDLP_PATH)
+        try { await fs.chmod(YTDLP_PATH, 0o755) } catch {}
+      }
+      _ytDlpLastUpdate = Date.now()
     }
   } catch (e) { console.log('yt-dlp setup warn:', e.message) }
   _ytDlp = new YTDlpWrap(YTDLP_PATH)
@@ -448,32 +465,102 @@ function detectProfileUrl(text) {
   return null
 }
 
+// Resuelve short URLs (vt.tiktok.com / vm.tiktok.com / etc) siguiendo redirects
+async function resolveShortUrl(url) {
+  if (!/vt\.tiktok\.com|vm\.tiktok\.com|t\.co|bit\.ly|tinyurl|fb\.watch/i.test(url)) return url
+  try {
+    const res = await axios.get(url, {
+      maxRedirects: 10, timeout: 15000,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+      },
+      validateStatus: () => true,
+    })
+    const finalUrl = res.request?.res?.responseUrl || res.config.url || url
+    console.log(`🔗 Short URL resuelta: ${url.slice(0,40)} → ${finalUrl.slice(0,80)}`)
+    return finalUrl
+  } catch (e) {
+    console.log('resolveShortUrl falló:', e.message?.slice(0, 80))
+    return url
+  }
+}
+
+// Fallback API gratuita para TikTok (cuando yt-dlp falla)
+async function tiktokFallbackAPI(url) {
+  try {
+    // tikwm.com es un servicio gratuito sin API key (limit razonable)
+    const apiUrl = 'https://www.tikwm.com/api/'
+    const res = await axios.post(apiUrl, { url, hd: 1 }, {
+      timeout: 20000,
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    })
+    const data = res.data?.data
+    if (!data) return null
+    // Preferir HD si está disponible
+    const videoUrl = data.hdplay || data.play || data.wmplay
+    if (videoUrl) {
+      const vRes = await axios.get(videoUrl, { responseType: 'arraybuffer', timeout: 60000 })
+      return { buffer: Buffer.from(vRes.data), type: 'video', filename: `tiktok_${Date.now()}.mp4` }
+    }
+    // Si es imagen / carousel
+    if (data.images?.length) {
+      const iRes = await axios.get(data.images[0], { responseType: 'arraybuffer', timeout: 30000 })
+      return { buffer: Buffer.from(iRes.data), type: 'image', filename: `tiktok_${Date.now()}.jpg` }
+    }
+    return null
+  } catch (e) {
+    console.log('tikwm fallback falló:', e.message?.slice(0, 80))
+    return null
+  }
+}
+
 async function downloadSocialMedia(url) {
+  // 0. Resolver short URLs primero
+  url = await resolveShortUrl(url)
+
   const yt = await getYtDlp()
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'tg-dl-'))
   const out = path.join(dir, '%(autonumber)s.%(ext)s')
+  // Headers de iOS mobile — TikTok responde mejor a mobile UA
   const flags = [
     '--no-check-certificates','--no-warnings','--socket-timeout','30',
-    '--user-agent','Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0',
+    '--user-agent','Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+    '--add-header','Referer: https://www.tiktok.com/',
+    '--add-header','Accept-Language: es-CO,es;q=0.9,en;q=0.8',
     '--retries','3','--fragment-retries','3','--no-playlist',
     '--format','best[filesize<45M]/best[height<=720]/best',
     '-o', out,
   ]
-  await yt.execPromise([url, ...flags], { windowsHide: true, maxBuffer: 1024 * 1024 * 64 })
-  const files = (await fs.readdir(dir)).sort()
-  const videoFile = files.find(f => /\.(mp4|webm|mov|mkv)$/i.test(f))
-  const imageFile = files.find(f => /\.(jpg|jpeg|png|webp)$/i.test(f))
+  let ytErr = null
+  try {
+    await yt.execPromise([url, ...flags], { windowsHide: true, maxBuffer: 1024 * 1024 * 64 })
+  } catch (e) {
+    ytErr = e
+    console.log('yt-dlp falló, intentando fallback API:', e.message?.slice(0, 80))
+  }
+  let files = []
+  try { files = (await fs.readdir(dir)).sort() } catch {}
+  let videoFile = files.find(f => /\.(mp4|webm|mov|mkv)$/i.test(f))
+  let imageFile = files.find(f => /\.(jpg|jpeg|png|webp)$/i.test(f))
   let buffer = null, type = null, filename = null
   if (videoFile) {
     buffer = await fs.readFile(path.join(dir, videoFile))
-    type = 'video'
-    filename = videoFile
+    type = 'video'; filename = videoFile
   } else if (imageFile) {
     buffer = await fs.readFile(path.join(dir, imageFile))
-    type = 'image'
-    filename = imageFile
+    type = 'image'; filename = imageFile
+  }
+  // FALLBACK: si yt-dlp falló o no devolvió nada Y es TikTok → usar tikwm
+  if (!buffer && /tiktok\.com/i.test(url)) {
+    const fb = await tiktokFallbackAPI(url)
+    if (fb) {
+      console.log('✅ Fallback TikTok API funcionó')
+      setTimeout(() => fs.rm(dir, { recursive: true, force: true }).catch(() => {}), 30_000)
+      return fb
+    }
   }
   setTimeout(() => fs.rm(dir, { recursive: true, force: true }).catch(() => {}), 30_000)
+  if (!buffer && ytErr) throw new Error(`yt-dlp + fallback API fallaron: ${ytErr.message?.slice(0, 120)}`)
   return { buffer, type, filename }
 }
 
