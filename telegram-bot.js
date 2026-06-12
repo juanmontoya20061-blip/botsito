@@ -2310,19 +2310,69 @@ const NEKOS_BEST_CATEGORIES = new Set([
   'hug','kiss','pat','bite','tickle','highfive','facepalm','kill','bonk','yeet','punch','cry','cuddle','slap','poke','lurk','peck','nom','nope','smile','stare','wave','laugh','smug','baka','blush','bored','dance','happy','handhold','sleep','shrug','run','think','thumbsup'
 ])
 
+// Devuelve URL del GIF/MP4 anime. nekos.best devuelve .gif, otokugifs .gif, tenor mp4.
 async function getInteractionGif(category) {
   const cat = NEKOS_BEST_CATEGORIES.has(category) ? category : 'happy'
+  // Probar otakugifs primero — su CDN sirve gifs reales que Telegram anima bien
   try {
-    const r = await axios.get(`https://nekos.best/api/v2/${cat}`, { timeout: 6000 })
-    const url = r.data?.results?.[0]?.url
-    if (url) return url
+    const r = await axios.get(`https://api.otakugifs.xyz/gif?reaction=${cat}&format=gif`, { timeout: 6000 })
+    if (r.data?.url) return r.data.url
   } catch {}
   try {
-    // Fallback waifu.pics
+    const r = await axios.get(`https://nekos.best/api/v2/${cat}`, { timeout: 6000 })
+    if (r.data?.results?.[0]?.url) return r.data.results[0].url
+  } catch {}
+  try {
     const r = await axios.get(`https://api.waifu.pics/sfw/${cat}`, { timeout: 6000 })
     if (r.data?.url) return r.data.url
   } catch {}
   return null
+}
+
+// Descarga el GIF y lo manda como Buffer + lo convierte a MP4 si es necesario para mejor playback
+async function sendAnimatedGif(ctx, gifUrl, caption) {
+  try {
+    // Descargar el GIF
+    const r = await axios.get(gifUrl, { responseType: 'arraybuffer', timeout: 10_000, headers: { 'User-Agent': 'Mozilla/5.0' } })
+    const buf = Buffer.from(r.data)
+    if (buf.length < 1000) throw new Error('buffer chico')
+
+    // Si es .gif, convertir a MP4 con ffmpeg (Telegram lo anima mejor)
+    if (/\.gif(\?|$)/i.test(gifUrl) || buf.slice(0,3).toString() === 'GIF') {
+      const tmpIn = path.join(os.tmpdir(), `gif_${Date.now()}.gif`)
+      const tmpOut = tmpIn.replace('.gif', '.mp4')
+      await fs.writeFile(tmpIn, buf)
+      try {
+        await new Promise((resolve, reject) => {
+          const ff = spawn(ffmpegPath, [
+            '-y', '-i', tmpIn,
+            '-movflags', 'faststart',
+            '-pix_fmt', 'yuv420p',
+            '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2',
+            '-c:v', 'libx264', '-preset', 'ultrafast',
+            '-an', tmpOut,
+          ], { windowsHide: true })
+          const t = setTimeout(() => { ff.kill('SIGKILL'); reject(new Error('to')) }, 10_000)
+          ff.on('close', code => { clearTimeout(t); code === 0 ? resolve() : reject(new Error('ff ' + code)) })
+        })
+        const mp4Buf = await fs.readFile(tmpOut)
+        await ctx.replyWithAnimation(new InputFile(mp4Buf, 'anim.mp4'), { caption, parse_mode: 'Markdown' })
+        fs.unlink(tmpIn).catch(() => {}); fs.unlink(tmpOut).catch(() => {})
+        return true
+      } catch (e) {
+        // Si ffmpeg falla, mandar el GIF raw como animation
+        await ctx.replyWithAnimation(new InputFile(buf, 'anim.gif'), { caption, parse_mode: 'Markdown' })
+        fs.unlink(tmpIn).catch(() => {})
+        return true
+      }
+    }
+    // No es .gif (probablemente MP4) — enviar directo como animation
+    await ctx.replyWithAnimation(new InputFile(buf, 'anim.mp4'), { caption, parse_mode: 'Markdown' })
+    return true
+  } catch (e) {
+    console.log('sendAnimatedGif err:', e.message?.slice(0, 80))
+    return false
+  }
 }
 
 for (const [cmd, def] of Object.entries(INTERACCIONES)) {
@@ -2340,13 +2390,11 @@ for (const [cmd, def] of Object.entries(INTERACCIONES)) {
       .replace(/\{s\}/g, `*${senderName}*`)
       .replace(/\{t\}/g, `*${targetDisplay}*`)
     const caption = `${def.emoji} ${frase}`
-    // Intentar mandar con GIF anime
+    // Intentar mandar con GIF anime (descarga + convierte a MP4 para mejor playback)
     const gifUrl = await getInteractionGif(def.gif).catch(() => null)
     if (gifUrl) {
-      try {
-        await ctx.replyWithAnimation(gifUrl, { caption, parse_mode: 'Markdown' })
-        return
-      } catch (e) { console.log('GIF send fail, fallback texto:', e.message?.slice(0,60)) }
+      const ok = await sendAnimatedGif(ctx, gifUrl, caption)
+      if (ok) return
     }
     await ctx.reply(caption, { parse_mode: 'Markdown' })
   })
@@ -6258,7 +6306,7 @@ bot.command(['bug', 'reportarbug', 'bugreport', 'guardarbug'], async (ctx) => {
   // Detectar comando relacionado
   const cmdMatch = text.match(/\/(\w+)/)
   const relatedCmd = cmdMatch?.[1] || null
-  const title = text.slice(0, 100)
+  const title = text.slice(0, 500)
   const r = await pgQuery(
     `INSERT INTO tg_bugs (reporter_id, title, description, severity, related_command, related_chat_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
     [ctx.from.id, title, text, severity, relatedCmd, ctx.chat.id]
@@ -6292,7 +6340,7 @@ bot.command(['bugs', 'misbugs', 'listabugs'], async (ctx) => {
     const sev = b.severity === 'crítico' ? '🔴' : b.severity === 'alto' ? '🟠' : b.severity === 'medio' ? '🟡' : '🟢'
     const stat = b.status === 'fixed' ? '✅' : '🔧'
     const cmd = b.related_command ? ` · \`/${b.related_command}\`` : ''
-    return `${stat} *#${b.id}* ${sev}${cmd}\n  ${b.title.slice(0, 100)}\n  _${new Date(b.created_at).toLocaleDateString('es-CO')}${b.fixed_at ? ` → fixed ${new Date(b.fixed_at).toLocaleDateString('es-CO')}` : ''}_`
+    return `${stat} *#${b.id}* ${sev}${cmd}\n  ${b.title.slice(0, 500)}\n  _${new Date(b.created_at).toLocaleDateString('es-CO')}${b.fixed_at ? ` → fixed ${new Date(b.fixed_at).toLocaleDateString('es-CO')}` : ''}_`
   }).join('\n\n')
   const stats = await pgQuery(`SELECT status, COUNT(*)::int as c FROM tg_bugs ${filter ? `WHERE 1=1 ${filter}` : ''} GROUP BY status`)
   const openCount = stats?.rows?.find(s => s.status === 'open')?.c || 0
@@ -7599,6 +7647,208 @@ bot.command(['premium', 'planes', 'membership'], async (ctx) => {
   )
 })
 
+// ============================================================
+// 💡 /situacion — Generador alfa para situaciones que el user describe
+// "Mira una chica me dijo X" / "qué le respondo a esto"
+// ============================================================
+bot.command(['situacion', 'consejoalfa', 'queledigo'], async (ctx) => {
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  if (!text || text.length < 5) return ctx.reply('💡 Describime la situación. Ej: "una chica me dijo que era muy chiquito"')
+  await ctx.replyWithChatAction('typing')
+  try {
+    const sysPrompt = `Eres un coach Sigma/Alfa CORTO. Te describen una situación (algo que dijo una chica o pasó). Tu trabajo:
+
+1. EVALUAR si la situación es un "shit test" / prueba de seguridad / coqueteo / drama.
+2. GENERAR una respuesta corta DOMINANTE, NARCISISTA, HUMOR NEGRO para mandarle a ella.
+3. UNA línea breve de TIP de cómo actuar mentalmente (frame).
+
+Estilo: Velacu + Sigma de Iván Barca + La Biblia del Seductor.
+Reglas: nunca validar de más, nunca explicarte, mantener frame, push-pull, ridiculización.
+
+FORMATO ESTRICTO:
+TIPO: <shit test / coqueteo / drama / mentira / chat normal>
+ACTITUD: <1 oración corta del frame mental a mantener>
+RESPONDELE: <1-2 oraciones MAX, listo para mandar>
+
+Nada de introducciones. Texto directo.`
+
+    const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
+      max_tokens: 250, temperature: 0.85,
+      messages: [
+        { role: 'system', content: sysPrompt },
+        { role: 'user', content: `Situación que el usuario describe:\n"${text}"` }
+      ]
+    })
+    let raw = c.choices[0]?.message?.content?.trim() || ''
+    const tipoMatch = raw.match(/TIPO:\s*(.+)/i)
+    const actitudMatch = raw.match(/ACTITUD:\s*([\s\S]+?)(?=\nRESPONDELE|$)/i)
+    const respondeMatch = raw.match(/RESPONDELE:\s*([\s\S]+)$/i)
+    const tipo = (tipoMatch?.[1] || '').trim().slice(0, 60)
+    const actitud = (actitudMatch?.[1] || '').trim().slice(0, 250)
+    const responde = (respondeMatch?.[1] || raw).trim().replace(/^["'""'']+|["'""'']+$/g, '').slice(0, 400)
+
+    await ctx.reply(
+      `💡 *ANÁLISIS DE SITUACIÓN*\n\n` +
+      (tipo ? `🏷️ *Tipo:* ${tipo}\n` : '') +
+      (actitud ? `🧠 *Actitud:* ${actitud}\n\n` : '\n') +
+      `🔥 *Respondele:*\n${responde}\n\n` +
+      `_/situacion para otra · /shitest para uno aleatorio_`,
+      { parse_mode: 'Markdown' }
+    )
+  } catch (e) {
+    console.log('Err situacion:', e.message)
+    await ctx.reply('❌ No pude analizar la situación.')
+  }
+})
+
+// ============================================================
+// 🔧 AUTO-FIX (Solo Ache) — IA propone fix → confirmación → aplica + commit + push
+// Requiere GITHUB_TOKEN env var con permiso de push al repo
+// ============================================================
+const pendingFixes = new Map() // userId -> { description, proposedDiff, files, ts }
+const FIX_TTL_MS = 10 * 60_000
+
+async function generateFixProposal(description) {
+  // Lee el código del bot y pide a IA un fix
+  const codePath = path.join(__dirname, 'telegram-bot.js')
+  const code = await fs.readFile(codePath, 'utf8')
+  // Truncar si es muy largo
+  const codeSnippet = code.length > 80_000 ? code.slice(0, 80_000) + '\n... (truncado)' : code
+
+  const sysPrompt = `Sos un senior dev experto en Node.js / grammy / Telegram Bot. Te dan:
+1. El código FULL del archivo telegram-bot.js (puede estar truncado al final)
+2. Una descripción de un problema o feature request
+
+Tu trabajo:
+1. Identificar EL CAMBIO MÍNIMO necesario para resolver el problema
+2. Devolver SOLO un JSON estricto con:
+{
+  "summary": "Resumen del cambio en 1 oración",
+  "find": "<bloque de código EXACTO a buscar (debe ser único en el archivo, mín 50 chars)>",
+  "replace": "<bloque de código a reemplazar (debe mantener la lógica)>",
+  "explanation": "Por qué este cambio resuelve el problema (2-3 oraciones)"
+}
+
+REGLAS:
+- "find" debe ser TEXTO EXACTO del archivo (incluyendo whitespace correcto)
+- "find" debe ser único en el archivo
+- No inventes código que no encaje con el estilo del proyecto
+- Si no es factible un cambio simple, devolvé {"error": "razón"}
+- Mantené la indentación correcta (espacios, no tabs)
+- SOLO JSON, nada más`
+
+  const c = await groq.chat.completions.create({
+    model: 'llama-3.3-70b-versatile',
+    max_tokens: 2500, temperature: 0.2,
+    messages: [
+      { role: 'system', content: sysPrompt },
+      { role: 'user', content: `PROBLEMA/FEATURE:\n${description}\n\n---\nCÓDIGO ACTUAL (telegram-bot.js):\n\n${codeSnippet}` }
+    ]
+  })
+  const raw = c.choices[0]?.message?.content?.trim() || '{}'
+  try {
+    return JSON.parse(raw.match(/\{[\s\S]*\}/)?.[0] || '{}')
+  } catch { return null }
+}
+
+bot.command(['fix', 'arregla', 'autofix'], async (ctx) => {
+  if (!isAche(ctx)) return ctx.reply('🔒 Solo Ache puede usar /fix (modifica el código del bot).')
+  const description = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  if (!description || description.length < 10) {
+    return ctx.reply('🔧 Usá: /fix <descripción del problema o feature>\n\nEj: /fix el comando /precio falla cuando el coin no existe, devolver mensaje claro')
+  }
+  await ctx.reply('🔧 *Generando fix propuesto...*\n_Leo el código y pienso 30-60 seg._', { parse_mode: 'Markdown' })
+  try {
+    const proposal = await generateFixProposal(description)
+    if (!proposal || proposal.error) {
+      return ctx.reply(`❌ No pude generar fix: ${proposal?.error || 'sin razón'}`)
+    }
+    if (!proposal.find || !proposal.replace || proposal.find.length < 30) {
+      return ctx.reply(`❌ Propuesta inválida (find muy corto o vacío).`)
+    }
+    // Verificar que el "find" exista en el archivo
+    const code = await fs.readFile(path.join(__dirname, 'telegram-bot.js'), 'utf8')
+    const occurrences = (code.match(new RegExp(proposal.find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g')) || []).length
+    if (occurrences === 0) return ctx.reply('❌ El bloque "find" no existe en el archivo. La IA lo inventó. Probá describir mejor el problema.')
+    if (occurrences > 1) return ctx.reply(`❌ El bloque "find" aparece ${occurrences} veces (no es único). Probá ser más específico.`)
+
+    pendingFixes.set(ctx.from.id, { description, proposal, ts: Date.now() })
+
+    // Mostrar el diff
+    const diffPreview = `📝 *PROPUESTA DE FIX*\n\n` +
+      `*Resumen:* ${proposal.summary}\n\n` +
+      `*Por qué:* ${proposal.explanation}\n\n` +
+      `⬇️ *Quitar:*\n\`\`\`\n${proposal.find.slice(0, 800)}${proposal.find.length > 800 ? '\n...(truncado)' : ''}\n\`\`\`\n\n` +
+      `⬆️ *Poner:*\n\`\`\`\n${proposal.replace.slice(0, 800)}${proposal.replace.length > 800 ? '\n...(truncado)' : ''}\n\`\`\`\n\n` +
+      `Confirmás? Respondé */fixapply* para aplicar + push, o */fixcancel* para descartar.\n_(Expira en 10 min)_`
+    for (const chunk of chunkText(diffPreview, 3800)) {
+      await ctx.reply(chunk, { parse_mode: 'Markdown' }).catch(() => ctx.reply(chunk))
+    }
+  } catch (e) {
+    console.log('Err fix:', e.message)
+    await ctx.reply(`❌ ${e.message?.slice(0, 150)}`)
+  }
+})
+
+bot.command(['fixapply', 'aplicarfix', 'aplicar'], async (ctx) => {
+  if (!isAche(ctx)) return ctx.reply('🔒 Solo Ache.')
+  const pending = pendingFixes.get(ctx.from.id)
+  if (!pending || Date.now() - pending.ts > FIX_TTL_MS) {
+    return ctx.reply('No hay fix pendiente (o expiró). Usá /fix primero.')
+  }
+  pendingFixes.delete(ctx.from.id)
+  const { description, proposal } = pending
+  await ctx.reply('⚙️ *Aplicando fix...*', { parse_mode: 'Markdown' })
+  try {
+    // 1. Aplicar el cambio al archivo
+    const filePath = path.join(__dirname, 'telegram-bot.js')
+    let code = await fs.readFile(filePath, 'utf8')
+    code = code.replace(proposal.find, proposal.replace)
+    await fs.writeFile(filePath, code, 'utf8')
+
+    // 2. Verificar sintaxis
+    const { execSync } = require('child_process')
+    try {
+      execSync(`node -c "${filePath}"`, { timeout: 10_000 })
+    } catch (e) {
+      // Revertir
+      const orig = await fs.readFile(filePath, 'utf8')
+      const reverted = orig.replace(proposal.replace, proposal.find)
+      await fs.writeFile(filePath, reverted, 'utf8')
+      return ctx.reply(`❌ La sintaxis falla con el cambio. Revertí.\n\nError: ${e.message?.slice(0,200)}`)
+    }
+
+    // 3. Git commit + push
+    if (!process.env.GITHUB_TOKEN) {
+      await ctx.reply('⚠️ Cambio aplicado LOCAL pero no pusheado (falta GITHUB_TOKEN env var).')
+      return
+    }
+    const repoUrl = process.env.GITHUB_REPO || 'github.com/juancarlos-33/botsito'
+    const tokenUrl = `https://${process.env.GITHUB_TOKEN}@${repoUrl}`
+    try {
+      execSync('git config user.email "ache@botsito.bot"', { cwd: __dirname, timeout: 5000 })
+      execSync('git config user.name "Botsito Auto-Fix"', { cwd: __dirname, timeout: 5000 })
+      execSync(`git add telegram-bot.js`, { cwd: __dirname, timeout: 5000 })
+      const commitMsg = `fix(auto): ${proposal.summary.slice(0, 100)}\n\nPedido: ${description.slice(0, 200)}\n\nGenerado por /fix de Ache.`
+      execSync(`git commit -m "${commitMsg.replace(/"/g, '\\"')}"`, { cwd: __dirname, timeout: 10_000 })
+      execSync(`git push ${tokenUrl} HEAD:main`, { cwd: __dirname, timeout: 30_000 })
+      await ctx.reply(`✅ *Fix aplicado y pusheado.*\n\nResumen: ${proposal.summary}\n\nRailway debería redeployar en ~1 minuto. Después probá que funcione y si está mal corregí con /fix otro.`, { parse_mode: 'Markdown' })
+    } catch (e) {
+      await ctx.reply(`⚠️ Cambio aplicado local pero falló git: ${e.message?.slice(0, 200)}\n\n_Puede que Railway no redeploye automáticamente. Hacé el push manual._`, { parse_mode: 'Markdown' })
+    }
+  } catch (e) {
+    console.log('Err fixapply:', e.message)
+    await ctx.reply(`❌ ${e.message?.slice(0, 150)}`)
+  }
+})
+
+bot.command(['fixcancel', 'cancelarfix'], async (ctx) => {
+  if (!isAche(ctx)) return ctx.reply('🔒 Solo Ache.')
+  if (pendingFixes.delete(ctx.from.id)) await ctx.reply('🗑️ Fix descartado.')
+  else await ctx.reply('No hay fix pendiente.')
+})
+
 bot.command(['id', 'chatid'], async (ctx) => {
   await ctx.reply(
     `🆔 *IDs*\n\nChat: \`${ctx.chat.id}\`\nTu user: \`${ctx.from.id}\`\nTipo: ${ctx.chat.type}`,
@@ -8367,6 +8617,13 @@ function detectIntent(text) {
   // ── REVISAR CÓDIGO (reply a archivo) ──
   if (/\b(?:revisa(?:me)?|review|analiza(?:me)?)\s+(?:este\s+|el\s+|mi\s+)?(?:c[oó]digo|archivo|file)\b/i.test(t)) {
     return { cmd: 'coderev', args: '' }
+  }
+
+  // ── DETECCIÓN AUTOMÁTICA DE SITUACIÓN SOCIAL ──
+  // "una chica me dijo X", "me pasó esto con", "ella me escribió Y", "mira lo que me dijo"
+  // → activa /situacion (que es como un shittest sin escenario predefinido)
+  if (m = t.match(/\b(?:(?:una?|esta|esa|la)\s+(?:chica|chama|niña|chic[ao]|tipa|nena|mujer|pelada|pelad[ao]|amiga|mi\s+(?:novia|crush|ex))\s+me\s+(?:dijo|escribi[oó]|dice|mand[oó]|contest[oó]|respondi[oó]|sali[oó])|me\s+(?:pas[oó]|pasaron|escribi[oó]|dijo|mand[oó]|sali[oó]\s+con|toc[oó])|mira\s+(?:lo\s+que\s+me|esto\s+que\s+me|el\s+mensaje)|qu[eé]\s+(?:hago|le\s+digo|responde|le\s+contesto|le\s+respondo)|c[oó]mo\s+(?:respondo|le\s+contesto|le\s+respondo|le\s+digo))\b/i)) {
+    return { cmd: 'situacion', args: text.slice(0, 500) }
   }
 
   // ── NOVEDADES / CHANGELOG ──
