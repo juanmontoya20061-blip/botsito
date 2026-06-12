@@ -347,6 +347,21 @@ async function ensureTelegramSchema() {
   );
   CREATE INDEX IF NOT EXISTS tg_rem_active_idx ON tg_reminders(active, fire_at) WHERE active = TRUE;
 
+  CREATE TABLE IF NOT EXISTS tg_bugs (
+    id SERIAL PRIMARY KEY,
+    reporter_id BIGINT NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT,
+    severity TEXT DEFAULT 'medium',
+    status TEXT DEFAULT 'open',
+    related_command TEXT,
+    related_chat_id BIGINT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    fixed_at TIMESTAMPTZ,
+    notes TEXT
+  );
+  CREATE INDEX IF NOT EXISTS tg_bugs_status_idx ON tg_bugs(status, created_at DESC);
+
   CREATE TABLE IF NOT EXISTS tg_multimodal_context (
     user_id BIGINT NOT NULL,
     chat_id BIGINT NOT NULL,
@@ -1142,36 +1157,40 @@ bot.command('menu3', async (ctx) => {
 // ── MENU 4: Ache + sistema ──
 bot.command('menu4', async (ctx) => {
   await ctx.reply(
-    `📋 *MENÚ 4 — ACHE Y SISTEMA*\n\n` +
+    `📋 *MENÚ 4 — PRO & SISTEMA*\n\n` +
+    `🧠 *IA Profesional:*\n` +
+    `/investigar <tema> — Reporte estilo Perplexity con PDF\n` +
+    `/analizararchivo (reply CSV/Excel/JSON) — Análisis + gráfico\n` +
+    `/ejecutar <python|js|...> — Code sandbox seguro\n` +
+    `/coderev (reply a archivo) — Review profesional (hasta 30k líneas)\n\n` +
+    `🔔 *Recordatorios cron (lenguaje natural):*\n` +
+    `/recordame todos los lunes 9am — recurrente\n` +
+    `/recordame en 30 min — único\n` +
+    `/recordame el 15 del mes — mensual\n` +
+    `/misrecordatorios · /cancelarrecordatorio <id>\n\n` +
+    `🐛 *Bug tracker:*\n` +
+    `/bug <descripción> — Registra un bug\n` +
+    `/bugs — Tuyos abiertos · /bugs all · /bugs fixed\n` +
+    `/bugfixed <id> [notas] — Marca como arreglado\n` +
+    `/bugdelete <id> · /bugstats\n\n` +
+    `💰 *Tokens & pagos:*\n` +
+    `/mistokens · /pagar · /confirmarpago\n\n` +
     `🔒 *Solo Ache:*\n` +
-    `/permitir (reply) — Whitelist chat libre\n` +
-    `/denegar (reply) — Revocar\n` +
-    `/permitidos — Ver lista\n` +
-    `/saveinfo (reply o @user) [info] — Inyectar fact\n` +
-    `/olvidarinfo (reply o @user)\n` +
-    `/desactivar (reply) — Mutear user\n` +
-    `/activar (reply) — Reactivar\n` +
-    `/broadcast [msg] — A todos los chats\n\n` +
-    `💻 *Código:*\n` +
-    `/codigo — Source as TXT\n` +
-    `/codigo pdf — Source as PDF\n` +
-    `/codigo word — Source as Word\n` +
-    `/codigo explica <consulta> — Explico mi código\n\n` +
+    `/permitir · /denegar · /permitidos\n` +
+    `/saveinfo · /olvidarinfo · /desactivar · /activar\n` +
+    `/broadcast · /dartokens · /pagospendientes\n\n` +
+    `💻 *Código del bot:*\n` +
+    `/codigo [pdf|word|explica X]\n\n` +
     `🛠 *Sistema:*\n` +
-    `/ping — Latencia\n` +
-    `/id — Tu ID + chat ID\n` +
-    `/reset — Limpia tu memoria conmigo\n\n` +
-    `✨ *Auto-magia:*\n` +
-    `📷 Foto al privado → te la opino\n` +
-    `🎙️ Audio al privado → transcribo y respondo\n` +
-    `🔗 Solo link al privado → descargo\n` +
-    `! al inicio = activa IA\n` +
-    `"respondeme en audio" → te mando voz\n` +
-    `Audio que dice "bot/botsito" → activa IA\n` +
-    `Reply a mensaje mío → activa IA\n\n` +
-    `🎯 *Intent detector activo:*\n` +
-    `Hablale natural ("dame un chiste", "ponme bad bunny",\n` +
-    `"analiza mi perfil", "imagina X") y el bot reconoce el comando.`,
+    `/ping · /id · /reset · /menu · /menu1 · /menu2 · /menu3\n\n` +
+    `✨ *Magia automática:*\n` +
+    `📷 Foto al privado → te la opino + queda en contexto\n` +
+    `🎙️ Audio → transcribo, respondo + queda en contexto\n` +
+    `🔗 Link → preguntás qué hacer (descargar/analizar/etc)\n` +
+    `! al inicio = activa IA · "en audio" → voz\n` +
+    `Multimodal continuo: foto + audio + texto = mismo hilo\n\n` +
+    `🎯 *Intent detector:*\n` +
+    `Hablale natural — reconoce ~200 patrones en español.`,
     { parse_mode: 'Markdown' }
   )
 })
@@ -6022,28 +6041,258 @@ bot.command(['cv', 'resumereview'], async (ctx) => {
 // ============================================================
 // 💻 /coderev (reply a código) — Review técnico
 // ============================================================
-bot.command(['coderev', 'codereview', 'revisa'], async (ctx) => {
+// ── /coderev — review serio de código (soporta archivos grandes hasta ~30k líneas) ──
+bot.command(['coderev', 'codereview', 'revisa', 'revisarcodigo'], async (ctx) => {
   const reply = ctx.message.reply_to_message
-  let code = reply?.text || ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  let code = ''
+  let filename = 'snippet.txt'
+  let lang = ''
   if (reply?.document) {
-    try { const buf = await downloadTelegramFile(ctx, reply.document.file_id); code = buf.toString('utf8') } catch {}
+    try {
+      const buf = await downloadTelegramFile(ctx, reply.document.file_id)
+      code = buf.toString('utf8')
+      filename = reply.document.file_name || 'code.txt'
+      lang = (filename.split('.').pop() || '').toLowerCase()
+    } catch (e) { return ctx.reply(`❌ ${e.message?.slice(0,100)}`) }
+  } else {
+    code = reply?.text || ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
   }
-  if (!code || code.length < 20) return ctx.reply('Reply al código + /coderev')
-  await ctx.replyWithChatAction('typing')
+  if (!code || code.length < 20) {
+    return ctx.reply('💻 *Code Review*\n\nUsá:\n• Reply a un mensaje con código + `/coderev`\n• Reply a un archivo (.js/.py/.ts/.java/...) + `/coderev`\n• `/coderev <código en línea>`\n\nSoporta archivos de hasta ~30,000 líneas.', { parse_mode: 'Markdown' })
+  }
+  const totalLines = code.split('\n').length
+  await ctx.reply(`💻 *Revisando ${filename}*\n📏 ${totalLines.toLocaleString()} líneas, ${(code.length/1024).toFixed(1)} KB\n_Análisis profesional con IA, 30-60 segundos..._`, { parse_mode: 'Markdown' })
+
+  // Si es muy grande, hacer análisis por chunks
+  const CHUNK_SIZE = 12_000 // chars (~300 líneas promedio)
+  const findings = []
   try {
-    const c = await groq.chat.completions.create({
-      model: 'llama-3.3-70b-versatile',
-      max_tokens: 800, temperature: 0.3,
-      messages: [
-        { role: 'system', content: `Sos senior dev. Revisás código y das:\n🐛 Bugs (si los hay)\n⚡ Performance issues\n🎨 Mejoras de estilo\n🔒 Seguridad\n💡 Refactor sugerido (snippet corto si aplica)\nDirecto, profesional.` },
-        { role: 'user', content: code.slice(0, 8000) }
-      ]
-    })
-    for (const chunk of chunkText(`💻 *CODE REVIEW*\n\n${c.choices[0]?.message?.content?.trim()}`, 3800)) {
-      await ctx.reply(chunk, { parse_mode: 'Markdown' }).catch(() => ctx.reply(chunk))
+    if (code.length <= CHUNK_SIZE) {
+      // Una sola pasada
+      const c = await groq.chat.completions.create({
+        model: 'llama-3.3-70b-versatile',
+        max_tokens: 2000, temperature: 0.2,
+        messages: [
+          { role: 'system', content: `Sos un senior dev haciendo code review PROFESIONAL. Devolvés un reporte estructurado:
+
+## 🎯 Resumen ejecutivo
+[2-3 oraciones del estado general del código]
+
+## 🐛 Bugs encontrados
+[Lista numerada con línea aproximada + descripción + severity (crítico/alto/medio/bajo)]
+
+## ⚡ Performance
+[Issues + sugerencias concretas]
+
+## 🔒 Seguridad
+[Vulnerabilidades + cómo mitigar]
+
+## 🎨 Estilo y mantenibilidad
+[Mejoras sugeridas]
+
+## 💡 Refactor sugerido
+[Si aplica, snippet corto del cambio]
+
+## ✅ Lo que está bien
+[Cosas positivas para no desmotivar]
+
+Sé DIRECTO. Da números de línea cuando puedas. NO inventes bugs que no existen.` },
+          { role: 'user', content: `Archivo: ${filename}\nLenguaje: ${lang || 'detectar'}\nLíneas: ${totalLines}\n\n\`\`\`${lang}\n${code}\n\`\`\`` }
+        ]
+      })
+      findings.push(c.choices[0]?.message?.content?.trim() || '')
+    } else {
+      // Multi-chunk: dividir por funciones/clases si es posible, sino por tamaño
+      const chunks = []
+      let cur = ''
+      for (const line of code.split('\n')) {
+        if ((cur + line + '\n').length > CHUNK_SIZE && cur) {
+          chunks.push(cur); cur = ''
+        }
+        cur += line + '\n'
+      }
+      if (cur.trim()) chunks.push(cur)
+      await ctx.reply(`📦 Archivo grande — dividido en ${chunks.length} chunks. Procesando...`, { parse_mode: 'Markdown' })
+      let chunkIdx = 0
+      for (const chunk of chunks) {
+        chunkIdx++
+        try {
+          const c = await groq.chat.completions.create({
+            model: 'llama-3.3-70b-versatile',
+            max_tokens: 1500, temperature: 0.2,
+            messages: [
+              { role: 'system', content: `Sos senior dev. Revisás UN CHUNK de código (parte ${chunkIdx}/${chunks.length}). Listá SOLO los hallazgos relevantes:
+🐛 BUGS: descripción + línea aproximada + severity
+⚡ PERFORMANCE: issues + fix
+🔒 SEGURIDAD: vulns + mitigación
+🎨 ESTILO: si hay algo notable
+Sé breve. Solo lo importante de ESTE chunk.` },
+              { role: 'user', content: `Archivo: ${filename} · Chunk ${chunkIdx}/${chunks.length}\n\n\`\`\`${lang}\n${chunk}\n\`\`\`` }
+            ]
+          })
+          findings.push(`### Chunk ${chunkIdx}/${chunks.length}\n${c.choices[0]?.message?.content?.trim() || ''}`)
+        } catch (e) {
+          findings.push(`### Chunk ${chunkIdx}/${chunks.length}\n❌ Falló este chunk: ${e.message?.slice(0,80)}`)
+        }
+      }
+      // Síntesis final
+      try {
+        const summary = await groq.chat.completions.create({
+          model: 'llama-3.3-70b-versatile',
+          max_tokens: 1500, temperature: 0.3,
+          messages: [
+            { role: 'system', content: `Sintetizás los hallazgos de un code review por chunks en un reporte FINAL profesional con:
+## 🎯 Resumen ejecutivo
+## 🐛 Bugs críticos / altos (consolidados)
+## ⚡ Issues de performance
+## 🔒 Issues de seguridad
+## 💡 Recomendaciones prioritarias` },
+            { role: 'user', content: `Archivo: ${filename}\nLíneas: ${totalLines}\n\nHallazgos por chunks:\n${findings.join('\n\n')}` }
+          ]
+        })
+        findings.unshift(`# 📋 REPORTE FINAL\n\n${summary.choices[0]?.message?.content?.trim() || ''}`)
+      } catch {}
     }
-  } catch { await ctx.reply('❌') }
+
+    // Enviar el reporte (chunked si es necesario por límite de Telegram)
+    const fullReport = `💻 *CODE REVIEW — ${filename}*\n📏 ${totalLines.toLocaleString()} líneas\n\n` + findings.join('\n\n---\n\n')
+    if (fullReport.length > 30000) {
+      // PDF
+      const PDFDocument = require('pdfkit')
+      const tmp = path.join(os.tmpdir(), `rev_${Date.now()}.pdf`)
+      const doc = new PDFDocument({ size: 'A4', margin: 50 })
+      const stream = fsSync.createWriteStream(tmp)
+      doc.pipe(stream)
+      doc.font('Helvetica-Bold').fontSize(16).text(`Code Review — ${filename}`)
+      doc.font('Helvetica').fontSize(10).fillColor('gray').text(`${totalLines.toLocaleString()} líneas · ${new Date().toLocaleString('es-CO')}`)
+      doc.moveDown()
+      doc.fillColor('black').fontSize(10).text(fullReport.replace(/[*`#]/g, ''), { lineGap: 2 })
+      doc.end()
+      await new Promise(r => stream.on('finish', r))
+      const buf = await fs.readFile(tmp)
+      await ctx.replyWithDocument(new InputFile(buf, `review_${filename}.pdf`), { caption: `📋 Code review completo (${totalLines.toLocaleString()} líneas)`, parse_mode: 'Markdown' })
+      fs.unlink(tmp).catch(() => {})
+    } else {
+      for (const chunk of chunkText(fullReport, 3800)) {
+        await ctx.reply(chunk, { parse_mode: 'Markdown' }).catch(() => ctx.reply(chunk))
+      }
+    }
+  } catch (e) {
+    console.log('Err coderev:', e.message)
+    await ctx.reply(`❌ Falló: ${e.message?.slice(0,120)}`)
+  }
 })
+
+// ============================================================
+// 🐛 BUG TRACKER — registrar bugs encontrados para corregir después
+// ============================================================
+async function inferSeverity(text) {
+  const t = text.toLowerCase()
+  if (/cr[ií]tic|urgent|crash|no\s+funciona|roto|broken|down|panic|error\s+500/i.test(t)) return 'crítico'
+  if (/falla|fall[oó]|bug|error|no\s+anda|no\s+responde/i.test(t)) return 'alto'
+  if (/mejora|sugerencia|nice\s+to\s+have|estilo|cosm[eé]tic/i.test(t)) return 'bajo'
+  return 'medio'
+}
+
+bot.command(['bug', 'reportarbug', 'bugreport', 'guardarbug'], async (ctx) => {
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  if (!text) return ctx.reply('🐛 Usá: /bug <descripción del bug>\n\nEj: /bug cuando uso /play con URL de YouTube falla con error 429')
+  const severity = await inferSeverity(text)
+  // Detectar comando relacionado
+  const cmdMatch = text.match(/\/(\w+)/)
+  const relatedCmd = cmdMatch?.[1] || null
+  const title = text.slice(0, 100)
+  const r = await pgQuery(
+    `INSERT INTO tg_bugs (reporter_id, title, description, severity, related_command, related_chat_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+    [ctx.from.id, title, text, severity, relatedCmd, ctx.chat.id]
+  )
+  const id = r?.rows?.[0]?.id
+  const sevEmoji = severity === 'crítico' ? '🔴' : severity === 'alto' ? '🟠' : severity === 'medio' ? '🟡' : '🟢'
+  await ctx.reply(`🐛 *Bug #${id} registrado*\n\n${sevEmoji} Severidad: *${severity}*\n${relatedCmd ? `📍 Comando: \`/${relatedCmd}\`\n` : ''}\n📝 _"${text.slice(0,200)}"_\n\n_Ver todos: /bugs · Marcar fixed: /bugfixed ${id}_`, { parse_mode: 'Markdown' })
+  // Notificar a Ache
+  if (ACHE_TG_ID && ctx.from.id !== ACHE_TG_ID) {
+    try {
+      await ctx.api.sendMessage(ACHE_TG_ID,
+        `🐛 *Nuevo bug reportado*\n\n👤 ${ctx.from.first_name} (id: ${ctx.from.id})\n${sevEmoji} ${severity}\n${relatedCmd ? `📍 /${relatedCmd}\n` : ''}\n💬 _"${text.slice(0,300)}"_\n\nID: ${id}`,
+        { parse_mode: 'Markdown' }
+      )
+    } catch {}
+  }
+})
+
+bot.command(['bugs', 'misbugs', 'listabugs'], async (ctx) => {
+  const filter = isAche(ctx) ? '' : `AND reporter_id = ${ctx.from.id}`
+  const status = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim().toLowerCase()
+  let where = `status = 'open'`
+  if (status === 'fixed' || status === 'cerrados') where = `status = 'fixed'`
+  if (status === 'all' || status === 'todos') where = `1=1`
+  const r = await pgQuery(
+    `SELECT id, title, severity, status, related_command, created_at, fixed_at FROM tg_bugs WHERE ${where} ${filter} ORDER BY
+       CASE severity WHEN 'crítico' THEN 1 WHEN 'alto' THEN 2 WHEN 'medio' THEN 3 ELSE 4 END, created_at DESC LIMIT 30`
+  )
+  if (!r?.rows?.length) return ctx.reply(`🐛 Sin bugs ${status === 'fixed' ? 'cerrados' : status === 'all' ? 'registrados' : 'abiertos'}.`)
+  const lines = r.rows.map(b => {
+    const sev = b.severity === 'crítico' ? '🔴' : b.severity === 'alto' ? '🟠' : b.severity === 'medio' ? '🟡' : '🟢'
+    const stat = b.status === 'fixed' ? '✅' : '🔧'
+    const cmd = b.related_command ? ` · \`/${b.related_command}\`` : ''
+    return `${stat} *#${b.id}* ${sev}${cmd}\n  ${b.title.slice(0, 100)}\n  _${new Date(b.created_at).toLocaleDateString('es-CO')}${b.fixed_at ? ` → fixed ${new Date(b.fixed_at).toLocaleDateString('es-CO')}` : ''}_`
+  }).join('\n\n')
+  const stats = await pgQuery(`SELECT status, COUNT(*)::int as c FROM tg_bugs ${filter ? `WHERE 1=1 ${filter}` : ''} GROUP BY status`)
+  const openCount = stats?.rows?.find(s => s.status === 'open')?.c || 0
+  const fixedCount = stats?.rows?.find(s => s.status === 'fixed')?.c || 0
+  await ctx.reply(
+    `🐛 *Bug tracker* — ${openCount} abiertos · ${fixedCount} cerrados\n\n${lines}\n\n_Más: /bugs all · /bugs fixed_\n_Fijar uno: /bugfixed <id>_\n_Borrar: /bugdelete <id>_`,
+    { parse_mode: 'Markdown' }
+  )
+})
+
+bot.command(['bugfixed', 'bugfix', 'cerrarbug'], async (ctx) => {
+  const id = parseInt((ctx.message.text.match(/\d+/) || [])[0], 10)
+  if (!id) return ctx.reply('Usá: /bugfixed <id>')
+  const notes = ctx.message.text.replace(/^\/\w+(@\w+)?\s*\d+\s*/i, '').trim() || null
+  const filter = isAche(ctx) ? '' : ` AND reporter_id = ${ctx.from.id}`
+  const r = await pgQuery(
+    `UPDATE tg_bugs SET status = 'fixed', fixed_at = NOW(), notes = $1 WHERE id = $2${filter} RETURNING title, reporter_id`,
+    [notes, id]
+  )
+  if (!r?.rows?.length) return ctx.reply('No encontré ese bug (o no es tuyo).')
+  await ctx.reply(`✅ Bug #${id} marcado como *fixed*.${notes ? `\n📝 Notas: ${notes}` : ''}`, { parse_mode: 'Markdown' })
+  // Avisar al reporter si fue Ache quien lo cerró
+  const reporterId = Number(r.rows[0].reporter_id)
+  if (isAche(ctx) && reporterId !== ctx.from.id) {
+    try {
+      await ctx.api.sendMessage(reporterId, `✅ Ache cerró tu bug *#${id}* — ${r.rows[0].title.slice(0,80)}.${notes ? `\n📝 ${notes}` : ''}`, { parse_mode: 'Markdown' })
+    } catch {}
+  }
+})
+
+bot.command(['bugdelete', 'borrarbug'], async (ctx) => {
+  const id = parseInt((ctx.message.text.match(/\d+/) || [])[0], 10)
+  if (!id) return ctx.reply('Usá: /bugdelete <id>')
+  const filter = isAche(ctx) ? '' : ` AND reporter_id = ${ctx.from.id}`
+  const r = await pgQuery(`DELETE FROM tg_bugs WHERE id = $1${filter} RETURNING id`, [id])
+  if (!r?.rows?.length) return ctx.reply('No encontré ese bug.')
+  await ctx.reply(`🗑️ Bug #${id} borrado.`)
+})
+
+bot.command(['bugstats', 'estadbugs'], async (ctx) => {
+  if (!isAche(ctx)) return ctx.reply('🔒 Solo Ache.')
+  const r = await pgQuery(`SELECT severity, status, COUNT(*)::int as c FROM tg_bugs GROUP BY severity, status ORDER BY severity, status`)
+  if (!r?.rows?.length) return ctx.reply('Sin bugs registrados.')
+  const grid = {}
+  for (const row of r.rows) {
+    grid[row.severity] = grid[row.severity] || { open: 0, fixed: 0 }
+    grid[row.severity][row.status] = row.c
+  }
+  let txt = '🐛 *Stats de bugs*\n\n'
+  for (const sev of ['crítico', 'alto', 'medio', 'bajo']) {
+    if (grid[sev]) txt += `${sev === 'crítico' ? '🔴' : sev === 'alto' ? '🟠' : sev === 'medio' ? '🟡' : '🟢'} *${sev}*: ${grid[sev].open || 0} abiertos · ${grid[sev].fixed || 0} cerrados\n`
+  }
+  await ctx.reply(txt, { parse_mode: 'Markdown' })
+})
+
+// ============================================================
+// 💡 /ideas <industria> — Genera 5 ideas de startup
 
 // ============================================================
 // 💡 /ideas <industria> — Genera 5 ideas de startup
@@ -7942,6 +8191,24 @@ function detectIntent(text) {
     return { cmd: 'ejecutar', args: text.replace(/^.*?(?:ejecut[aá](?:me)?|corre|run|exec\w*)\s+/i, '').slice(0, 3000) }
   }
 
+  // ── BUG TRACKER ──
+  if (m = t.match(/\b(?:guarda(?:r)?|reporta(?:r)?|registra(?:r)?|anota(?:r)?)\s+(?:un\s+)?bug\s*[:,-]?\s*(.+)?$/i)) {
+    return { cmd: 'bug', args: (m[1] || '').slice(0, 500) }
+  }
+  if (/^bug\s+/i.test(t)) return { cmd: 'bug', args: text.replace(/^bug\s+/i, '').slice(0, 500) }
+  if (/\bmis\s+bugs\b|\bbugs\s+(?:abiertos?|pendientes?)\b|\blista\s+(?:de\s+)?bugs\b/i.test(t)) return { cmd: 'bugs', args: '' }
+  if (m = t.match(/\b(?:cerra(?:r)?|marca(?:r)?\s+como\s+fixed|arreglo|arregle)\s+(?:el\s+)?bug\s+#?(\d+)/i)) {
+    return { cmd: 'bugfixed', args: m[1] }
+  }
+  if (m = t.match(/\b(?:borra(?:r)?|elimina(?:r)?)\s+(?:el\s+)?bug\s+#?(\d+)/i)) {
+    return { cmd: 'bugdelete', args: m[1] }
+  }
+
+  // ── REVISAR CÓDIGO (reply a archivo) ──
+  if (/\b(?:revisa(?:me)?|review|analiza(?:me)?)\s+(?:este\s+|el\s+|mi\s+)?(?:c[oó]digo|archivo|file)\b/i.test(t)) {
+    return { cmd: 'coderev', args: '' }
+  }
+
   // ── /salir — despedida con humor (no kicks reales, solo respuesta) ──
   if (/\b(?:me\s+(?:quiero|voy\s+a)\s+(?:salir|ir)\s+(?:del\s+(?:grupo|chat)|de\s+(?:aqu[ií]|aca))|chao\s+a\s+todos|me\s+voy\s+(?:del\s+(?:grupo|chat)|para\s+siempre)|adi[oó]s\s+(?:a\s+todos|grupo))/i.test(t)) {
     return { cmd: 'salir', args: '' }
@@ -8301,915 +8568,1055 @@ const WEB_PAGE = `<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="Botsito V4 — bot de IA con humor negro creado por Ache. 330+ comandos. Telegram, WhatsApp y Web. IA Groq, análisis de redes, generación de imágenes, descargas TikTok/IG/YouTube, shittests, juegos, matrimonios, karma y mucho más.">
-<meta name="keywords" content="botsito, bot telegram, IA, chatbot, Ache, Groq, shit tests, descargar tiktok, analizar perfil">
-<meta name="author" content="Ache">
-<meta property="og:title" content="Botsito V4 — Bot inteligente">
-<meta property="og:description" content="330+ comandos. IA + humor + análisis + media + juegos.">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="description" content="Botsito V4 — un bot de IA en Telegram con 370+ comandos. Conversación natural, análisis de redes, descargas, código, investigación. Por Ache.">
+<meta property="og:title" content="Botsito V4 — Bot de IA en Telegram">
+<meta property="og:description" content="370+ comandos. Conversación natural, análisis profundo, agente investigador. Hecho por Ache.">
 <meta property="og:type" content="website">
 <meta property="og:image" content="https://emoji.aranja.com/static/emoji-data/img-apple-160/1f916.png">
-<title>🤖 Botsito V4 — Bot inteligente por Ache</title>
+<meta name="twitter:card" content="summary_large_image">
+<title>Botsito V4 · Bot de IA en Telegram</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🤖</text></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
   :root {
-    --primary: #00d4ff;
-    --secondary: #ff00aa;
-    --accent: #ffd700;
-    --bg-1: #0a0e27;
-    --bg-2: #0f1535;
-    --bg-3: #1a1f4e;
-    --card: rgba(255,255,255,0.04);
-    --card-hover: rgba(255,255,255,0.08);
-    --text: #e8eaff;
-    --text-dim: #a0a4c0;
-    --border: rgba(255,255,255,0.1);
+    --bg: #000000;
+    --bg-elevated: #0a0a0a;
+    --bg-card: #111111;
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --text: #fafafa;
+    --text-secondary: #a3a3a3;
+    --text-tertiary: #737373;
+    --accent: #ffffff;
+    --accent-glow: rgba(0, 212, 255, 0.6);
+    --gradient-1: linear-gradient(135deg, #00d4ff, #7c3aed);
+    --gradient-2: linear-gradient(135deg, #f59e0b, #ec4899);
+    --radius: 12px;
+    --radius-lg: 16px;
+    --radius-xl: 24px;
+    --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.5);
+    --shadow-md: 0 4px 12px -2px rgba(0, 0, 0, 0.6);
+    --shadow-lg: 0 24px 48px -12px rgba(0, 0, 0, 0.8);
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  html { scroll-behavior: smooth; }
+  html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
   body {
-    font-family: 'Inter', -apple-system, sans-serif;
-    background: var(--bg-1);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    background: var(--bg);
     color: var(--text);
     line-height: 1.6;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     overflow-x: hidden;
   }
-  /* ── Animated bg ── */
-  .bg-grad {
-    position: fixed; inset: 0; z-index: -1;
-    background:
-      radial-gradient(circle at 20% 30%, rgba(0,212,255,0.15), transparent 40%),
-      radial-gradient(circle at 80% 70%, rgba(255,0,170,0.15), transparent 40%),
-      radial-gradient(circle at 60% 10%, rgba(255,215,0,0.08), transparent 30%),
-      linear-gradient(135deg, var(--bg-1), var(--bg-2));
-    animation: bgshift 30s ease infinite;
-  }
-  @keyframes bgshift {
-    0%, 100% { background-position: 0% 0%; }
-    50% { background-position: 100% 100%; }
-  }
-  .stars {
-    position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  ::selection { background: var(--accent-glow); color: var(--bg); }
+  code, pre, .mono { font-family: 'JetBrains Mono', monospace; }
+  a { color: inherit; text-decoration: none; }
+
+  /* Subtle grid backdrop */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
     background-image:
-      radial-gradient(2px 2px at 20px 30px, white, transparent),
-      radial-gradient(2px 2px at 60px 70px, white, transparent),
-      radial-gradient(1px 1px at 50px 50px, white, transparent),
-      radial-gradient(1px 1px at 130px 80px, white, transparent),
-      radial-gradient(2px 2px at 90px 10px, white, transparent);
-    background-repeat: repeat;
-    background-size: 200px 100px;
-    opacity: 0.3;
-    animation: twinkle 4s ease-in-out infinite;
+      radial-gradient(ellipse 80% 50% at 50% -20%, rgba(0,212,255,0.12), transparent),
+      radial-gradient(ellipse 60% 50% at 80% 80%, rgba(124,58,237,0.08), transparent);
+    pointer-events: none;
+    z-index: -1;
   }
-  @keyframes twinkle { 0%, 100% { opacity: 0.3; } 50% { opacity: 0.6; } }
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(to right, rgba(255,255,255,0.02) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255,255,255,0.02) 1px, transparent 1px);
+    background-size: 60px 60px;
+    pointer-events: none;
+    z-index: -1;
+    mask-image: radial-gradient(ellipse at center, black 40%, transparent 80%);
+  }
+
+  .container { max-width: 1200px; margin: 0 auto; padding: 0 24px; }
 
   /* ── Nav ── */
   nav {
     position: sticky; top: 0; z-index: 100;
-    backdrop-filter: blur(20px);
-    background: rgba(10,14,39,0.7);
+    background: rgba(0, 0, 0, 0.6);
+    backdrop-filter: saturate(180%) blur(20px);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
     border-bottom: 1px solid var(--border);
-    padding: 15px 0;
   }
-  .nav-c {
-    max-width: 1200px; margin: 0 auto; padding: 0 20px;
-    display: flex; justify-content: space-between; align-items: center;
+  .nav-inner {
+    max-width: 1200px; margin: 0 auto; padding: 16px 24px;
+    display: flex; align-items: center; justify-content: space-between;
   }
-  .logo {
-    font-size: 1.5em; font-weight: 900;
-    background: linear-gradient(45deg, var(--primary), var(--secondary));
-    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  .brand {
     display: flex; align-items: center; gap: 10px;
+    font-weight: 700; font-size: 18px; letter-spacing: -0.02em;
   }
-  .nav-links { display: flex; gap: 25px; align-items: center; }
-  .nav-links a { color: var(--text); text-decoration: none; transition: color 0.2s; font-weight: 500; }
-  .nav-links a:hover { color: var(--primary); }
+  .brand .emoji {
+    width: 32px; height: 32px;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--gradient-1);
+    border-radius: 8px; font-size: 18px;
+  }
+  .nav-links { display: flex; gap: 32px; align-items: center; }
+  .nav-links a {
+    color: var(--text-secondary); font-size: 14px; font-weight: 500;
+    transition: color 0.15s;
+  }
+  .nav-links a:hover { color: var(--text); }
   .nav-cta {
-    background: linear-gradient(45deg, #229ED9, #0088cc);
-    color: white !important; padding: 8px 18px; border-radius: 20px;
-    text-decoration: none; font-weight: 700;
+    padding: 8px 16px; background: var(--text); color: var(--bg);
+    border-radius: 8px; font-weight: 600; font-size: 14px;
+    transition: opacity 0.15s;
   }
-  .menu-toggle { display: none; background: none; border: none; color: var(--text); font-size: 1.5em; cursor: pointer; }
+  .nav-cta:hover { opacity: 0.85; }
+  .menu-btn {
+    display: none; background: none; border: none; color: var(--text);
+    cursor: pointer; padding: 8px;
+  }
 
   /* ── Hero ── */
   .hero {
-    max-width: 1200px; margin: 0 auto; padding: 80px 20px;
+    padding: 120px 24px 80px;
     text-align: center;
+    max-width: 900px; margin: 0 auto;
+  }
+  .hero-pill {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 6px 14px; border: 1px solid var(--border-strong);
+    border-radius: 999px; font-size: 13px; color: var(--text-secondary);
+    margin-bottom: 32px; background: var(--bg-elevated);
+  }
+  .hero-pill .dot {
+    width: 6px; height: 6px; background: #10b981; border-radius: 50%;
+    box-shadow: 0 0 8px #10b981;
   }
   .hero h1 {
-    font-size: clamp(2em, 6vw, 4.5em); font-weight: 900;
-    background: linear-gradient(45deg, var(--primary), var(--secondary), var(--accent));
-    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
-    background-size: 200% 200%;
-    animation: gradient 8s ease infinite;
-    margin-bottom: 20px;
-    line-height: 1.1;
+    font-size: clamp(40px, 7vw, 72px);
+    font-weight: 800; letter-spacing: -0.04em; line-height: 1.05;
+    margin-bottom: 24px;
   }
-  @keyframes gradient { 0%, 100% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } }
+  .hero h1 .accent {
+    background: var(--gradient-1);
+    -webkit-background-clip: text; background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
   .hero p {
-    font-size: 1.3em; color: var(--text-dim); max-width: 700px; margin: 0 auto 30px;
+    font-size: clamp(16px, 2vw, 20px);
+    color: var(--text-secondary); max-width: 640px; margin: 0 auto 40px;
+    line-height: 1.6;
   }
-  .badges {
-    display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;
-    margin: 30px 0;
-  }
-  .badge {
-    background: var(--card); border: 1px solid var(--border);
-    padding: 7px 15px; border-radius: 20px; font-size: 0.9em; font-weight: 500;
-    backdrop-filter: blur(10px);
-  }
-  .badge-glow {
-    background: linear-gradient(45deg, rgba(0,212,255,0.2), rgba(255,0,170,0.2));
-    border-color: var(--primary);
-    box-shadow: 0 0 20px rgba(0,212,255,0.3);
-  }
-  .hero-ctas {
-    display: flex; gap: 15px; justify-content: center; flex-wrap: wrap;
-    margin: 40px 0;
-  }
+  .hero-actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
   .btn {
     display: inline-flex; align-items: center; gap: 8px;
-    padding: 14px 28px; border-radius: 30px; text-decoration: none;
-    font-weight: 700; font-size: 1em; transition: all 0.3s;
-    border: none; cursor: pointer;
+    padding: 12px 24px; border-radius: 10px;
+    font-weight: 600; font-size: 15px;
+    transition: all 0.15s; cursor: pointer; border: none;
+    font-family: inherit;
   }
   .btn-primary {
-    background: linear-gradient(45deg, var(--primary), #0088cc);
-    color: white; box-shadow: 0 10px 30px rgba(0,212,255,0.3);
+    background: var(--text); color: var(--bg);
   }
-  .btn-primary:hover { transform: translateY(-3px); box-shadow: 0 15px 40px rgba(0,212,255,0.5); }
+  .btn-primary:hover { opacity: 0.9; transform: translateY(-1px); }
   .btn-secondary {
-    background: rgba(255,255,255,0.05); color: var(--text);
-    border: 1px solid var(--border);
+    background: var(--bg-elevated); color: var(--text);
+    border: 1px solid var(--border-strong);
   }
-  .btn-secondary:hover { background: rgba(255,255,255,0.1); transform: translateY(-3px); }
+  .btn-secondary:hover { background: var(--bg-card); border-color: var(--text-tertiary); }
 
-  /* ── Stats grid ── */
+  /* ── Stats ── */
   .stats {
-    max-width: 1100px; margin: 60px auto; padding: 0 20px;
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    gap: 20px;
+    display: grid; grid-template-columns: repeat(4, 1fr);
+    gap: 1px; background: var(--border);
+    border: 1px solid var(--border); border-radius: var(--radius-lg);
+    overflow: hidden; max-width: 900px; margin: 80px auto 0;
   }
-  .stat-card {
-    background: var(--card); border: 1px solid var(--border);
-    border-radius: 20px; padding: 30px; text-align: center;
-    backdrop-filter: blur(10px); transition: all 0.3s;
+  .stat {
+    padding: 32px 24px; background: var(--bg);
+    text-align: center;
   }
-  .stat-card:hover { transform: translateY(-5px); border-color: var(--primary); }
-  .stat-card .num {
-    font-size: 3em; font-weight: 900; color: var(--primary);
-    line-height: 1;
+  .stat .num {
+    font-size: clamp(28px, 4vw, 40px); font-weight: 800;
+    letter-spacing: -0.03em; line-height: 1; margin-bottom: 8px;
+    font-variant-numeric: tabular-nums;
   }
-  .stat-card .label { color: var(--text-dim); margin-top: 10px; font-size: 0.95em; }
+  .stat .label {
+    font-size: 13px; color: var(--text-tertiary);
+    text-transform: uppercase; letter-spacing: 0.05em;
+  }
 
   /* ── Sections ── */
-  section.container {
-    max-width: 1200px; margin: 80px auto; padding: 0 20px;
+  section { padding: 120px 0; }
+  .section-tag {
+    display: inline-block; padding: 4px 12px;
+    background: var(--bg-elevated); border: 1px solid var(--border);
+    border-radius: 999px; font-size: 12px; font-weight: 600;
+    color: var(--text-secondary); letter-spacing: 0.02em;
+    text-transform: uppercase; margin-bottom: 16px;
   }
-  h2 {
-    font-size: 2.5em; font-weight: 900; text-align: center;
-    margin-bottom: 15px;
-    background: linear-gradient(45deg, var(--primary), var(--secondary));
-    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  .section-head { margin-bottom: 64px; text-align: center; }
+  .section-head h2 {
+    font-size: clamp(32px, 5vw, 48px); font-weight: 700;
+    letter-spacing: -0.03em; line-height: 1.1; margin-bottom: 16px;
   }
-  .section-sub {
-    text-align: center; color: var(--text-dim); margin-bottom: 50px; font-size: 1.1em;
+  .section-head p {
+    font-size: 18px; color: var(--text-secondary);
+    max-width: 600px; margin: 0 auto;
   }
 
-  /* ── Live chat ── */
-  .chat-section { padding: 60px 20px; max-width: 900px; margin: 0 auto; }
-  .chat-wrap {
-    background: var(--card); border: 1px solid var(--border);
-    border-radius: 25px; padding: 25px;
-    backdrop-filter: blur(20px); box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+  /* ── Chat demo ── */
+  .demo {
+    max-width: 700px; margin: 0 auto;
+    background: var(--bg-card); border: 1px solid var(--border);
+    border-radius: var(--radius-xl); overflow: hidden;
+    box-shadow: var(--shadow-lg);
   }
+  .demo-head {
+    padding: 16px 20px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 12px;
+    background: var(--bg-elevated);
+  }
+  .demo-avatar {
+    width: 36px; height: 36px; border-radius: 50%;
+    background: var(--gradient-1);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px;
+  }
+  .demo-meta strong { font-size: 14px; display: block; }
+  .demo-meta span { font-size: 12px; color: var(--text-tertiary); }
   .chat-box {
-    height: 450px; overflow-y: auto; padding: 15px;
-    background: rgba(0,0,0,0.2); border-radius: 15px; margin-bottom: 15px;
+    height: 380px; overflow-y: auto; padding: 20px;
     scroll-behavior: smooth;
   }
-  .chat-box::-webkit-scrollbar { width: 8px; }
-  .chat-box::-webkit-scrollbar-track { background: transparent; }
-  .chat-box::-webkit-scrollbar-thumb { background: var(--primary); border-radius: 4px; }
+  .chat-box::-webkit-scrollbar { width: 6px; }
+  .chat-box::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 3px; }
   .msg {
-    margin-bottom: 12px; padding: 12px 16px; border-radius: 15px;
-    max-width: 80%; word-wrap: break-word; animation: slideIn 0.3s ease;
+    margin-bottom: 12px; padding: 10px 14px;
+    border-radius: 14px; max-width: 80%;
+    font-size: 14px; line-height: 1.5;
+    animation: msgIn 0.3s cubic-bezier(0.16, 1, 0.3, 1);
   }
-  @keyframes slideIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  @keyframes msgIn {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: none; }
+  }
   .msg.user {
-    background: linear-gradient(135deg, var(--primary), #0088cc);
-    color: white; margin-left: auto; border-bottom-right-radius: 4px;
+    background: var(--text); color: var(--bg);
+    margin-left: auto; border-bottom-right-radius: 4px;
   }
   .msg.bot {
-    background: rgba(255,255,255,0.08); border: 1px solid var(--border);
+    background: var(--bg-elevated); border: 1px solid var(--border);
     border-bottom-left-radius: 4px;
   }
-  .msg.error { border-color: #ff6b6b; color: #ff9999; }
-  .input-row { display: flex; gap: 10px; }
-  .input-row input {
-    flex: 1; padding: 14px 18px; border-radius: 25px;
-    border: 1px solid var(--border); background: rgba(0,0,0,0.3);
-    color: var(--text); font-size: 1em; outline: none;
-    transition: border-color 0.2s;
+  .msg.bot.error { border-color: rgba(239, 68, 68, 0.3); color: #fca5a5; }
+  .demo-input {
+    padding: 16px; border-top: 1px solid var(--border);
+    display: flex; gap: 8px; background: var(--bg-elevated);
   }
-  .input-row input:focus { border-color: var(--primary); }
-  .input-row button {
-    padding: 14px 25px; border-radius: 25px; border: none;
-    background: linear-gradient(45deg, var(--primary), #0088cc);
-    color: white; font-weight: 700; cursor: pointer; transition: all 0.2s;
+  .demo-input input {
+    flex: 1; padding: 10px 14px; border-radius: 8px;
+    background: var(--bg); border: 1px solid var(--border);
+    color: var(--text); font-size: 14px; font-family: inherit;
+    outline: none; transition: border-color 0.15s;
   }
-  .input-row button:hover { transform: scale(1.05); }
-  .input-row button:disabled { opacity: 0.5; cursor: not-allowed; }
-  .typing span { display: inline-block; animation: blink 1.4s infinite both; font-size: 1.5em; }
+  .demo-input input:focus { border-color: var(--text-tertiary); }
+  .demo-input button {
+    padding: 10px 18px; background: var(--text); color: var(--bg);
+    border: none; border-radius: 8px; font-weight: 600; font-size: 14px;
+    cursor: pointer; font-family: inherit;
+  }
+  .demo-input button:disabled { opacity: 0.4; cursor: not-allowed; }
+  .suggested {
+    display: flex; gap: 6px; flex-wrap: wrap; padding: 0 20px 12px;
+  }
+  .suggested-chip {
+    padding: 6px 10px; font-size: 12px;
+    background: var(--bg-elevated); border: 1px solid var(--border);
+    border-radius: 999px; cursor: pointer; color: var(--text-secondary);
+    transition: all 0.15s;
+  }
+  .suggested-chip:hover { background: var(--bg-card); color: var(--text); border-color: var(--border-strong); }
+  .typing { display: inline-flex; gap: 3px; padding: 8px 0; }
+  .typing span {
+    width: 6px; height: 6px; background: var(--text-tertiary);
+    border-radius: 50%; animation: blink 1.4s infinite both;
+  }
   .typing span:nth-child(2) { animation-delay: 0.2s; }
   .typing span:nth-child(3) { animation-delay: 0.4s; }
-  @keyframes blink { 0%, 80%, 100% { opacity: 0.3; } 40% { opacity: 1; } }
-  .suggested {
-    display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px;
-  }
-  .suggested button {
-    background: rgba(255,255,255,0.05); border: 1px solid var(--border);
-    color: var(--text); padding: 6px 14px; border-radius: 15px;
-    cursor: pointer; font-size: 0.85em; transition: all 0.2s;
-  }
-  .suggested button:hover { background: var(--primary); color: var(--bg-1); border-color: var(--primary); }
+  @keyframes blink { 0%, 60%, 100% { opacity: 0.3; } 30% { opacity: 1; } }
 
-  /* ── Features grid ── */
-  .features {
+  /* ── Features ── */
+  .features-grid {
     display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-    gap: 25px;
+    gap: 1px; background: var(--border);
+    border: 1px solid var(--border); border-radius: var(--radius-lg);
+    overflow: hidden;
   }
   .feature {
-    background: var(--card); border: 1px solid var(--border);
-    border-radius: 20px; padding: 30px;
-    backdrop-filter: blur(10px); transition: all 0.3s;
-    position: relative; overflow: hidden;
+    padding: 32px 24px; background: var(--bg);
+    transition: background 0.2s;
   }
-  .feature::before {
-    content: ''; position: absolute; inset: 0; border-radius: 20px;
-    padding: 1px; background: linear-gradient(135deg, var(--primary), var(--secondary));
-    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-    -webkit-mask-composite: xor; mask-composite: exclude;
-    opacity: 0; transition: opacity 0.3s;
+  .feature:hover { background: var(--bg-elevated); }
+  .feature .icon {
+    width: 40px; height: 40px;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--bg-elevated); border: 1px solid var(--border);
+    border-radius: 10px; font-size: 20px; margin-bottom: 16px;
   }
-  .feature:hover::before { opacity: 1; }
-  .feature:hover { transform: translateY(-8px); background: var(--card-hover); }
-  .feature .icon { font-size: 2.5em; margin-bottom: 15px; display: block; }
-  .feature h3 { font-size: 1.3em; margin-bottom: 10px; color: var(--primary); }
-  .feature p { color: var(--text-dim); font-size: 0.95em; }
-  .feature .cmd-list {
-    margin-top: 15px; padding: 10px; background: rgba(0,0,0,0.3); border-radius: 10px;
-    font-family: 'Courier New', monospace; font-size: 0.85em; color: var(--accent);
+  .feature h3 {
+    font-size: 17px; font-weight: 600;
+    margin-bottom: 8px; letter-spacing: -0.01em;
+  }
+  .feature p {
+    font-size: 14px; color: var(--text-secondary);
+    line-height: 1.55; margin-bottom: 14px;
+  }
+  .feature .tags {
+    display: flex; flex-wrap: wrap; gap: 4px;
+  }
+  .feature .tag {
+    font-family: 'JetBrains Mono', monospace; font-size: 11px;
+    padding: 2px 8px; background: var(--bg-elevated);
+    border: 1px solid var(--border); border-radius: 4px;
+    color: var(--text-secondary);
   }
 
-  /* ── Commands explorer ── */
-  .cmd-explorer {
-    background: var(--card); border: 1px solid var(--border);
-    border-radius: 20px; padding: 30px;
-    backdrop-filter: blur(10px);
+  /* ── Command explorer ── */
+  .cmd-card {
+    background: var(--bg-card); border: 1px solid var(--border);
+    border-radius: var(--radius-xl); padding: 24px;
+    max-width: 900px; margin: 0 auto;
   }
   .cmd-search {
-    width: 100%; padding: 14px 20px; border-radius: 12px;
-    border: 1px solid var(--border); background: rgba(0,0,0,0.3);
-    color: var(--text); font-size: 1em; outline: none; margin-bottom: 20px;
+    width: 100%; padding: 14px 16px;
+    background: var(--bg); border: 1px solid var(--border);
+    border-radius: 10px; color: var(--text); font-size: 15px;
+    outline: none; font-family: inherit; margin-bottom: 16px;
+    transition: border-color 0.15s;
   }
-  .cmd-search:focus { border-color: var(--primary); }
-  .cmd-tabs {
-    display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px;
-  }
+  .cmd-search:focus { border-color: var(--text-tertiary); }
+  .cmd-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
   .cmd-tab {
-    background: rgba(255,255,255,0.05); border: 1px solid var(--border);
-    color: var(--text-dim); padding: 8px 16px; border-radius: 18px;
-    cursor: pointer; font-size: 0.85em; transition: all 0.2s;
+    padding: 6px 12px; background: var(--bg);
+    border: 1px solid var(--border); border-radius: 999px;
+    font-size: 13px; color: var(--text-secondary);
+    cursor: pointer; transition: all 0.15s;
+    font-family: inherit;
   }
-  .cmd-tab:hover, .cmd-tab.active {
-    background: var(--primary); color: var(--bg-1); border-color: var(--primary);
+  .cmd-tab:hover { color: var(--text); }
+  .cmd-tab.active {
+    background: var(--text); color: var(--bg); border-color: var(--text);
   }
-  .cmd-list-area {
-    max-height: 400px; overflow-y: auto; padding: 5px;
-  }
+  .cmd-list { max-height: 480px; overflow-y: auto; }
+  .cmd-list::-webkit-scrollbar { width: 6px; }
+  .cmd-list::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 3px; }
   .cmd-item {
-    padding: 10px 15px; margin-bottom: 5px; border-radius: 8px;
-    border-left: 3px solid var(--primary);
-    background: rgba(255,255,255,0.03);
-    transition: all 0.2s;
+    padding: 12px 16px; border-radius: 8px;
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; transition: background 0.15s;
   }
-  .cmd-item:hover { background: rgba(0,212,255,0.1); transform: translateX(5px); }
-  .cmd-item .name { font-family: 'Courier New', monospace; color: var(--accent); font-weight: 700; }
-  .cmd-item .desc { color: var(--text-dim); font-size: 0.9em; margin-top: 3px; }
-
-  /* ── About ── */
-  .about-grid {
-    display: grid; grid-template-columns: 1fr 1fr; gap: 60px; align-items: center;
+  .cmd-item:hover { background: var(--bg-elevated); }
+  .cmd-item code {
+    font-size: 14px; color: var(--text);
+    background: var(--bg-elevated); padding: 3px 8px;
+    border-radius: 6px; border: 1px solid var(--border);
+    white-space: nowrap;
   }
-  .about-grid .img-box {
-    background: linear-gradient(135deg, var(--primary), var(--secondary));
-    border-radius: 20px; padding: 60px; text-align: center;
-    font-size: 8em;
-  }
-  .about-grid h2 { text-align: left; }
-  .about-grid ul { list-style: none; padding: 0; }
-  .about-grid li {
-    padding: 10px 0; padding-left: 30px; position: relative;
-  }
-  .about-grid li::before {
-    content: '✓'; position: absolute; left: 0; color: var(--primary);
-    font-weight: 900; font-size: 1.3em;
+  .cmd-item span {
+    font-size: 13px; color: var(--text-secondary); text-align: right;
   }
 
-  /* ── Tech stack ── */
-  .tech-grid {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-    gap: 20px;
+  /* ── Pricing ── */
+  .pricing {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 16px; max-width: 1000px; margin: 0 auto;
   }
-  .tech-item {
-    background: var(--card); border: 1px solid var(--border);
-    border-radius: 15px; padding: 25px; text-align: center;
-    transition: all 0.3s;
+  .price-card {
+    background: var(--bg-card); border: 1px solid var(--border);
+    border-radius: var(--radius-lg); padding: 28px;
+    position: relative; transition: all 0.2s;
   }
-  .tech-item:hover { transform: translateY(-5px); border-color: var(--primary); }
-  .tech-item .tech-icon { font-size: 2.5em; margin-bottom: 10px; }
-  .tech-item .tech-name { font-weight: 700; color: var(--primary); }
-  .tech-item .tech-desc { color: var(--text-dim); font-size: 0.85em; margin-top: 5px; }
+  .price-card:hover { border-color: var(--border-strong); transform: translateY(-2px); }
+  .price-card.featured {
+    border-color: rgba(0, 212, 255, 0.4);
+    background: linear-gradient(180deg, rgba(0,212,255,0.04), var(--bg-card));
+  }
+  .price-card.featured::before {
+    content: 'Popular'; position: absolute; top: -10px; right: 20px;
+    padding: 4px 10px; background: var(--gradient-1); color: var(--bg);
+    border-radius: 999px; font-size: 11px; font-weight: 700;
+    letter-spacing: 0.05em; text-transform: uppercase;
+  }
+  .price-card h3 {
+    font-size: 14px; color: var(--text-secondary);
+    font-weight: 500; margin-bottom: 8px;
+    text-transform: uppercase; letter-spacing: 0.05em;
+  }
+  .price-card .price {
+    font-size: 40px; font-weight: 800;
+    letter-spacing: -0.03em; margin-bottom: 4px;
+  }
+  .price-card .tokens {
+    font-size: 14px; color: var(--text-secondary);
+    margin-bottom: 16px;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .price-card ul { list-style: none; padding: 0; margin-bottom: 20px; }
+  .price-card li {
+    padding: 6px 0; font-size: 14px; color: var(--text-secondary);
+    display: flex; align-items: center; gap: 8px;
+  }
+  .price-card li::before {
+    content: ''; width: 14px; height: 14px;
+    background: var(--gradient-1); border-radius: 50%;
+    flex-shrink: 0;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='currentColor' d='M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z'/%3E%3C/svg%3E") center/contain no-repeat;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='currentColor' d='M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z'/%3E%3C/svg%3E") center/contain no-repeat;
+  }
 
   /* ── FAQ ── */
-  .faq-list { max-width: 800px; margin: 0 auto; }
+  .faq-list { max-width: 720px; margin: 0 auto; }
   .faq-item {
-    background: var(--card); border: 1px solid var(--border);
-    border-radius: 15px; margin-bottom: 12px; overflow: hidden;
+    border-bottom: 1px solid var(--border);
+    transition: all 0.2s;
   }
+  .faq-item:first-child { border-top: 1px solid var(--border); }
   .faq-q {
-    padding: 20px 25px; cursor: pointer; font-weight: 700;
-    display: flex; justify-content: space-between; align-items: center;
-    user-select: none;
+    padding: 20px 0; cursor: pointer;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 16px; font-weight: 500; user-select: none;
   }
-  .faq-q::after { content: '+'; font-size: 1.5em; transition: transform 0.3s; }
-  .faq-item.open .faq-q::after { transform: rotate(45deg); }
+  .faq-q::after {
+    content: ''; width: 14px; height: 14px;
+    background: currentColor;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='currentColor' d='M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z'/%3E%3C/svg%3E") center/contain no-repeat;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='currentColor' d='M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z'/%3E%3C/svg%3E") center/contain no-repeat;
+    transition: transform 0.2s; opacity: 0.6;
+  }
+  .faq-item.open .faq-q::after { transform: rotate(180deg); }
   .faq-a {
-    max-height: 0; overflow: hidden; transition: max-height 0.3s ease;
-    padding: 0 25px;
+    max-height: 0; overflow: hidden;
+    transition: max-height 0.3s, padding 0.3s;
   }
-  .faq-item.open .faq-a { max-height: 300px; padding: 0 25px 20px; }
+  .faq-item.open .faq-a { max-height: 400px; padding-bottom: 20px; }
+  .faq-a p { font-size: 15px; color: var(--text-secondary); line-height: 1.7; }
+  .faq-a code {
+    font-size: 13px; background: var(--bg-elevated);
+    padding: 2px 6px; border-radius: 4px; border: 1px solid var(--border);
+  }
+
+  /* ── CTA ── */
+  .cta-block {
+    background: var(--bg-card); border: 1px solid var(--border);
+    border-radius: var(--radius-xl); padding: 64px 24px;
+    text-align: center; max-width: 800px; margin: 0 auto;
+    position: relative; overflow: hidden;
+  }
+  .cta-block::before {
+    content: ''; position: absolute; inset: -1px;
+    background: var(--gradient-1); opacity: 0.05;
+    z-index: 0;
+  }
+  .cta-block > * { position: relative; z-index: 1; }
+  .cta-block h2 {
+    font-size: clamp(32px, 4vw, 44px); font-weight: 700;
+    letter-spacing: -0.03em; margin-bottom: 16px;
+  }
+  .cta-block p {
+    font-size: 17px; color: var(--text-secondary);
+    margin-bottom: 32px;
+  }
 
   /* ── Footer ── */
   footer {
-    background: var(--bg-2); border-top: 1px solid var(--border);
-    padding: 60px 20px 30px; margin-top: 80px;
+    border-top: 1px solid var(--border);
+    padding: 64px 0 32px; margin-top: 80px;
   }
-  .footer-c {
-    max-width: 1200px; margin: 0 auto;
-    display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 40px;
+  .footer-grid {
+    display: grid; grid-template-columns: 2fr 1fr 1fr 1fr;
+    gap: 48px; margin-bottom: 48px;
   }
-  .footer-c h4 { color: var(--primary); margin-bottom: 15px; }
-  .footer-c ul { list-style: none; padding: 0; }
-  .footer-c li { padding: 5px 0; }
-  .footer-c a { color: var(--text-dim); text-decoration: none; transition: color 0.2s; }
-  .footer-c a:hover { color: var(--primary); }
+  .footer-grid h4 {
+    font-size: 13px; font-weight: 600;
+    text-transform: uppercase; letter-spacing: 0.05em;
+    color: var(--text); margin-bottom: 16px;
+  }
+  .footer-grid ul { list-style: none; padding: 0; }
+  .footer-grid li { padding: 4px 0; }
+  .footer-grid a {
+    font-size: 14px; color: var(--text-secondary);
+    transition: color 0.15s;
+  }
+  .footer-grid a:hover { color: var(--text); }
+  .footer-brand { max-width: 320px; }
+  .footer-brand p {
+    font-size: 14px; color: var(--text-secondary); margin-top: 12px;
+  }
   .footer-bottom {
-    max-width: 1200px; margin: 40px auto 0; padding-top: 30px;
-    border-top: 1px solid var(--border); text-align: center; color: var(--text-dim); font-size: 0.9em;
+    border-top: 1px solid var(--border);
+    padding-top: 24px; text-align: center;
+    font-size: 13px; color: var(--text-tertiary);
   }
 
   /* ── Mobile ── */
-  @media (max-width: 768px) {
+  @media (max-width: 900px) {
+    .stats { grid-template-columns: repeat(2, 1fr); }
+    .footer-grid { grid-template-columns: 1fr 1fr; gap: 32px; }
+    .footer-brand { grid-column: 1 / -1; }
+  }
+  @media (max-width: 700px) {
     .nav-links { display: none; }
-    .menu-toggle { display: block; }
+    .menu-btn { display: block; }
     .nav-links.open {
-      display: flex; flex-direction: column;
-      position: absolute; top: 60px; left: 0; right: 0;
-      background: var(--bg-2); padding: 20px;
+      display: flex; flex-direction: column; gap: 16px;
+      position: absolute; top: 100%; left: 0; right: 0;
+      background: var(--bg-elevated); padding: 24px;
       border-bottom: 1px solid var(--border);
     }
-    .about-grid { grid-template-columns: 1fr; }
-    .footer-c { grid-template-columns: 1fr; gap: 30px; }
-    .hero h1 { font-size: 2.5em; }
+    .hero { padding: 80px 24px 60px; }
+    section { padding: 80px 0; }
+    .demo { margin: 0 -8px; }
   }
 
-  /* ── Animate on scroll ── */
-  .reveal { opacity: 0; transform: translateY(30px); transition: all 0.8s ease; }
+  /* Reveal animation */
+  .reveal { opacity: 0; transform: translateY(20px); transition: opacity 0.6s, transform 0.6s; }
   .reveal.show { opacity: 1; transform: none; }
-
-  /* ── Code blocks ── */
-  code, pre {
-    background: rgba(0,0,0,0.4); border-radius: 6px;
-    padding: 2px 8px; font-family: 'Courier New', monospace;
-    color: var(--accent); font-size: 0.9em;
-  }
-
-  /* Scroll to top */
-  .scroll-top {
-    position: fixed; bottom: 30px; right: 30px; z-index: 100;
-    width: 50px; height: 50px; border-radius: 50%;
-    background: var(--primary); color: var(--bg-1);
-    border: none; cursor: pointer; font-size: 1.5em; font-weight: 900;
-    opacity: 0; pointer-events: none; transition: opacity 0.3s;
-    box-shadow: 0 10px 30px rgba(0,212,255,0.3);
-  }
-  .scroll-top.show { opacity: 1; pointer-events: auto; }
 </style>
 </head>
 <body>
-<div class="bg-grad"></div>
-<div class="stars"></div>
 
-<!-- NAV -->
 <nav>
-  <div class="nav-c">
-    <a href="#" class="logo">🤖 Botsito V4</a>
-    <button class="menu-toggle" onclick="toggleMenu()">☰</button>
+  <div class="nav-inner">
+    <a href="/" class="brand">
+      <div class="emoji">🤖</div>
+      <span>Botsito V4</span>
+    </a>
+    <button class="menu-btn" onclick="toggleMenu()" aria-label="Menu">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+    </button>
     <div class="nav-links" id="navLinks">
-      <a href="#chat">Chat Demo</a>
+      <a href="#demo">Demo</a>
       <a href="#features">Features</a>
       <a href="#commands">Comandos</a>
-      <a href="#about">Sobre</a>
+      <a href="#pricing">Tokens</a>
       <a href="#faq">FAQ</a>
-      <a href="https://t.me/Botsito_V4_Ache_bot" class="nav-cta" target="_blank">📲 Abrir bot</a>
+      <a href="https://t.me/Botsito_V4_Ache_bot" class="nav-cta">Abrir bot →</a>
     </div>
   </div>
 </nav>
 
-<!-- HERO -->
 <header class="hero">
-  <div class="badges reveal">
-    <span class="badge badge-glow">⚡ 330+ comandos</span>
-    <span class="badge">🇨🇴 Hecho en Colombia</span>
-    <span class="badge">🤖 IA Groq</span>
+  <div class="hero-pill">
+    <span class="dot"></span>
+    <span>Online · 370+ comandos</span>
   </div>
-  <h1 class="reveal">Botsito V4</h1>
-  <p class="reveal">Un bot inteligente que te va a sorprender. Conversación con IA, análisis de redes, descargas, juegos, shittests, generación de imágenes y código. Todo con humor negro y sin filtros.</p>
-  <div class="hero-ctas reveal">
-    <a href="https://t.me/Botsito_V4_Ache_bot" class="btn btn-primary" target="_blank">
-      🚀 Abrir en Telegram
+  <h1>
+    Un bot que <span class="accent">entiende</span><br>
+    lo que querés decir.
+  </h1>
+  <p>
+    Botsito V4 es un asistente de IA en Telegram que conversa en español natural,
+    investiga, analiza archivos, ejecuta código y mucho más. Sin formularios, sin fricción.
+  </p>
+  <div class="hero-actions">
+    <a href="https://t.me/Botsito_V4_Ache_bot" class="btn btn-primary">
+      Abrir en Telegram
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
     </a>
-    <a href="#chat" class="btn btn-secondary">💬 Probarlo aquí</a>
+    <a href="#demo" class="btn btn-secondary">Probarlo acá</a>
   </div>
 </header>
 
-<!-- STATS -->
-<div class="stats">
-  <div class="stat-card reveal"><div class="num" data-target="330">0</div><div class="label">Comandos</div></div>
-  <div class="stat-card reveal"><div class="num" data-target="484">0</div><div class="label">Shit tests</div></div>
-  <div class="stat-card reveal"><div class="num" data-target="99">0</div><div class="label">% cobertura !</div></div>
-  <div class="stat-card reveal"><div class="num" data-target="24">0</div><div class="label">/7 online</div></div>
+<div class="container">
+  <div class="stats">
+    <div class="stat"><div class="num" data-target="370">0</div><div class="label">Comandos</div></div>
+    <div class="stat"><div class="num" data-target="484">0</div><div class="label">Shit tests</div></div>
+    <div class="stat"><div class="num" data-target="99">0</div><div class="label">% en español</div></div>
+    <div class="stat"><div class="num" data-target="24">0</div><div class="label">/7 disponible</div></div>
+  </div>
 </div>
 
-<!-- CHAT DEMO -->
-<section id="chat" class="chat-section reveal">
-  <h2>💬 Probalo en vivo</h2>
-  <p class="section-sub">Hablá con Botsito acá mismo. Sin registrarte. Sin instalar nada.</p>
-  <div class="chat-wrap">
-    <div class="chat-box" id="chatBox">
-      <div class="msg bot">¡Hola! Soy Botsito V4. Hacéme una pregunta o probá una de las sugerencias 👇</div>
+<section id="demo">
+  <div class="container">
+    <div class="section-head reveal">
+      <div class="section-tag">Demo en vivo</div>
+      <h2>Probalo sin instalar nada</h2>
+      <p>Hablale en español natural. Sin formularios. Sin registro.</p>
     </div>
-    <div class="suggested">
-      <button onclick="sendSuggested('Dame un chiste')">Dame un chiste</button>
-      <button onclick="sendSuggested('Qué podés hacer?')">¿Qué podés hacer?</button>
-      <button onclick="sendSuggested('Quién te creó?')">¿Quién te creó?</button>
-      <button onclick="sendSuggested('Recomendame una peli de terror')">Película de terror</button>
-      <button onclick="sendSuggested('Cuánto vale el Bitcoin?')">Precio BTC</button>
-    </div>
-    <div class="input-row" style="margin-top: 15px;">
-      <input type="text" id="chatInput" placeholder="Escribí tu mensaje..." autocomplete="off">
-      <button id="sendBtn" onclick="sendMessage()">Enviar</button>
-    </div>
-  </div>
-</section>
-
-<!-- FEATURES -->
-<section id="features" class="container reveal">
-  <h2>⚡ Qué puede hacer</h2>
-  <p class="section-sub">Más de 330 comandos. Estos son los TOP highlights:</p>
-  <div class="features">
-    <div class="feature reveal">
-      <span class="icon">🎯</span>
-      <h3>Shit Tests con IA</h3>
-      <p>484 escenarios reales de situaciones sociales (frame, dominancia, presión, etc). La IA califica tu respuesta 1-10 con análisis profesional.</p>
-      <div class="cmd-list">/shitest · /shitest skip · /shitest stats</div>
-    </div>
-    <div class="feature reveal">
-      <span class="icon">📚</span>
-      <h3>Resuelve tareas</h3>
-      <p>Mandale foto de tu tarea (ejercicio mate, química, redacción) o el PDF entero, y te lo resuelve paso a paso.</p>
-      <div class="cmd-list">/tarea · /indexar · /preguntar</div>
-    </div>
-    <div class="feature reveal">
-      <span class="icon">🎵</span>
-      <h3>Descargas TikTok/IG/YT</h3>
-      <p>Pegale cualquier link de TikTok, Instagram, YouTube, Twitter, Reddit, Facebook y te baja el video sin marca de agua.</p>
-      <div class="cmd-list">/descargar · /play · /transcribirvideo</div>
-    </div>
-    <div class="feature reveal">
-      <span class="icon">🔍</span>
-      <h3>Análisis de perfiles</h3>
-      <p>Pegale perfil de TikTok o Instagram y te analiza la vibe completa: lo bueno, lo malo, qué proyecta.</p>
-      <div class="cmd-list">/analizarperfil · /analizarcompartidos</div>
-    </div>
-    <div class="feature reveal">
-      <span class="icon">🎨</span>
-      <h3>Imágenes con IA</h3>
-      <p>Generá imágenes con prompt, convertí fotos a anime, restaurá fotos viejas, remové fondo, upscale 2x, coloreá B&W.</p>
-      <div class="cmd-list">/imagen · /face2anime · /removebg · /upscale</div>
-    </div>
-    <div class="feature reveal">
-      <span class="icon">🎮</span>
-      <h3>Juegos y economía</h3>
-      <p>Trivia, ahorcado, número, ppt, acertijos, blackjack. Sistema de karma, tienda con items, apuestas grupales, misiones diarias.</p>
-      <div class="cmd-list">/trivia · /ahorcado · /tienda · /apostar</div>
-    </div>
-    <div class="feature reveal">
-      <span class="icon">💍</span>
-      <h3>Sistema social</h3>
-      <p>Matrimonios, divorcios, alianzas, hijos random. Interacciones (abrazar, besar, etc). Karma, niveles, badges.</p>
-      <div class="cmd-list">/casarse · /aliarse · /abrazar · /karma</div>
-    </div>
-    <div class="feature reveal">
-      <span class="icon">🛡️</span>
-      <h3>Moderación con IA</h3>
-      <p>Detecta NSFW, gore, drogas, armas en fotos automáticamente. Anti-link, anti-flood, slow mode, warnings, kick/ban.</p>
-      <div class="cmd-list">/modnsfw · /antilink · /warn · /kick</div>
-    </div>
-    <div class="feature reveal">
-      <span class="icon">🎙️</span>
-      <h3>Audio & TTS</h3>
-      <p>Transcribe notas de voz. Genera voz a partir de texto. Efectos de voz (grave, agudo, robot, eco). Podcast con IA.</p>
-      <div class="cmd-list">/transcribir · /voz · /efectovoz · /podcast</div>
-    </div>
-    <div class="feature reveal">
-      <span class="icon">💰</span>
-      <h3>Crypto</h3>
-      <p>Precio de cualquier cripto en USD/COP/EUR. Balance de wallets ETH/SOL. Info de colecciones NFT.</p>
-      <div class="cmd-list">/precio btc · /wallet 0x... · /nft</div>
-    </div>
-    <div class="feature reveal">
-      <span class="icon">🧠</span>
-      <h3>Análisis profundo</h3>
-      <p>Personalidad por mensajes. Animal espiritual. Casa de Hogwarts. Edad biológica. Tarot. Numerología. Predicción futura.</p>
-      <div class="cmd-list">/analizar · /tarot · /futureself · /relojcorporal</div>
-    </div>
-    <div class="feature reveal">
-      <span class="icon">🌐</span>
-      <h3>Web & desarrollo</h3>
-      <p>Generá landing pages completas (HTML+CSS+JS+README+guía deploy) como ZIP. Code review. Resumen de URLs. QR codes.</p>
-      <div class="cmd-list">/landing · /coderev · /summarize_url · /qr</div>
-    </div>
-  </div>
-</section>
-
-<!-- COMMANDS EXPLORER -->
-<section id="commands" class="container reveal">
-  <h2>📋 Explorá todos los comandos</h2>
-  <p class="section-sub">Buscá por categoría o palabra clave. Total: 330+</p>
-  <div class="cmd-explorer">
-    <input type="text" class="cmd-search" id="cmdSearch" placeholder="🔍 Buscar comando..." oninput="filterCommands()">
-    <div class="cmd-tabs">
-      <div class="cmd-tab active" data-cat="all" onclick="filterCat('all')">Todos</div>
-      <div class="cmd-tab" data-cat="ia" onclick="filterCat('ia')">🤖 IA</div>
-      <div class="cmd-tab" data-cat="media" onclick="filterCat('media')">🎵 Media</div>
-      <div class="cmd-tab" data-cat="juegos" onclick="filterCat('juegos')">🎮 Juegos</div>
-      <div class="cmd-tab" data-cat="social" onclick="filterCat('social')">💞 Social</div>
-      <div class="cmd-tab" data-cat="admin" onclick="filterCat('admin')">🛡️ Admin</div>
-      <div class="cmd-tab" data-cat="utilidades" onclick="filterCat('utilidades')">🛠 Utils</div>
-    </div>
-    <div class="cmd-list-area" id="cmdListArea"></div>
-  </div>
-</section>
-
-<!-- ABOUT -->
-<section id="about" class="container reveal">
-  <div class="about-grid">
-    <div>
-      <h2 style="text-align: left;">Sobre el proyecto</h2>
-      <p style="font-size: 1.1em; color: var(--text-dim); margin: 20px 0;">
-        Botsito V4 es un bot personal hecho por <strong style="color: var(--primary);">Ache</strong> (Juan Carlos), un estudiante de ingeniería de Cali, Colombia.
-      </p>
-      <ul>
-        <li>Empezó como bot de WhatsApp con stickers y comandos básicos</li>
-        <li>Evolucionó a +330 comandos con IA (Groq), memoria persistente (Postgres)</li>
-        <li>Disponible en Telegram, WhatsApp y Web</li>
-        <li>Open source en GitHub</li>
-        <li>Sin tracking, sin ads, sin BS</li>
-        <li>Conversación natural con detección de intent en español</li>
-      </ul>
-    </div>
-    <div class="img-box">🤖</div>
-  </div>
-</section>
-
-<!-- TECH STACK -->
-<section class="container reveal">
-  <h2>🔧 Tech stack</h2>
-  <p class="section-sub">Tecnologías que hacen funcionar a Botsito</p>
-  <div class="tech-grid">
-    <div class="tech-item"><div class="tech-icon">⚡</div><div class="tech-name">Node.js</div><div class="tech-desc">Runtime</div></div>
-    <div class="tech-item"><div class="tech-icon">🦅</div><div class="tech-name">grammy</div><div class="tech-desc">Telegram framework</div></div>
-    <div class="tech-item"><div class="tech-icon">🧠</div><div class="tech-name">Groq</div><div class="tech-desc">IA Llama-3.3/4</div></div>
-    <div class="tech-item"><div class="tech-icon">🗄️</div><div class="tech-name">Postgres</div><div class="tech-desc">DB persistente</div></div>
-    <div class="tech-item"><div class="tech-icon">🎙️</div><div class="tech-name">Whisper</div><div class="tech-desc">Speech-to-text</div></div>
-    <div class="tech-item"><div class="tech-icon">📥</div><div class="tech-name">yt-dlp</div><div class="tech-desc">Descargas sociales</div></div>
-    <div class="tech-item"><div class="tech-icon">🖼️</div><div class="tech-name">sharp</div><div class="tech-desc">Image processing</div></div>
-    <div class="tech-item"><div class="tech-icon">🎬</div><div class="tech-name">ffmpeg</div><div class="tech-desc">Audio/video</div></div>
-    <div class="tech-item"><div class="tech-icon">🚂</div><div class="tech-name">Railway</div><div class="tech-desc">Deployment</div></div>
-    <div class="tech-item"><div class="tech-icon">🎨</div><div class="tech-name">Pollinations</div><div class="tech-desc">Image generation</div></div>
-  </div>
-</section>
-
-<!-- FAQ -->
-<section id="faq" class="container reveal">
-  <h2>❓ Preguntas frecuentes</h2>
-  <div class="faq-list">
-    <div class="faq-item">
-      <div class="faq-q" onclick="toggleFaq(this)">¿Es gratis usar el bot?</div>
-      <div class="faq-a"><p>Sí, totalmente gratis. Sin ads, sin suscripciones, sin recolección de datos personales para venderlos.</p></div>
-    </div>
-    <div class="faq-item">
-      <div class="faq-q" onclick="toggleFaq(this)">¿Cómo lo agrego a mi grupo de Telegram?</div>
-      <div class="faq-a"><p>Buscá <code>@Botsito_V4_Ache_bot</code> en Telegram. Abrí su perfil → "Add to group or channel" → seleccioná el grupo. Para grupo nuevo, creá el grupo primero, después agregalo desde "Add Members" con el @ exacto.</p></div>
-    </div>
-    <div class="faq-item">
-      <div class="faq-q" onclick="toggleFaq(this)">¿Necesito ser admin del grupo para usarlo?</div>
-      <div class="faq-a"><p>No. Cualquier user puede usar comandos normales. Los comandos de moderación (/kick, /ban, /antilink, etc) sí requieren ser admin, y el bot necesita permisos para borrar/expulsar.</p></div>
-    </div>
-    <div class="faq-item">
-      <div class="faq-q" onclick="toggleFaq(this)">¿El bot recolecta mis mensajes?</div>
-      <div class="faq-a"><p>Sí, los mensajes del chat se guardan en una DB Postgres para que el bot pueda hacer cosas como <code>/quien</code>, <code>/stats</code>, <code>/resumen</code>, etc. Esa data es solo accesible al creador (Ache) y nunca se vende ni comparte. Podés borrar tu data con <code>/reset</code>.</p></div>
-    </div>
-    <div class="faq-item">
-      <div class="faq-q" onclick="toggleFaq(this)">¿Puedo usarlo sin Telegram?</div>
-      <div class="faq-a"><p>Sí, podés chatear con la IA directo en esta web (sección de arriba). Pero la mayoría de comandos (descargas, juegos, análisis profundo) son exclusivos de Telegram.</p></div>
-    </div>
-    <div class="faq-item">
-      <div class="faq-q" onclick="toggleFaq(this)">¿Cómo funciona el "modo intent"?</div>
-      <div class="faq-a"><p>El bot reconoce lenguaje natural. En lugar de escribir <code>/play despacito</code>, podés escribir <code>! ponme la canción de despacito</code> o mandar un audio diciendo <em>"botsito, dame un chiste en audio"</em>. Reconoce ~120 patrones distintos.</p></div>
-    </div>
-    <div class="faq-item">
-      <div class="faq-q" onclick="toggleFaq(this)">¿Es open source?</div>
-      <div class="faq-a"><p>El código está en <a href="https://github.com/juancarlos-33/botsito" target="_blank" style="color: var(--primary);">github.com/juancarlos-33/botsito</a>. También podés pedirle al bot directo: <code>/codigo</code> para el TXT, <code>/codigo pdf</code> o <code>/codigo word</code> para versión formateada.</p></div>
-    </div>
-    <div class="faq-item">
-      <div class="faq-q" onclick="toggleFaq(this)">¿Por qué Ache lo creó?</div>
-      <div class="faq-a"><p>Empezó como proyecto personal de aprender programación. Se fue volviendo cada vez más grande hasta tener +330 comandos. Es un side project, no un negocio. Si te gusta, mencionalo a tus amigos.</p></div>
-    </div>
-  </div>
-</section>
-
-<!-- FOOTER -->
-<footer>
-  <div class="footer-c">
-    <div>
-      <div class="logo">🤖 Botsito V4</div>
-      <p style="color: var(--text-dim); margin: 15px 0;">Bot inteligente con humor negro. Creado en Colombia. 330+ comandos. IA Groq.</p>
-      <div style="display: flex; gap: 15px; margin-top: 20px;">
-        <a href="https://t.me/Botsito_V4_Ache_bot" target="_blank" style="font-size: 1.8em;">📲</a>
-        <a href="https://github.com/juancarlos-33/botsito" target="_blank" style="font-size: 1.8em;">📂</a>
+    <div class="demo reveal">
+      <div class="demo-head">
+        <div class="demo-avatar">🤖</div>
+        <div class="demo-meta">
+          <strong>Botsito V4</strong>
+          <span>respondiendo · IA Groq</span>
+        </div>
+      </div>
+      <div class="chat-box" id="chatBox">
+        <div class="msg bot">Hola. Probá algo de la lista de abajo, o escribime lo que quieras.</div>
+      </div>
+      <div class="suggested">
+        <button class="suggested-chip" onclick="sendSuggested('Dame un chiste')">Dame un chiste</button>
+        <button class="suggested-chip" onclick="sendSuggested('Qué podés hacer?')">Qué podés hacer?</button>
+        <button class="suggested-chip" onclick="sendSuggested('Cuánto vale el Bitcoin?')">Precio BTC</button>
+        <button class="suggested-chip" onclick="sendSuggested('Recomendame una película de terror')">Película terror</button>
+        <button class="suggested-chip" onclick="sendSuggested('Cuál es la capital de Australia?')">Trivia random</button>
+      </div>
+      <div class="demo-input">
+        <input type="text" id="chatInput" placeholder="Escribí algo..." autocomplete="off">
+        <button id="sendBtn" onclick="sendMessage()">Enviar</button>
       </div>
     </div>
-    <div>
-      <h4>Producto</h4>
-      <ul>
-        <li><a href="#chat">Chat Demo</a></li>
-        <li><a href="#features">Features</a></li>
-        <li><a href="#commands">Comandos</a></li>
-        <li><a href="https://t.me/Botsito_V4_Ache_bot" target="_blank">Telegram</a></li>
-      </ul>
+  </div>
+</section>
+
+<section id="features">
+  <div class="container">
+    <div class="section-head reveal">
+      <div class="section-tag">Capacidades</div>
+      <h2>Lo que puede hacer</h2>
+      <p>Una colección curada de funciones, todas accesibles por lenguaje natural.</p>
     </div>
-    <div>
-      <h4>Recursos</h4>
-      <ul>
-        <li><a href="#faq">FAQ</a></li>
-        <li><a href="https://github.com/juancarlos-33/botsito" target="_blank">GitHub</a></li>
-        <li><a href="/health" target="_blank">Status</a></li>
-        <li><a href="/api/info" target="_blank">API</a></li>
-      </ul>
-    </div>
-    <div>
-      <h4>Creador</h4>
-      <ul>
-        <li>Hecho por <strong style="color: var(--primary);">Ache</strong></li>
-        <li>🇨🇴 Cali, Colombia</li>
-        <li>📅 2026</li>
-      </ul>
+    <div class="features-grid reveal">
+      <div class="feature">
+        <div class="icon">🧠</div>
+        <h3>Conversación con memoria</h3>
+        <p>Conversación natural en español, con contexto multimodal: texto, foto y audio en el mismo hilo.</p>
+        <div class="tags"><span class="tag">/chat</span><span class="tag">!hola</span></div>
+      </div>
+      <div class="feature">
+        <div class="icon">🎯</div>
+        <h3>Shit tests sociales</h3>
+        <p>484 escenarios reales calificados con IA. Trabaja tu frame, humor y confianza con feedback personalizado.</p>
+        <div class="tags"><span class="tag">/shitest</span></div>
+      </div>
+      <div class="feature">
+        <div class="icon">🔍</div>
+        <h3>Agente investigador</h3>
+        <p>Buscá info actualizada en la web. El bot lee fuentes, sintetiza y devuelve PDF con bibliografía.</p>
+        <div class="tags"><span class="tag">/investigar</span></div>
+      </div>
+      <div class="feature">
+        <div class="icon">📊</div>
+        <h3>Análisis de archivos</h3>
+        <p>CSV, Excel o JSON. Devolvemos hallazgos, tendencias, recomendaciones y un gráfico generado.</p>
+        <div class="tags"><span class="tag">/analizararchivo</span></div>
+      </div>
+      <div class="feature">
+        <div class="icon">💻</div>
+        <h3>Code sandbox</h3>
+        <p>Ejecutá Python, JS, TS, Go, Rust, Java y más en sandbox seguro. Code review profesional para archivos grandes.</p>
+        <div class="tags"><span class="tag">/ejecutar</span><span class="tag">/coderev</span></div>
+      </div>
+      <div class="feature">
+        <div class="icon">🔔</div>
+        <h3>Recordatorios naturales</h3>
+        <p>"Todos los lunes 9am preguntame por mi semana". Sin sintaxis cron, sólo lenguaje normal.</p>
+        <div class="tags"><span class="tag">/recordame</span></div>
+      </div>
+      <div class="feature">
+        <div class="icon">📥</div>
+        <h3>Descargas inteligentes</h3>
+        <p>TikTok, Instagram, YouTube, Twitter, SoundCloud, Reddit. Audio o video, con triple fallback.</p>
+        <div class="tags"><span class="tag">/descargar</span><span class="tag">/play</span></div>
+      </div>
+      <div class="feature">
+        <div class="icon">🎨</div>
+        <h3>Imagen avanzada</h3>
+        <p>Generá, remové fondo, upscaleá, colorizá B&W, convertí a anime, restaurá fotos viejas.</p>
+        <div class="tags"><span class="tag">/imagen</span><span class="tag">/removebg</span></div>
+      </div>
+      <div class="feature">
+        <div class="icon">🐛</div>
+        <h3>Bug tracker</h3>
+        <p>Encontraste un problema? Lo registramos con severidad automática y te avisamos cuando se arregla.</p>
+        <div class="tags"><span class="tag">/bug</span><span class="tag">/bugs</span></div>
+      </div>
     </div>
   </div>
-  <div class="footer-bottom">
-    Botsito V4 · Open source · No ads · No tracking <br>
-    <small>Hecho con ❤️ y mucho Node.js + Groq + Postgres</small>
+</section>
+
+<section id="commands">
+  <div class="container">
+    <div class="section-head reveal">
+      <div class="section-tag">Catálogo completo</div>
+      <h2>370+ comandos, todos accesibles</h2>
+      <p>Buscá por palabra clave o filtrá por categoría.</p>
+    </div>
+    <div class="cmd-card reveal">
+      <input type="text" class="cmd-search" id="cmdSearch" placeholder="Buscar comando..." oninput="renderCommands()">
+      <div class="cmd-tabs">
+        <button class="cmd-tab active" data-cat="all" onclick="filterCat('all')">Todos</button>
+        <button class="cmd-tab" data-cat="ia" onclick="filterCat('ia')">IA</button>
+        <button class="cmd-tab" data-cat="media" onclick="filterCat('media')">Media</button>
+        <button class="cmd-tab" data-cat="estudio" onclick="filterCat('estudio')">Estudio</button>
+        <button class="cmd-tab" data-cat="juegos" onclick="filterCat('juegos')">Juegos</button>
+        <button class="cmd-tab" data-cat="social" onclick="filterCat('social')">Social</button>
+        <button class="cmd-tab" data-cat="admin" onclick="filterCat('admin')">Admin</button>
+        <button class="cmd-tab" data-cat="utils" onclick="filterCat('utils')">Utils</button>
+      </div>
+      <div class="cmd-list" id="cmdList"></div>
+    </div>
+  </div>
+</section>
+
+<section id="pricing">
+  <div class="container">
+    <div class="section-head reveal">
+      <div class="section-tag">Precios</div>
+      <h2>Empezás gratis</h2>
+      <p>1.000 tokens diarios sin costo. Si necesitás más, packs desde $1 USD.</p>
+    </div>
+    <div class="pricing reveal">
+      <div class="price-card">
+        <h3>Small</h3>
+        <div class="price">$1</div>
+        <div class="tokens">1,500,000 tokens</div>
+        <ul>
+          <li>~750 mensajes</li>
+          <li>Todos los comandos</li>
+          <li>Soporte por chat</li>
+        </ul>
+      </div>
+      <div class="price-card featured">
+        <h3>Medium</h3>
+        <div class="price">$5</div>
+        <div class="tokens">8,000,000 tokens</div>
+        <ul>
+          <li>~4,000 mensajes</li>
+          <li>Sin restricciones</li>
+          <li>Soporte prioritario</li>
+          <li>Bug tracker</li>
+        </ul>
+      </div>
+      <div class="price-card">
+        <h3>Large</h3>
+        <div class="price">$10</div>
+        <div class="tokens">18,000,000 tokens</div>
+        <ul>
+          <li>~9,000 mensajes</li>
+          <li>Todas las features</li>
+        </ul>
+      </div>
+      <div class="price-card">
+        <h3>Mega</h3>
+        <div class="price">$25</div>
+        <div class="tokens">50,000,000 tokens</div>
+        <ul>
+          <li>~25,000 mensajes</li>
+          <li>Mejor precio por token</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="faq">
+  <div class="container">
+    <div class="section-head reveal">
+      <div class="section-tag">FAQ</div>
+      <h2>Preguntas frecuentes</h2>
+    </div>
+    <div class="faq-list reveal">
+      <div class="faq-item">
+        <div class="faq-q" onclick="toggleFaq(this)">¿Es gratis?</div>
+        <div class="faq-a"><p>Sí. Tenés 1.000 tokens gratis cada día. Suficiente para uso casual (~10-20 mensajes). Si lo querés usar intensivo o para investigaciones largas, podés comprar packs desde $1 USD.</p></div>
+      </div>
+      <div class="faq-item">
+        <div class="faq-q" onclick="toggleFaq(this)">¿Cómo lo agrego a un grupo?</div>
+        <div class="faq-a"><p>Buscá <code>@Botsito_V4_Ache_bot</code> en Telegram, abrí su perfil y tocá "Add to group or channel". Para grupos nuevos: creá el grupo primero, después agregá el bot desde "Add Members" escribiendo el @ exacto.</p></div>
+      </div>
+      <div class="faq-item">
+        <div class="faq-q" onclick="toggleFaq(this)">¿Recolecta mis datos?</div>
+        <div class="faq-a"><p>Los mensajes del chat se guardan en una DB Postgres para funcionalidades como <code>/quien</code>, <code>/stats</code>, <code>/resumen</code> y memoria multimodal. Esa data sólo es accesible al creador (Ache). No se vende ni comparte. Borrá tu data con <code>/reset</code>.</p></div>
+      </div>
+      <div class="faq-item">
+        <div class="faq-q" onclick="toggleFaq(this)">¿Cómo funciona el modo lenguaje natural?</div>
+        <div class="faq-a"><p>El bot reconoce ~200 patrones de lenguaje natural. En vez de <code>/play despacito</code>, podés escribir <code>! ponme la canción de despacito</code> o mandar un audio diciendo <em>"botsito, dame un chiste en audio"</em>. Funciona con texto, prefijo <code>!</code>, mención al bot, reply a un mensaje del bot, o audio que mencione "bot/botsito".</p></div>
+      </div>
+      <div class="faq-item">
+        <div class="faq-q" onclick="toggleFaq(this)">¿El código es abierto?</div>
+        <div class="faq-a"><p>Sí, está en <a href="https://github.com/juancarlos-33/botsito" target="_blank" style="color: var(--text);">github.com/juancarlos-33/botsito</a>. También podés pedirle al bot: <code>/codigo</code> para el TXT, <code>/codigo pdf</code> o <code>/codigo word</code>.</p></div>
+      </div>
+      <div class="faq-item">
+        <div class="faq-q" onclick="toggleFaq(this)">¿Quién es Ache?</div>
+        <div class="faq-a"><p>Ache (Juan Carlos) es un estudiante de ingeniería de Cali, Colombia. Empezó Botsito como side project en 2024 y lo fue ampliando hasta los 370+ comandos actuales.</p></div>
+      </div>
+      <div class="faq-item">
+        <div class="faq-q" onclick="toggleFaq(this)">¿Puedo reportar un bug?</div>
+        <div class="faq-a"><p>Sí. Desde el chat con el bot: <code>/bug descripción del problema</code>. Se registra con severidad automática y Ache recibe la notificación al instante. Cuando se arregla, te avisamos.</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="container">
+    <div class="cta-block reveal">
+      <h2>Listo cuando vos quieras</h2>
+      <p>Abrí Botsito en Telegram y escribí lo que necesites.</p>
+      <a href="https://t.me/Botsito_V4_Ache_bot" class="btn btn-primary">
+        Abrir bot
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+      </a>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="container">
+    <div class="footer-grid">
+      <div class="footer-brand">
+        <div class="brand">
+          <div class="emoji">🤖</div>
+          <span>Botsito V4</span>
+        </div>
+        <p>Bot de IA en Telegram con 370+ comandos. Conversación natural, análisis y herramientas. Hecho por Ache en Cali, Colombia.</p>
+      </div>
+      <div>
+        <h4>Producto</h4>
+        <ul>
+          <li><a href="#demo">Demo</a></li>
+          <li><a href="#features">Features</a></li>
+          <li><a href="#commands">Comandos</a></li>
+          <li><a href="#pricing">Tokens</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4>Recursos</h4>
+        <ul>
+          <li><a href="#faq">FAQ</a></li>
+          <li><a href="https://github.com/juancarlos-33/botsito" target="_blank">GitHub</a></li>
+          <li><a href="/health" target="_blank">Status</a></li>
+          <li><a href="/api/info" target="_blank">API</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4>Conectá</h4>
+        <ul>
+          <li><a href="https://t.me/Botsito_V4_Ache_bot" target="_blank">Telegram</a></li>
+          <li><a href="https://github.com/juancarlos-33" target="_blank">Ache GitHub</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      © 2026 Botsito V4 · Hecho con Node.js, grammy y Groq.
+    </div>
   </div>
 </footer>
 
-<button class="scroll-top" id="scrollTop" onclick="window.scrollTo({top:0, behavior:'smooth'})">↑</button>
-
 <script>
-// ── Chat ──
-const chatBox = document.getElementById('chatBox')
-const input = document.getElementById('chatInput')
-const sendBtn = document.getElementById('sendBtn')
-let sessionId = localStorage.getItem('botsito_session') || Math.random().toString(36).slice(2)
-localStorage.setItem('botsito_session', sessionId)
+const chatBox = document.getElementById('chatBox');
+const input = document.getElementById('chatInput');
+const sendBtn = document.getElementById('sendBtn');
+let sessionId = localStorage.getItem('botsito_session') || Math.random().toString(36).slice(2);
+localStorage.setItem('botsito_session', sessionId);
 
 function appendMsg(text, role, isError = false) {
-  const d = document.createElement('div')
-  d.className = 'msg ' + role + (isError ? ' error' : '')
-  d.textContent = text
-  chatBox.appendChild(d)
-  chatBox.scrollTop = chatBox.scrollHeight
-  return d
+  const d = document.createElement('div');
+  d.className = 'msg ' + role + (isError ? ' error' : '');
+  d.textContent = text;
+  chatBox.appendChild(d);
+  chatBox.scrollTop = chatBox.scrollHeight;
+  return d;
 }
 
 async function sendMessage() {
-  const text = input.value.trim()
-  if (!text) return
-  input.value = ''
-  sendBtn.disabled = true
-  appendMsg(text, 'user')
-  const typing = appendMsg('', 'bot')
-  typing.innerHTML = '<div class="typing"><span>·</span><span>·</span><span>·</span></div>'
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+  sendBtn.disabled = true;
+  appendMsg(text, 'user');
+  const typing = appendMsg('', 'bot');
+  typing.innerHTML = '<div class="typing"><span></span><span></span><span></span></div>';
   try {
     const r = await fetch('/api/chat', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: text, session: sessionId })
-    })
-    const data = await r.json()
-    typing.remove()
-    if (data.reply) appendMsg(data.reply, 'bot')
-    else appendMsg(data.error || 'Sin respuesta.', 'bot', true)
+    });
+    const data = await r.json();
+    typing.remove();
+    if (data.reply) appendMsg(data.reply, 'bot');
+    else appendMsg(data.error || 'Sin respuesta', 'bot', true);
   } catch (e) {
-    typing.remove()
-    appendMsg('Error de conexión.', 'bot', true)
+    typing.remove();
+    appendMsg('Error de conexión.', 'bot', true);
   }
-  sendBtn.disabled = false
-  input.focus()
+  sendBtn.disabled = false;
+  input.focus();
 }
+function sendSuggested(t) { input.value = t; sendMessage(); }
+input.addEventListener('keypress', (e) => { if (e.key === 'Enter') sendMessage(); });
 
-function sendSuggested(text) { input.value = text; sendMessage() }
-
-input.addEventListener('keypress', (e) => { if (e.key === 'Enter') sendMessage() })
-
-// ── Stats counter ──
 function animateCounter(el) {
-  const target = parseInt(el.dataset.target, 10)
-  const dur = 1500
-  const start = performance.now()
+  const target = parseInt(el.dataset.target, 10);
+  const dur = 1500, start = performance.now();
   function step(now) {
-    const p = Math.min((now - start) / dur, 1)
-    el.textContent = Math.floor(p * target).toLocaleString('es-CO')
-    if (p < 1) requestAnimationFrame(step)
+    const p = Math.min((now - start) / dur, 1);
+    const eased = 1 - Math.pow(1 - p, 3);
+    el.textContent = Math.floor(eased * target).toLocaleString('es-CO');
+    if (p < 1) requestAnimationFrame(step);
   }
-  requestAnimationFrame(step)
+  requestAnimationFrame(step);
 }
 
-// ── Reveal on scroll ──
 const observer = new IntersectionObserver((entries) => {
   entries.forEach(e => {
     if (e.isIntersecting) {
-      e.target.classList.add('show')
-      if (e.target.classList.contains('stat-card')) {
-        const num = e.target.querySelector('.num[data-target]')
-        if (num) animateCounter(num)
+      e.target.classList.add('show');
+      if (e.target.classList.contains('stat')) {
+        const num = e.target.querySelector('.num[data-target]');
+        if (num) animateCounter(num);
       }
     }
-  })
-}, { threshold: 0.1 })
-document.querySelectorAll('.reveal').forEach(el => observer.observe(el))
+  });
+}, { threshold: 0.1 });
+document.querySelectorAll('.reveal, .stat').forEach(el => observer.observe(el));
 
-// ── Mobile menu ──
-function toggleMenu() { document.getElementById('navLinks').classList.toggle('open') }
+function toggleMenu() { document.getElementById('navLinks').classList.toggle('open'); }
+function toggleFaq(el) { el.parentElement.classList.toggle('open'); }
 
-// ── FAQ ──
-function toggleFaq(el) { el.parentElement.classList.toggle('open') }
-
-// ── Scroll to top ──
-const scrollTopBtn = document.getElementById('scrollTop')
-window.addEventListener('scroll', () => {
-  if (window.scrollY > 300) scrollTopBtn.classList.add('show')
-  else scrollTopBtn.classList.remove('show')
-})
-
-// ── Commands explorer ──
 const COMMANDS = [
-  // IA
-  { name: '/shitest', desc: 'Test social con 484 escenarios IA', cat: 'ia' },
-  { name: '/chat', desc: 'Hablar con IA con memoria', cat: 'ia' },
-  { name: '/chiste', desc: 'Chiste con humor negro', cat: 'ia' },
+  { name: '/chat', desc: 'IA con memoria', cat: 'ia' },
+  { name: '/chiste', desc: 'Humor negro', cat: 'ia' },
   { name: '/fact', desc: 'Dato curioso', cat: 'ia' },
   { name: '/roast', desc: 'Roast random', cat: 'ia' },
-  { name: '/deeproast', desc: 'Roast con niveles suave/normal/nuclear', cat: 'ia' },
-  { name: '/clima', desc: 'Clima del chat (vibe)', cat: 'ia' },
-  { name: '/historia', desc: 'Historia con miembros del grupo', cat: 'ia' },
-  { name: '/predecir', desc: 'Predicciones del grupo', cat: 'ia' },
-  { name: '/terapia', desc: 'Sesión de terapia grupal', cat: 'ia' },
-  { name: '/horoscopo', desc: 'Horóscopo del día por signo', cat: 'ia' },
-  { name: '/tarot', desc: 'Lectura tarot 3 cartas', cat: 'ia' },
-  { name: '/eli5', desc: 'Explica como a un niño de 5', cat: 'ia' },
+  { name: '/deeproast', desc: 'Roast nivelado', cat: 'ia' },
+  { name: '/horoscopo', desc: 'Horóscopo del día', cat: 'ia' },
+  { name: '/tarot', desc: 'Lectura 3 cartas', cat: 'ia' },
+  { name: '/clima', desc: 'Clima del chat', cat: 'ia' },
+  { name: '/historia', desc: 'Historia colaborativa', cat: 'ia' },
+  { name: '/predecir', desc: 'Predicciones', cat: 'ia' },
+  { name: '/terapia', desc: 'Terapia grupal', cat: 'ia' },
+  { name: '/eli5', desc: 'Explica a un niño de 5', cat: 'ia' },
   { name: '/eli50', desc: 'Explica nivel PhD', cat: 'ia' },
-  { name: '/futureself', desc: 'Cómo serás en N años + imagen', cat: 'ia' },
-  { name: '/leerpensamiento', desc: 'Adivina qué piensa alguien', cat: 'ia' },
+  { name: '/futureself', desc: 'Cómo serás en N años', cat: 'ia' },
+  { name: '/leerpensamiento', desc: 'Adivina qué piensa', cat: 'ia' },
+  { name: '/sueño', desc: 'Interpretación de sueños', cat: 'ia' },
+  { name: '/consejo', desc: 'Consejo random', cat: 'ia' },
+  { name: '/motivacion', desc: 'Motivación', cat: 'ia' },
   // Media
-  { name: '/play', desc: 'Descargar canción de YouTube', cat: 'media' },
-  { name: '/voz', desc: 'Texto a voz (TTS)', cat: 'media' },
-  { name: '/sticker', desc: 'Convertir foto en sticker', cat: 'media' },
-  { name: '/transcribir', desc: 'Audio → texto (Whisper)', cat: 'media' },
+  { name: '/play', desc: 'Música de YouTube', cat: 'media' },
+  { name: '/voz', desc: 'Texto a voz', cat: 'media' },
+  { name: '/sticker', desc: 'Foto → sticker', cat: 'media' },
+  { name: '/transcribir', desc: 'Audio → texto', cat: 'media' },
   { name: '/transcribirvideo', desc: 'Video → texto', cat: 'media' },
-  { name: '/subtitular', desc: 'Generar archivo .srt de subtítulos', cat: 'media' },
-  { name: '/descargar', desc: 'TikTok/IG/YT/Twitter/Reddit', cat: 'media' },
-  { name: '/analizarperfil', desc: 'Analiza perfil TikTok o IG', cat: 'media' },
-  { name: '/analizarcompartidos', desc: 'Análisis de múltiples links', cat: 'media' },
+  { name: '/subtitular', desc: 'Genera SRT', cat: 'media' },
+  { name: '/descargar', desc: 'TikTok/IG/YT/Reddit/FB', cat: 'media' },
+  { name: '/analizarperfil', desc: 'Análisis de perfil TikTok/IG', cat: 'media' },
+  { name: '/analizarcompartidos', desc: 'Múltiples links', cat: 'media' },
   { name: '/imagen', desc: 'Genera imagen con IA', cat: 'media' },
-  { name: '/face2anime', desc: 'Convertir foto a anime', cat: 'media' },
-  { name: '/removebg', desc: 'Quitar fondo de imagen', cat: 'media' },
-  { name: '/upscale', desc: 'Aumentar resolución 2x', cat: 'media' },
-  { name: '/colorize', desc: 'Colorear foto B&W', cat: 'media' },
-  { name: '/oldphoto', desc: 'Restaurar foto vieja', cat: 'media' },
-  { name: '/podcast', desc: 'Generar podcast con IA + TTS', cat: 'media' },
-  { name: '/efectovoz', desc: 'Filtros: grave, robot, eco, etc', cat: 'media' },
+  { name: '/face2anime', desc: 'Foto a anime', cat: 'media' },
+  { name: '/removebg', desc: 'Quita fondo', cat: 'media' },
+  { name: '/upscale', desc: 'Aumenta resolución', cat: 'media' },
+  { name: '/colorize', desc: 'Colorea B&W', cat: 'media' },
+  { name: '/oldphoto', desc: 'Restaura foto vieja', cat: 'media' },
+  { name: '/podcast', desc: 'Genera podcast TTS', cat: 'media' },
+  { name: '/efectovoz', desc: 'Filtros de voz', cat: 'media' },
+  // Estudio
+  { name: '/tarea', desc: 'Resuelve tareas', cat: 'estudio' },
+  { name: '/indexar', desc: 'Indexa PDF', cat: 'estudio' },
+  { name: '/preguntar', desc: 'Q&A sobre PDF', cat: 'estudio' },
+  { name: '/investigar', desc: 'Reporte estilo Perplexity', cat: 'estudio' },
+  { name: '/analizararchivo', desc: 'Analiza CSV/Excel/JSON', cat: 'estudio' },
+  { name: '/ejecutar', desc: 'Code sandbox', cat: 'estudio' },
+  { name: '/coderev', desc: 'Code review pro', cat: 'estudio' },
+  { name: '/resumen', desc: 'Resume el chat', cat: 'estudio' },
+  { name: '/cv', desc: 'Review currículum', cat: 'estudio' },
+  { name: '/entrevista', desc: 'Mock interview', cat: 'estudio' },
+  { name: '/landing', desc: 'Genera landing HTML', cat: 'estudio' },
   // Juegos
-  { name: '/trivia', desc: 'Pregunta de trivia', cat: 'juegos' },
-  { name: '/ahorcado', desc: 'Juego del ahorcado', cat: 'juegos' },
-  { name: '/numero', desc: 'Adivinar número 1-100', cat: 'juegos' },
+  { name: '/shitest', desc: 'Test social IA', cat: 'juegos' },
+  { name: '/trivia', desc: 'Trivia random', cat: 'juegos' },
+  { name: '/ahorcado', desc: 'Ahorcado', cat: 'juegos' },
+  { name: '/numero', desc: 'Adivina número', cat: 'juegos' },
   { name: '/ppt', desc: 'Piedra papel tijera', cat: 'juegos' },
-  { name: '/acertijo', desc: 'Acertijo con respuesta', cat: 'juegos' },
-  { name: '/quiz', desc: 'Quiz de 5 preguntas', cat: 'juegos' },
+  { name: '/acertijo', desc: 'Acertijo', cat: 'juegos' },
+  { name: '/quiz', desc: 'Quiz 5 preguntas', cat: 'juegos' },
   { name: '/8ball', desc: 'Bola mágica', cat: 'juegos' },
-  { name: '/dado', desc: 'Dado animado', cat: 'juegos' },
+  { name: '/dado', desc: 'Tira dado', cat: 'juegos' },
   { name: '/moneda', desc: 'Cara o sello', cat: 'juegos' },
-  { name: '/elegir', desc: 'Elegir opción random', cat: 'juegos' },
-  { name: '/tienda', desc: 'Tienda con items', cat: 'juegos' },
-  { name: '/karma', desc: 'Sistema de karma del chat', cat: 'juegos' },
-  { name: '/topkarma', desc: 'Top karma del chat', cat: 'juegos' },
-  { name: '/apuestacrear', desc: 'Crear apuesta grupal', cat: 'juegos' },
+  { name: '/karma', desc: 'Sistema karma', cat: 'juegos' },
+  { name: '/tienda', desc: 'Tienda items', cat: 'juegos' },
+  { name: '/apuestacrear', desc: 'Apuesta grupal', cat: 'juegos' },
   { name: '/mision', desc: 'Misión diaria', cat: 'juegos' },
   // Social
   { name: '/casarse', desc: 'Proponer matrimonio', cat: 'social' },
-  { name: '/divorciarse', desc: 'Divorciarse', cat: 'social' },
-  { name: '/coger', desc: 'Interacción picante con hijos random', cat: 'social' },
-  { name: '/abrazar', desc: 'Abrazo virtual', cat: 'social' },
-  { name: '/besar', desc: 'Beso virtual', cat: 'social' },
-  { name: '/ship', desc: '% compatibilidad', cat: 'social' },
-  { name: '/shipdetailed', desc: 'Ship con 4 métricas detalladas', cat: 'social' },
-  { name: '/aliarse', desc: 'Pedir alianza', cat: 'social' },
-  { name: '/preguntaramor', desc: '36 preguntas de Aron', cat: 'social' },
-  { name: '/comparar', desc: 'Comparar 2 users', cat: 'social' },
+  { name: '/divorciarse', desc: 'Divorcio', cat: 'social' },
+  { name: '/coger', desc: 'Picante con hijos random', cat: 'social' },
+  { name: '/abrazar', desc: 'Abrazo con GIF', cat: 'social' },
+  { name: '/besar', desc: 'Beso con GIF', cat: 'social' },
+  { name: '/ship', desc: 'Compatibilidad %', cat: 'social' },
+  { name: '/shipdetailed', desc: 'Ship con 4 métricas', cat: 'social' },
+  { name: '/aliarse', desc: 'Pide alianza', cat: 'social' },
+  { name: '/preguntaramor', desc: '36 preguntas Aron', cat: 'social' },
+  { name: '/comparar', desc: 'Compara 2 users', cat: 'social' },
+  { name: '/clonarchatbot', desc: 'Bot imita user N min', cat: 'social' },
   // Admin
-  { name: '/kick', desc: 'Expulsar usuario', cat: 'admin' },
-  { name: '/ban', desc: 'Banear usuario', cat: 'admin' },
-  { name: '/silenciar', desc: 'Silenciar N minutos', cat: 'admin' },
-  { name: '/warn', desc: 'Warning (3 = ban auto)', cat: 'admin' },
-  { name: '/antilink', desc: 'Bloquear links', cat: 'admin' },
-  { name: '/antiflood', desc: 'Bloquear flood', cat: 'admin' },
-  { name: '/modnsfw', desc: 'Moderar NSFW automático', cat: 'admin' },
-  { name: '/modgore', desc: 'Moderar gore automático', cat: 'admin' },
+  { name: '/kick', desc: 'Expulsa user', cat: 'admin' },
+  { name: '/ban', desc: 'Banea user', cat: 'admin' },
+  { name: '/silenciar', desc: 'Mutea user N min', cat: 'admin' },
+  { name: '/warn', desc: '3 warns = ban auto', cat: 'admin' },
+  { name: '/antilink', desc: 'Bloquea links', cat: 'admin' },
+  { name: '/antiflood', desc: 'Anti spam', cat: 'admin' },
+  { name: '/modnsfw', desc: 'Modera NSFW auto', cat: 'admin' },
+  { name: '/modgore', desc: 'Modera gore auto', cat: 'admin' },
   { name: '/cerrargrupo', desc: 'Solo admins escriben', cat: 'admin' },
-  { name: '/godmode', desc: 'Bot responde a TODO', cat: 'admin' },
-  { name: '/narrador', desc: 'Narrador anime automático', cat: 'admin' },
-  { name: '/juez', desc: 'Juez sarcástico automático', cat: 'admin' },
-  { name: '/dramadetector', desc: 'Mediación auto en peleas', cat: 'admin' },
-  // Utilidades
-  { name: '/calc', desc: 'Calculadora (math.js)', cat: 'utilidades' },
-  { name: '/qr', desc: 'Generar QR code', cat: 'utilidades' },
-  { name: '/traduce', desc: 'Traductor', cat: 'utilidades' },
-  { name: '/climareal', desc: 'Clima real de ciudad', cat: 'utilidades' },
-  { name: '/precio', desc: 'Precio cripto en USD/COP', cat: 'utilidades' },
-  { name: '/wallet', desc: 'Balance wallet ETH/SOL', cat: 'utilidades' },
-  { name: '/random', desc: 'Número random', cat: 'utilidades' },
-  { name: '/color', desc: 'Preview color con hex', cat: 'utilidades' },
-  { name: '/base64', desc: 'Encode/decode base64', cat: 'utilidades' },
-  { name: '/password', desc: 'Generar contraseña segura', cat: 'utilidades' },
-  { name: '/landing', desc: 'Landing page HTML+CSS+JS', cat: 'utilidades' },
-  { name: '/coderev', desc: 'Code review profesional', cat: 'utilidades' },
-  { name: '/cv', desc: 'Review de currículum', cat: 'utilidades' },
-  { name: '/pomodoro', desc: 'Timer pomodoro', cat: 'utilidades' },
-  { name: '/recordatorio', desc: 'Reminder con timeout', cat: 'utilidades' },
-  { name: '/summarize_url', desc: 'Resumir página web', cat: 'utilidades' },
-]
+  { name: '/godmode', desc: 'Bot responde a todo', cat: 'admin' },
+  { name: '/narrador', desc: 'Narrador automático', cat: 'admin' },
+  { name: '/juez', desc: 'Juez sarcástico', cat: 'admin' },
+  // Utils
+  { name: '/recordame', desc: 'Recordatorios naturales', cat: 'utils' },
+  { name: '/bug', desc: 'Reporta bug', cat: 'utils' },
+  { name: '/bugs', desc: 'Lista bugs', cat: 'utils' },
+  { name: '/calc', desc: 'Calculadora', cat: 'utils' },
+  { name: '/qr', desc: 'Genera QR', cat: 'utils' },
+  { name: '/traduce', desc: 'Traductor', cat: 'utils' },
+  { name: '/climareal', desc: 'Clima real', cat: 'utils' },
+  { name: '/precio', desc: 'Precio cripto', cat: 'utils' },
+  { name: '/wallet', desc: 'Balance ETH/SOL', cat: 'utils' },
+  { name: '/random', desc: 'Número random', cat: 'utils' },
+  { name: '/color', desc: 'Preview color', cat: 'utils' },
+  { name: '/base64', desc: 'Encode/decode', cat: 'utils' },
+  { name: '/password', desc: 'Generar password', cat: 'utils' },
+  { name: '/pomodoro', desc: 'Timer pomodoro', cat: 'utils' },
+  { name: '/summarize_url', desc: 'Resume web', cat: 'utils' },
+  { name: '/mistokens', desc: 'Ver balance', cat: 'utils' },
+  { name: '/pagar', desc: 'Comprar tokens', cat: 'utils' },
+];
 
-let activeCat = 'all'
+let activeCat = 'all';
 function renderCommands() {
-  const search = document.getElementById('cmdSearch').value.toLowerCase()
-  const area = document.getElementById('cmdListArea')
-  area.innerHTML = ''
-  let count = 0
+  const search = (document.getElementById('cmdSearch').value || '').toLowerCase();
+  const list = document.getElementById('cmdList');
+  list.innerHTML = '';
+  let count = 0;
   for (const c of COMMANDS) {
-    if (activeCat !== 'all' && c.cat !== activeCat) continue
-    if (search && !c.name.toLowerCase().includes(search) && !c.desc.toLowerCase().includes(search)) continue
-    const d = document.createElement('div')
-    d.className = 'cmd-item'
-    d.innerHTML = '<div class="name">' + c.name + '</div><div class="desc">' + c.desc + '</div>'
-    area.appendChild(d)
-    count++
+    if (activeCat !== 'all' && c.cat !== activeCat) continue;
+    if (search && !c.name.toLowerCase().includes(search) && !c.desc.toLowerCase().includes(search)) continue;
+    const d = document.createElement('div');
+    d.className = 'cmd-item';
+    d.innerHTML = '<code>' + c.name + '</code><span>' + c.desc + '</span>';
+    list.appendChild(d);
+    count++;
   }
-  if (count === 0) area.innerHTML = '<p style="color: var(--text-dim); text-align: center; padding: 30px;">Sin resultados</p>'
+  if (count === 0) list.innerHTML = '<p style="text-align:center;color:var(--text-tertiary);padding:32px;font-size:14px;">Sin resultados</p>';
 }
 function filterCat(cat) {
-  activeCat = cat
-  document.querySelectorAll('.cmd-tab').forEach(t => t.classList.toggle('active', t.dataset.cat === cat))
-  renderCommands()
+  activeCat = cat;
+  document.querySelectorAll('.cmd-tab').forEach(t => t.classList.toggle('active', t.dataset.cat === cat));
+  renderCommands();
 }
-function filterCommands() { renderCommands() }
-renderCommands()
-
-input.focus()
+renderCommands();
+input.focus();
 </script>
 </body>
 </html>
