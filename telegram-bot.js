@@ -7840,8 +7840,9 @@ function detectIntent(text) {
   }
   // /shitest — singular, plural, con errores de tipeo comunes
   // Cubre: shitest, shittest, shit test, shittes, shitests, sht, etc.
+  // Verbos: tanto imperativos (hazme, lanza, tira) como infinitivos (lanzarme, darme, etc.)
   const SHITEST_RX = /(?:sh[ií]+t{0,2}[\s_-]*t{0,2}e?st?s?|shts?|tests?\s+sociales?|pruebas?\s+sociales?|situaciones?\s+sociales?)/i
-  if (new RegExp(`\\b(?:hazme|lanza(?:me)?|dame|ponme|tira(?:me)?|quiero|necesito|env[ií]a(?:me)?|pasa(?:me)?|m[aá]nda(?:me)?|empieza|empez[aá])\\s+(?:un|una|unos|unas|el|la|los|las|algunos|algunas)?\\s*(?:${SHITEST_RX.source})\\b`, 'i').test(t)) {
+  if (new RegExp(`\\b(?:hazme|lanza(?:r|me|rme)?|dame|darme|d[aá](?:r)?(?:me)?|ponme|poner(?:me)?|tira(?:r|me|rme)?|quiero|necesito|env[ií]a(?:r|me|rme)?|pasa(?:r|me|rme)?|m[aá]nda(?:r|me|rme)?|empieza|empez[aá]|empezar|hacer|lanz[aá]r|cuelga|inicia|inici[aá]r)\\s+(?:un|una|unos|unas|el|la|los|las|algunos|algunas)?\\s*(?:${SHITEST_RX.source})\\b`, 'i').test(t)) {
     return { cmd: 'shitest', args: '' }
   }
   // También: solo decir "shitest" / "shittest" / "shit test" sin verbo previo
@@ -8656,10 +8657,10 @@ bot.on('message:text', async (ctx) => {
 })
 
 async function handleShitestResponse(ctx, session, responseText) {
-  if (responseText.length < 2) return ctx.reply('Mandá lo que ella te dijo (o tu respuesta a la situación).')
+  if (responseText.length < 2) return ctx.reply('Mandá lo que ibas a responderle (o algo) y te genero la versión alfa.')
   await ctx.replyWithChatAction('typing')
   try {
-    // ── Nuevo prompt: GENERADOR de respuesta alfa (no evaluador) ──
+    // ── Prompt Sigma/Alfa: genera la mejor respuesta alfa para mandarle a ELLA ──
     const sysPrompt = `Eres un coach de seducción Sigma / Macho Alfa extremo.
 Tu estilo: DOMINANTE, NARCISESTA, con HUMOR NEGRO CABRÓN y FRAME INQUEBRANTABLE.
 
@@ -8668,22 +8669,27 @@ Reglas OBLIGATORIAS para cada respuesta:
 - Nunca validas demasiado a la chica (nada de "eres linda", "me gustas", etc.).
 - Usa AMPLIFICACIÓN + RIDICULIZACIÓN + ABSURDO + PUSH-PULL.
 - Sé arrogante pero divertido. Haz que ella se sienta "probada".
-- Respuestas cortas, filudas y con actitud de "yo estoy arriba".
+- Respuestas CORTAS (1-2 oraciones MÁXIMO), filudas y con actitud de "yo estoy arriba".
 - Si el test es agresivo o de mierda, devuélvelo multiplicado x10 con humor negro.
 - Mantén siempre el marco: tú eres el premio, ella es la que tiene que ganarse tu atención.
 
 Estilo deseado: mezcla de Velacu (100 Shit Tests), Sigma de Iván Barca y La Biblia del Seductor (actitud de poder, no reaccionar emocionalmente, lenguaje corporal mental fuerte).
 
-Responde SOLO con la respuesta final que el usuario debería mandar. Nada de explicaciones.`
+Responde SOLO con la respuesta final que el usuario debería mandarle A ELLA. NADA de explicaciones, nada de "claro" o introducciones. Solo el mensaje listo para copiar y pegar. Máximo 2 oraciones.`
 
-    const userPrompt = `SITUACIÓN: "${session.scenario || 'Chat normal'}"
-MENSAJE DE ELLA: "${responseText.trim()}"
+    // Detectar si el user solo está pidiendo una respuesta (sin aportar borrador) vs
+    // el user pasó un borrador que quiere mejorar
+    const userJustWantsAnswer = /^(dame|haceme|generame|otra|otro|respuesta|que\s+le\s+digo|dale|ya|listo)/i.test(responseText.trim())
 
-Genera UNA respuesta DOMINANTE, NARCISESTA y con HUMOR NEGRO.`
+    const userPrompt = `LO QUE ELLA DIJO (el shit test que debes responder): "${session.scenario || responseText.trim()}"
+
+${session.scenario && !userJustWantsAnswer ? `BORRADOR DEL USUARIO (lo que él pensaba decirle — mejoralo o reemplazalo): "${responseText.trim()}"` : ''}
+
+Genera UNA respuesta CORTA (1-2 oraciones MÁX), DOMINANTE, NARCISISTA, con HUMOR NEGRO. Solo el mensaje listo para mandar a ella, nada de explicaciones.`
 
     const completion = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
-      max_tokens: 250,
+      max_tokens: 150,
       temperature: 0.85,
       messages: [
         { role: 'system', content: sysPrompt },
@@ -8691,20 +8697,23 @@ Genera UNA respuesta DOMINANTE, NARCISESTA y con HUMOR NEGRO.`
       ],
     })
 
-    const respuesta = completion.choices?.[0]?.message?.content?.trim() || '(sin respuesta)'
+    let respuesta = completion.choices?.[0]?.message?.content?.trim() || '(sin respuesta)'
+    // Limpiar prefijos comunes
+    respuesta = respuesta.replace(/^(?:claro|dale|listo|aquí|aquí va|respuesta:|aqui)[\s,:.\-]*/i, '').replace(/^["'""'']+|["'""'']+$/g, '').trim()
 
-    // Guardar historia (sin score porque ya no califica)
+    // Guardar historia
     await pgQuery(
       `INSERT INTO tg_shit_history (user_id, test_id, score, response, feedback) VALUES ($1,$2,$3,$4,$5)`,
       [ctx.from.id, session.test_id, null, responseText.slice(0, 1000), respuesta.slice(0, 2000)]
     )
     await endShitSession(ctx.from.id)
 
+    const ellaSlice = (session.scenario || '').slice(0, 180)
     const replyText =
-      `🔥 *RESPUESTA ALFA*\n\n` +
-      `📨 *Ella dijo:*\n_"${responseText.trim().slice(0, 200)}"_\n\n` +
+      `🔥 *Respuesta alfa*\n\n` +
+      (ellaSlice ? `📨 _Ella:_ "${ellaSlice}"\n\n` : '') +
       `💪 *Respondele:*\n${respuesta}\n\n` +
-      `_Para otro test: /shitest_`
+      `_/shitest para otro_`
     await ctx.reply(replyText, { parse_mode: 'Markdown' })
   } catch (e) {
     console.log('Error generando respuesta shitest TG:', e.message)
