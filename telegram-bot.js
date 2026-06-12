@@ -6036,18 +6036,32 @@ bot.on('edited_message', async (ctx) => {
   }
 })
 
-// ── /salir — Despedida con humor ──
+// ── /salir — Ofrece sacarte del grupo (solo si bot es admin) ──
+const exitPending = new Map() // userId -> { chatId, expiresAt }
+const EXIT_TTL_MS = 90_000
 bot.command(['salir', 'chao', 'adios', 'bye'], async (ctx) => {
   const name = ctx.from.first_name || 'amigo'
-  const frases = [
-    `👋 *${name}* se nos va. Cuídate y volvé cuando quieras.`,
-    `🚪 *${name}* abrió la puerta. Esperamos que sea para irte a algo mejor.`,
-    `✨ ${name} dice adiós. El chat te extrañará... un poco.`,
-    `💔 ${name} se va. Esto duele... casi nada.`,
-    `🎬 Y así termina el episodio donde ${name} sale por la puerta de atrás.`,
-    `🌅 ${name} se va al ocaso. Que te vaya bonito.`,
-  ]
-  await ctx.reply(frases[Math.floor(Math.random() * frases.length)], { parse_mode: 'Markdown' })
+  if (ctx.chat.type === 'private') {
+    return ctx.reply(`👋 Chao *${name}*. En privado no hay nada que dejar — solo cerrá la conversación si querés.`, { parse_mode: 'Markdown' })
+  }
+  // Verificar si el bot es admin y tiene permiso de expulsar
+  const botIsAdmin = await ensureBotIsAdmin(ctx)
+  if (!botIsAdmin) {
+    const frases = [
+      `👋 *${name}* quiere irse pero no soy admin. Salí vos por: menú del grupo → "Salir del grupo".`,
+      `🚪 No tengo poderes de admin acá, así que no puedo sacarte. Pero te deseo lo mejor afuera.`,
+      `✨ Te entendí pero no soy admin del grupo. Salí manualmente — toca el nombre del grupo arriba → "Salir del grupo".`,
+    ]
+    return ctx.reply(frases[Math.floor(Math.random() * frases.length)], { parse_mode: 'Markdown' })
+  }
+  // Ofrecer expulsarlo con confirmación
+  exitPending.set(ctx.from.id, { chatId: ctx.chat.id, expiresAt: Date.now() + EXIT_TTL_MS })
+  await ctx.reply(
+    `🚪 *Claro ${name}*, te puedo sacar del grupo en este momento.\n\n` +
+    `¿Lo hago? Respondé *sí* en 90 segundos para confirmar (y te saco), o *no* para que sigás en el grupo.\n\n` +
+    `_Nota: te saco con kick (no ban), así que podés volver con el link de invitación si querés._`,
+    { parse_mode: 'Markdown' }
+  )
 })
 
 // ── /consolar — Respuesta empática (con audio si se pide) ──
@@ -6905,6 +6919,28 @@ bot.on('message:text', async (ctx) => {
     if (/^(no|nope|cancela|cancelar|abort)$/i.test(txt)) {
       pendingConfirms.delete(ctx.from.id)
       return ctx.reply('❌ Cancelado.')
+    }
+  }
+
+  // 5b1. ¿Pendiente de /salir? (auto-kick)
+  const ep = exitPending.get(ctx.from.id)
+  if (ep && Date.now() < ep.expiresAt && ep.chatId === ctx.chat.id) {
+    const txt = cleanText.toLowerCase().trim()
+    if (/^(s[ií]|y(?:es|ep)?|dale|ok|hazlo|sacame|expulsame|saca(?:me)?|si)$/i.test(txt)) {
+      exitPending.delete(ctx.from.id)
+      try {
+        await ctx.reply(`🚪 Listo *${ctx.from.first_name}*, te saco. ¡Hasta luego!`, { parse_mode: 'Markdown' })
+        await new Promise(r => setTimeout(r, 1500))
+        await ctx.api.banChatMember(ctx.chat.id, ctx.from.id)
+        await ctx.api.unbanChatMember(ctx.chat.id, ctx.from.id) // unban inmediato = kick, puede volver
+      } catch (e) {
+        await ctx.reply(`❌ No pude sacarte: ${e.message?.slice(0,100)}`)
+      }
+      return
+    }
+    if (/^(no|nope|cancela|cancelar|me\s+quedo)$/i.test(txt)) {
+      exitPending.delete(ctx.from.id)
+      return ctx.reply(`😌 Cancelado. Te quedás con nosotros.`)
     }
   }
 
