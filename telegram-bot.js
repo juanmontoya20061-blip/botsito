@@ -485,6 +485,51 @@ async function resolveShortUrl(url) {
   }
 }
 
+// ── YouTube fallback con @distube/ytdl-core ──
+// Cuando yt-dlp falla (Railway IPs bloqueadas), intentamos con ytdl-core
+async function youtubeFallback(url, audioOnly = false) {
+  try {
+    const ytdl = require('@distube/ytdl-core')
+    if (!ytdl.validateURL(url)) return null
+    console.log('🔄 YouTube fallback con @distube/ytdl-core...')
+    const info = await ytdl.getInfo(url, {
+      requestOptions: {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)',
+        }
+      }
+    })
+    const ext = audioOnly ? 'mp3' : 'mp4'
+    const tmpFile = path.join(os.tmpdir(), `yt_${Date.now()}.${ext}`)
+    return await new Promise((resolve, reject) => {
+      const opts = audioOnly
+        ? { quality: 'highestaudio', filter: 'audioonly' }
+        : { quality: 'highest', filter: f => f.hasVideo && f.hasAudio && f.container === 'mp4' }
+      const stream = ytdl(url, opts)
+      const ws = fsSync.createWriteStream(tmpFile)
+      stream.pipe(ws)
+      stream.on('error', reject)
+      ws.on('finish', async () => {
+        try {
+          const buf = await fs.readFile(tmpFile)
+          fs.unlink(tmpFile).catch(() => {})
+          if (buf.length < 1000) return reject(new Error('archivo muy chico'))
+          resolve({
+            buffer: buf,
+            type: audioOnly ? 'audio' : 'video',
+            filename: `${(info.videoDetails.title || 'youtube').slice(0,40).replace(/[^\w\s-]/g,'')}.${ext}`,
+            title: info.videoDetails.title,
+          })
+        } catch (e) { reject(e) }
+      })
+      ws.on('error', reject)
+    })
+  } catch (e) {
+    console.log('youtubeFallback (ytdl-core) falló:', e.message?.slice(0,100))
+    return null
+  }
+}
+
 // Fallback API gratuita para TikTok (cuando yt-dlp falla)
 async function tiktokFallbackAPI(url) {
   try {
@@ -607,11 +652,19 @@ async function downloadSocialMedia(url) {
       return fb
     }
   }
-  // FALLBACK YouTube: sugerir /play (audio) si era audio que querían
+  // FALLBACK YouTube con @distube/ytdl-core (técnica diferente)
+  if (!buffer && isYouTube) {
+    const fb = await youtubeFallback(url, false)
+    if (fb) {
+      console.log('✅ Fallback YouTube (ytdl-core) funcionó')
+      setTimeout(() => fs.rm(dir, { recursive: true, force: true }).catch(() => {}), 30_000)
+      return fb
+    }
+  }
   setTimeout(() => fs.rm(dir, { recursive: true, force: true }).catch(() => {}), 30_000)
   if (!buffer && ytErr) {
     const errShort = ytErr.message?.slice(0, 120) || 'error desconocido'
-    if (isYouTube) throw new Error(`YouTube falló: ${errShort}\n\n💡 Tip: para audio de YouTube probá /play <título>`)
+    if (isYouTube) throw new Error(`YouTube falló (todas las técnicas): ${errShort}`)
     throw new Error(`No pude bajar: ${errShort}`)
   }
   return { buffer, type, filename }
@@ -1401,20 +1454,39 @@ bot.command(['play', 'musica', 'song'], async (ctx) => {
       '-o', out,
     ]
     let firstErr = null
+    let audioBuf = null
     try {
       await yt.execPromise([target, ...baseFlags], { windowsHide: true, maxBuffer: 1024 * 1024 * 64 })
     } catch (e) {
       firstErr = e
       console.log('Play 1er intento falló:', e.message?.slice(0, 80))
       // Reintentar con cliente web+ios
-      const retryFlags = baseFlags.filter(f => !f.includes('player_client') && !f.startsWith('com.google'))
-      retryFlags.push('--extractor-args','youtube:player_client=web,ios')
-      await yt.execPromise([target, ...retryFlags], { windowsHide: true, maxBuffer: 1024 * 1024 * 64 })
+      try {
+        const retryFlags = baseFlags.filter(f => !f.includes('player_client') && !f.startsWith('com.google'))
+        retryFlags.push('--extractor-args','youtube:player_client=web,ios')
+        await yt.execPromise([target, ...retryFlags], { windowsHide: true, maxBuffer: 1024 * 1024 * 64 })
+      } catch (e2) {
+        console.log('Play 2do intento falló:', e2.message?.slice(0, 80))
+      }
     }
-    const files = await fs.readdir(dir)
+    let files = []
+    try { files = await fs.readdir(dir) } catch {}
     const audio = files.find(f => /\.mp3$/i.test(f))
-    if (!audio) throw new Error('no audio')
-    const audioBuf = await fs.readFile(path.join(dir, audio))
+    // FALLBACK: si yt-dlp falló totalmente Y es URL de YouTube, usar @distube/ytdl-core
+    if (!audio && isUrl) {
+      const fb = await youtubeFallback(query, true)
+      if (fb?.buffer) {
+        if (fb.buffer.length > 49 * 1024 * 1024) {
+          await ctx.reply('❌ Pesa más de 50MB.')
+        } else {
+          await ctx.replyWithAudio(new InputFile(fb.buffer, fb.filename))
+        }
+        setTimeout(() => fs.rm(dir, { recursive: true, force: true }).catch(() => {}), 30_000)
+        return
+      }
+    }
+    if (!audio) throw new Error('no se generó audio (yt-dlp + ytdl-core fallaron)')
+    audioBuf = await fs.readFile(path.join(dir, audio))
     if (audioBuf.length > 49 * 1024 * 1024) {
       await ctx.reply('❌ La canción pesa más de 50MB (límite de Telegram).')
     } else {
