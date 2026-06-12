@@ -34,7 +34,55 @@ if (!TOKEN) {
 }
 
 const { SHIT_TEST_SCENARIOS } = require('./src/constants/shittests')
-const groq = new Groq({ apiKey: process.env.GROQ_API_KEY || '' })
+// ── Multi-key Groq con rotación + fallback model ──
+const GROQ_KEYS = [
+  process.env.GROQ_API_KEY,
+  process.env.GROQ_API_KEY_2,
+  process.env.GROQ_API_KEY_3,
+  process.env.GROQ_API_KEY_4,
+].filter(Boolean)
+if (!GROQ_KEYS.length) GROQ_KEYS.push('')
+let _groqKeyIdx = 0
+const _groqInstances = GROQ_KEYS.map(k => new Groq({ apiKey: k }))
+function rawGroq() { return _groqInstances[_groqKeyIdx] }
+
+// Wrapper que rota keys y baja a modelo más pequeño en 429
+const groq = {
+  chat: {
+    completions: {
+      create: async (opts) => {
+        const tried = new Set()
+        let lastErr = null
+        const requestedModel = opts.model || 'llama-3.3-70b-versatile'
+        const fallbackModels = [requestedModel, 'llama-3.1-8b-instant', 'meta-llama/llama-4-scout-17b-16e-instruct']
+        for (const model of fallbackModels) {
+          for (let attempt = 0; attempt < _groqInstances.length; attempt++) {
+            const idx = (_groqKeyIdx + attempt) % _groqInstances.length
+            if (tried.has(`${model}:${idx}`)) continue
+            tried.add(`${model}:${idx}`)
+            try {
+              return await _groqInstances[idx].chat.completions.create({ ...opts, model })
+            } catch (e) {
+              lastErr = e
+              const msg = String(e?.message || e?.error?.message || '')
+              const is429 = e?.status === 429 || /rate.?limit|429/i.test(msg)
+              if (is429) {
+                console.log(`⚠️ Groq 429 key#${idx} model=${model.slice(0,30)} — rotando...`)
+                _groqKeyIdx = (idx + 1) % _groqInstances.length
+                continue
+              }
+              throw e
+            }
+          }
+        }
+        throw lastErr || new Error('Groq agotado en todas las keys/modelos')
+      }
+    }
+  },
+  audio: {
+    transcriptions: { create: async (opts) => rawGroq().audio.transcriptions.create(opts) }
+  }
+}
 
 // ── yt-dlp setup ──
 const YTDLP_PATH = path.join(__dirname, 'bin', process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp')
@@ -275,6 +323,29 @@ async function ensureTelegramSchema() {
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
 
+  CREATE TABLE IF NOT EXISTS tg_tokens (
+    user_id BIGINT PRIMARY KEY,
+    free_tokens INTEGER DEFAULT 1000,
+    paid_tokens INTEGER DEFAULT 0,
+    used_today INTEGER DEFAULT 0,
+    last_reset DATE DEFAULT CURRENT_DATE,
+    last_payment TIMESTAMPTZ,
+    total_paid_usd NUMERIC(10,2) DEFAULT 0,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+
+  CREATE TABLE IF NOT EXISTS tg_payments (
+    id SERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    amount_usd NUMERIC(10,2) NOT NULL,
+    tokens_credited INTEGER NOT NULL,
+    method TEXT,
+    reference TEXT,
+    status TEXT DEFAULT 'pending',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    confirmed_at TIMESTAMPTZ
+  );
+
   CREATE TABLE IF NOT EXISTS tg_modes (
     chat_id BIGINT PRIMARY KEY,
     narrador BOOLEAN DEFAULT FALSE,
@@ -442,9 +513,12 @@ function extractSocialUrl(text) {
     { rx: /https?:\/\/(?:www\.|vm\.|vt\.)?tiktok\.com\/\S+/i, platform: 'TikTok' },
     { rx: /https?:\/\/(?:www\.)?instagram\.com\/\S+/i, platform: 'Instagram' },
     { rx: /https?:\/\/(?:www\.)?(?:twitter|x)\.com\/\S+/i, platform: 'Twitter' },
-    { rx: /https?:\/\/(?:www\.)?(?:youtu\.be|youtube\.com)\/\S+/i, platform: 'YouTube' },
+    { rx: /https?:\/\/(?:www\.)?(?:youtu\.be|youtube\.com|music\.youtube\.com)\/\S+/i, platform: 'YouTube' },
+    { rx: /https?:\/\/(?:www\.|m\.|on\.)?soundcloud\.com\/\S+/i, platform: 'SoundCloud' },
     { rx: /https?:\/\/(?:www\.)?reddit\.com\/\S+/i, platform: 'Reddit' },
     { rx: /https?:\/\/fb\.watch\/\S+/i, platform: 'Facebook' },
+    { rx: /https?:\/\/(?:www\.)?(?:twitch\.tv|clips\.twitch\.tv)\/\S+/i, platform: 'Twitch' },
+    { rx: /https?:\/\/(?:www\.)?vimeo\.com\/\S+/i, platform: 'Vimeo' },
   ]
   for (const p of patterns) {
     const m = text.match(p.rx)
@@ -483,6 +557,54 @@ async function resolveShortUrl(url) {
     console.log('resolveShortUrl falló:', e.message?.slice(0, 80))
     return url
   }
+}
+
+// ── YouTube fallback FINAL: cobalt.tools (servicio público que bypassa bot detection) ──
+async function cobaltFallback(url, audioOnly = false) {
+  const instances = [
+    'https://api.cobalt.tools',
+    'https://co.wuk.sh',
+    'https://cobalt-api.kwiatekmiki.com',
+    'https://capi.oak.li',
+    'https://api.dl.lostluma.dev',
+  ]
+  for (const instance of instances) {
+    try {
+      console.log(`🔄 Cobalt fallback: ${instance}...`)
+      const r = await axios.post(`${instance}/api/json`, {
+        url,
+        vCodec: 'h264',
+        vQuality: '720',
+        aFormat: 'mp3',
+        isAudioOnly: audioOnly,
+      }, {
+        headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' },
+        timeout: 25_000,
+      })
+      const data = r.data
+      if (data?.status === 'stream' || data?.status === 'tunnel' || data?.status === 'redirect') {
+        const dlUrl = data.url
+        if (!dlUrl) continue
+        const dl = await axios.get(dlUrl, { responseType: 'arraybuffer', timeout: 90_000 })
+        const buf = Buffer.from(dl.data)
+        if (buf.length < 1000) continue
+        console.log(`✅ Cobalt funcionó vía ${instance} (${buf.length} bytes)`)
+        return {
+          buffer: buf,
+          type: audioOnly ? 'audio' : 'video',
+          filename: audioOnly ? `audio_${Date.now()}.mp3` : `video_${Date.now()}.mp4`,
+        }
+      }
+      if (data?.status === 'picker' && data?.picker?.[0]?.url) {
+        const dl = await axios.get(data.picker[0].url, { responseType: 'arraybuffer', timeout: 90_000 })
+        const buf = Buffer.from(dl.data)
+        if (buf.length > 1000) return { buffer: buf, type: 'video', filename: `video_${Date.now()}.mp4` }
+      }
+    } catch (e) {
+      console.log(`Cobalt ${instance} falló: ${e.message?.slice(0,60)}`)
+    }
+  }
+  return null
 }
 
 // ── YouTube fallback con @distube/ytdl-core ──
@@ -652,7 +774,7 @@ async function downloadSocialMedia(url) {
       return fb
     }
   }
-  // FALLBACK YouTube con @distube/ytdl-core (técnica diferente)
+  // FALLBACK YouTube con @distube/ytdl-core
   if (!buffer && isYouTube) {
     const fb = await youtubeFallback(url, false)
     if (fb) {
@@ -661,10 +783,19 @@ async function downloadSocialMedia(url) {
       return fb
     }
   }
+  // FALLBACK FINAL: cobalt.tools (proxy externo, bypass total)
+  if (!buffer && isYouTube) {
+    const fb = await cobaltFallback(url, false)
+    if (fb) {
+      console.log('✅ Fallback cobalt.tools funcionó')
+      setTimeout(() => fs.rm(dir, { recursive: true, force: true }).catch(() => {}), 30_000)
+      return fb
+    }
+  }
   setTimeout(() => fs.rm(dir, { recursive: true, force: true }).catch(() => {}), 30_000)
   if (!buffer && ytErr) {
     const errShort = ytErr.message?.slice(0, 120) || 'error desconocido'
-    if (isYouTube) throw new Error(`YouTube falló (todas las técnicas): ${errShort}`)
+    if (isYouTube) throw new Error(`YouTube falló (todas las técnicas + cobalt): ${errShort}`)
     throw new Error(`No pude bajar: ${errShort}`)
   }
   return { buffer, type, filename }
@@ -1472,7 +1603,7 @@ bot.command(['play', 'musica', 'song'], async (ctx) => {
     let files = []
     try { files = await fs.readdir(dir) } catch {}
     const audio = files.find(f => /\.mp3$/i.test(f))
-    // FALLBACK: si yt-dlp falló totalmente Y es URL de YouTube, usar @distube/ytdl-core
+    // FALLBACK 1: @distube/ytdl-core
     if (!audio && isUrl) {
       const fb = await youtubeFallback(query, true)
       if (fb?.buffer) {
@@ -1485,7 +1616,20 @@ bot.command(['play', 'musica', 'song'], async (ctx) => {
         return
       }
     }
-    if (!audio) throw new Error('no se generó audio (yt-dlp + ytdl-core fallaron)')
+    // FALLBACK 2: cobalt.tools (proxy externo)
+    if (!audio && isUrl) {
+      const fb = await cobaltFallback(query, true)
+      if (fb?.buffer) {
+        if (fb.buffer.length > 49 * 1024 * 1024) {
+          await ctx.reply('❌ Pesa más de 50MB.')
+        } else {
+          await ctx.replyWithAudio(new InputFile(fb.buffer, fb.filename))
+        }
+        setTimeout(() => fs.rm(dir, { recursive: true, force: true }).catch(() => {}), 30_000)
+        return
+      }
+    }
+    if (!audio) throw new Error('YouTube bloqueó todos los métodos (yt-dlp android+web+ios + ytdl-core + cobalt). Probá con el TÍTULO de la canción en vez del link.')
     audioBuf = await fs.readFile(path.join(dir, audio))
     if (audioBuf.length > 49 * 1024 * 1024) {
       await ctx.reply('❌ La canción pesa más de 50MB (límite de Telegram).')
@@ -1945,25 +2089,142 @@ bot.command(['analizarcompartidos', 'compartidos', 'misshared'], async (ctx) => 
 })
 
 // ── INTERACCIONES (reply o @user) ──
+// ============================================================
+// 🎬 INTERACCIONES — con GIFs anime + frases pesadas (estilo WhatsApp)
+// ============================================================
 const INTERACCIONES = {
-  abrazar: { emoji: '🤗', frases: ['{s} abraza a {t} con cariño', '{s} le da el abrazo más cálido a {t}', '{s} le sostiene la espalda a {t} sin querer soltar'] },
-  besar: { emoji: '💋', frases: ['{s} besa a {t} con ganas', '{s} le robó un beso a {t}', '{s} besa a {t} y el aire se vuelve denso'] },
-  acariciar: { emoji: '🥰', frases: ['{s} acaricia a {t} con ternura', '{s} le pasa la mano por la cara a {t}'] },
-  morder: { emoji: '😈', frases: ['{s} muerde a {t} sin piedad', '{s} le da un mordisco juguetón a {t}'] },
-  picar: { emoji: '😏', frases: ['{s} le hace cosquillas a {t}'] },
-  chocar: { emoji: '👊', frases: ['{s} y {t} chocan los puños como hermanos'] },
-  ignorar: { emoji: '🙄', frases: ['{s} ignora a {t} como si no existiera'] },
-  kill: { emoji: '🔪', frases: ['{s} eliminó a {t} sin testigos', '{s} le clavó la espada a {t} en el corazón'] },
-  bonk: { emoji: '🔨', frases: ['BONK 🔨 {t} fue mandado al rincón por {s}'] },
-  yeet: { emoji: '🚀', frases: ['{s} hizo YEET a {t} hasta el espacio'] },
-  golpear: { emoji: '👊', frases: ['{s} le pega un golpe seco a {t}'] },
-  llorar: { emoji: '😭', frases: ['{s} se desploma en llanto frente a {t}'] },
-  ship: { emoji: '💞', frases: ['{s} y {t} fueron declarados ship oficial'] },
+  abrazar: {
+    emoji: '🤗', gif: 'hug',
+    frases: [
+      '{s} abraza a {t} con tanta fuerza que casi le rompe las costillas 🤗',
+      '{s} le da el abrazo más cálido a {t} y nadie quería ver tanta ternura, dejen el chat',
+      '{s} envolvió a {t} en sus brazos como si la vida se le fuera en ello',
+      '{s} casi se queda pegado a {t}, alguien sepárelos antes de que sea más raro',
+      '*{s}* abraza a *{t}*… y todos sabemos cómo van a terminar 😏',
+      '{s} le dio un abrazo a {t} tan eterno que el chat ya está incómodo',
+    ],
+  },
+  besar: {
+    emoji: '💋', gif: 'kiss',
+    frases: [
+      '*{s}* besa a *{t}* con tanta intensidad que el grupo necesita un cubetazo de agua fría',
+      '{s} le robó un beso a {t} y ya nadie se acuerda de la conversación',
+      '*{s}* y *{t}* se besaron y el chat se volvió R-rated en 0.3 segundos',
+      '{s} besa a {t} con la pasión de mil novelas brasileñas',
+      '{s} le metió tremenda lengua a {t}, ya tomen un cuarto',
+      '*{s}* besó a *{t}* y la temperatura del grupo subió 12 grados',
+    ],
+  },
+  acariciar: {
+    emoji: '🥰', gif: 'pat',
+    frases: [
+      '{s} acaricia a {t} con la ternura de un padre orgulloso',
+      '{s} le pasa la mano por la cara a {t} y se le derritió el corazón',
+      '{s} le hizo cosquillas en la oreja a {t}, alguien grábelo',
+    ],
+  },
+  morder: {
+    emoji: '😈', gif: 'bite',
+    frases: [
+      '{s} muerde a {t} sin piedad, le va a quedar marca por una semana',
+      '{s} le pegó un mordisco juguetón a {t} y ya nadie sabe si es amor o canibalismo',
+      '{s} mordió a {t} tan fuerte que el chat se quedó sordo del grito',
+    ],
+  },
+  picar: {
+    emoji: '😏', gif: 'tickle',
+    frases: [
+      '{s} le hizo cosquillas a {t} hasta hacerlo llorar de la risa',
+      '{s} picó a {t} en la barriga y le encontró el punto débil 😏',
+    ],
+  },
+  chocar: {
+    emoji: '👊', gif: 'highfive',
+    frases: [
+      '*{s}* y *{t}* chocan los puños como hermanos de batalla',
+      '{s} y {t} se dieron una high-five tan sonora que el chat tembló',
+    ],
+  },
+  ignorar: {
+    emoji: '🙄', gif: 'facepalm',
+    frases: [
+      '{s} ignora a {t} como si fuera invisible y el chat aplaude',
+      '*{s}* le dio la espalda a *{t}* — ouch, mejor sigan en lo suyo',
+      '{s} hizo que {t} no existe, ya saquen el certificado de defunción social',
+    ],
+  },
+  kill: {
+    emoji: '🔪', gif: 'kill',
+    frases: [
+      '*{s}* eliminó a *{t}* sin testigos. La policía busca pistas pero el chat ya sabe quién fue',
+      '{s} clavó la espada en el corazón de {t}, fin de la temporada',
+      '{s} mató a {t} y se llevó hasta el alma, brutal',
+      '💀 R.I.P. *{t}*. Causa: {s} no soportó otro mensaje suyo',
+    ],
+  },
+  bonk: {
+    emoji: '🔨', gif: 'bonk',
+    frases: [
+      'BONK 🔨 *{t}* fue mandado al horny jail por orden de *{s}*',
+      '{s} le pegó tremendo BONK a {t}, ahora a pensar lo que hiciste',
+      '🔨 BONK. {t} al rincón a reflexionar sobre sus acciones',
+    ],
+  },
+  yeet: {
+    emoji: '🚀', gif: 'yeet',
+    frases: [
+      '*{s}* hizo YEET a *{t}* hasta la estratósfera 🚀',
+      '{s} tomó a {t} y lo lanzó al espacio exterior, ya ni la NASA lo encuentra',
+      '🚀 YEET. {t} salió volando por culpa de {s}',
+    ],
+  },
+  golpear: {
+    emoji: '👊', gif: 'punch',
+    frases: [
+      '{s} le metió tremendo derechazo a {t}, knockout en el primer round',
+      '{s} le pegó tan duro a {t} que le cambió la fecha de cumpleaños',
+      '👊 *{s}* noqueó a *{t}*, Don King ya lo está fichando',
+    ],
+  },
+  llorar: {
+    emoji: '😭', gif: 'cry',
+    frases: [
+      '{s} se desplomó en llanto frente a {t}, el chat les recomienda terapia',
+      '{s} llora como Magdalena por culpa de {t}, alguien páseles pañuelos',
+      '😭 *{s}* se inundó en lágrimas mientras *{t}* lo miraba',
+    ],
+  },
+  ship: {
+    emoji: '💞', gif: 'hug',
+    frases: [
+      '*{s}* y *{t}* fueron declarados ship oficial. Boda en diciembre 💞',
+      '{s} + {t} = pareja del año, ya hay fanfics circulando',
+    ],
+  },
+}
+
+// Mapping de nuestras categorías a las de nekos.best (API gratis sin key)
+const NEKOS_BEST_CATEGORIES = new Set([
+  'hug','kiss','pat','bite','tickle','highfive','facepalm','kill','bonk','yeet','punch','cry','cuddle','slap','poke','lurk','peck','nom','nope','smile','stare','wave','laugh','smug','baka','blush','bored','dance','happy','handhold','sleep','shrug','run','think','thumbsup'
+])
+
+async function getInteractionGif(category) {
+  const cat = NEKOS_BEST_CATEGORIES.has(category) ? category : 'happy'
+  try {
+    const r = await axios.get(`https://nekos.best/api/v2/${cat}`, { timeout: 6000 })
+    const url = r.data?.results?.[0]?.url
+    if (url) return url
+  } catch {}
+  try {
+    // Fallback waifu.pics
+    const r = await axios.get(`https://api.waifu.pics/sfw/${cat}`, { timeout: 6000 })
+    if (r.data?.url) return r.data.url
+  } catch {}
+  return null
 }
 
 for (const [cmd, def] of Object.entries(INTERACCIONES)) {
   bot.command(cmd, async (ctx) => {
-    // Permite target sin user_id (sólo @username) — útil para users que nunca hablaron
     let t = getTarget(ctx)
     if (!t) {
       const text = ctx.message.text || ''
@@ -1974,9 +2235,18 @@ for (const [cmd, def] of Object.entries(INTERACCIONES)) {
     const senderName = ctx.from.first_name || 'alguien'
     const targetDisplay = t.name?.startsWith('@') ? t.name : (t.username ? '@' + t.username : t.name)
     const frase = def.frases[Math.floor(Math.random() * def.frases.length)]
-      .replace('{s}', `*${senderName}*`)
-      .replace('{t}', `*${targetDisplay}*`)
-    await ctx.reply(`${def.emoji} ${frase}`, { parse_mode: 'Markdown' })
+      .replace(/\{s\}/g, `*${senderName}*`)
+      .replace(/\{t\}/g, `*${targetDisplay}*`)
+    const caption = `${def.emoji} ${frase}`
+    // Intentar mandar con GIF anime
+    const gifUrl = await getInteractionGif(def.gif).catch(() => null)
+    if (gifUrl) {
+      try {
+        await ctx.replyWithAnimation(gifUrl, { caption, parse_mode: 'Markdown' })
+        return
+      } catch (e) { console.log('GIF send fail, fallback texto:', e.message?.slice(0,60)) }
+    }
+    await ctx.reply(caption, { parse_mode: 'Markdown' })
   })
 }
 
@@ -6216,6 +6486,110 @@ bot.on('edited_message', async (ctx) => {
 
 // ── /salir — Ofrece sacarte del grupo (solo si bot es admin) ──
 const exitPending = new Map() // userId -> { chatId, expiresAt }
+const pendingLinks = new Map() // userId -> { url, platform, chatId, ts }
+
+// ── Callback handler para los botones de link ──
+bot.callbackQuery(/^lnk:(\w+):(\d+)$/, async (ctx) => {
+  const action = ctx.match[1]
+  const userId = Number(ctx.match[2])
+  if (ctx.from.id !== userId) {
+    return ctx.answerCallbackQuery({ text: 'Este botón no es para vos.', show_alert: true })
+  }
+  const pl = pendingLinks.get(userId)
+  if (!pl || Date.now() - pl.ts > 5 * 60_000) {
+    return ctx.answerCallbackQuery({ text: 'Link expirado, mandalo de nuevo.', show_alert: true })
+  }
+  pendingLinks.delete(userId)
+  await ctx.answerCallbackQuery()
+  try { await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } }) } catch {}
+
+  if (action === 'cancel') {
+    return ctx.reply('❌ Cancelado.')
+  }
+  if (action === 'dl') {
+    await ctx.reply(`⬇️ *Descargando de ${pl.platform}...*`, { parse_mode: 'Markdown' })
+    try {
+      const dl = await downloadSocialMedia(pl.url)
+      if (!dl?.buffer) throw new Error('sin media')
+      if (dl.type === 'video') await ctx.replyWithVideo(new InputFile(dl.buffer, dl.filename))
+      else await ctx.replyWithPhoto(new InputFile(dl.buffer, dl.filename))
+    } catch (e) { await ctx.reply(`❌ ${e.message.slice(0,150)}`) }
+    return
+  }
+  if (action === 'audio') {
+    await ctx.reply(`🎵 *Bajando audio de ${pl.platform}...*`, { parse_mode: 'Markdown' })
+    try {
+      // Reutilizar /play con la URL
+      const yt = await getYtDlp()
+      const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'tg-audio-'))
+      const out = path.join(dir, 'song.%(ext)s')
+      const flags = [
+        '-x','--audio-format','mp3','--audio-quality','192K','--no-playlist',
+        '--no-check-certificates','--no-warnings','--socket-timeout','30','--retries','3',
+        '--extractor-args','youtube:player_client=android,web',
+        '-o', out,
+      ]
+      let ok = false
+      try { await yt.execPromise([pl.url, ...flags], { windowsHide: true, maxBuffer: 1024 * 1024 * 64 }); ok = true } catch {}
+      if (!ok) {
+        // ytdl-core fallback
+        const fb = await youtubeFallback(pl.url, true)
+        if (fb?.buffer) {
+          await ctx.replyWithAudio(new InputFile(fb.buffer, fb.filename))
+          await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
+          return
+        }
+        // cobalt fallback
+        const cb = await cobaltFallback(pl.url, true)
+        if (cb?.buffer) {
+          await ctx.replyWithAudio(new InputFile(cb.buffer, cb.filename))
+          await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
+          return
+        }
+        throw new Error('todos los métodos fallaron')
+      }
+      const files = await fs.readdir(dir)
+      const audio = files.find(f => /\.mp3$/i.test(f))
+      if (audio) {
+        const buf = await fs.readFile(path.join(dir, audio))
+        await ctx.replyWithAudio(new InputFile(buf, `${pl.platform}_${Date.now()}.mp3`))
+      }
+      await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
+    } catch (e) { await ctx.reply(`❌ ${e.message.slice(0,150)}`) }
+    return
+  }
+  if (action === 'opina') {
+    const profile = detectProfileUrl(pl.url)
+    if (profile) {
+      return dispatchIntent(ctx, { cmd: 'analizarperfil', args: pl.url })
+    }
+    return opinarVideo(ctx, pl.url)
+  }
+  if (action === 'trans') {
+    await ctx.reply(`📝 *Bajando y transcribiendo...*`, { parse_mode: 'Markdown' })
+    try {
+      const dl = await downloadSocialMedia(pl.url)
+      if (!dl?.buffer || dl.type !== 'video') throw new Error('no es video')
+      const tmpIn = path.join(os.tmpdir(), `tr_${Date.now()}.mp4`)
+      const tmpMp3 = tmpIn.replace('.mp4', '.mp3')
+      await fs.writeFile(tmpIn, dl.buffer)
+      await new Promise((res, rej) => {
+        const ff = spawn(ffmpegPath, ['-y','-i',tmpIn,'-vn','-ar','16000','-ac','1','-c:a','libmp3lame','-q:a','6',tmpMp3], { windowsHide: true })
+        const t = setTimeout(() => { ff.kill('SIGKILL'); rej(new Error('to')) }, 30_000)
+        ff.on('close', c => { clearTimeout(t); c===0?res():rej(new Error('ff')) })
+      })
+      const tr = await groq.audio.transcriptions.create({
+        file: fsSync.createReadStream(tmpMp3),
+        model: 'whisper-large-v3',
+        language: 'es',
+      })
+      fs.unlink(tmpIn).catch(()=>{}); fs.unlink(tmpMp3).catch(()=>{})
+      for (const chunk of chunkText(`📝 *Transcripción:*\n\n${tr.text || ''}`, 3800)) {
+        await ctx.reply(chunk, { parse_mode: 'Markdown' }).catch(() => ctx.reply(chunk))
+      }
+    } catch (e) { await ctx.reply(`❌ ${e.message.slice(0,150)}`) }
+  }
+})
 const EXIT_TTL_MS = 90_000
 bot.command(['salir', 'chao', 'adios', 'bye'], async (ctx) => {
   const name = ctx.from.first_name || 'amigo'
@@ -6259,6 +6633,145 @@ bot.command(['consolar', 'consuelo', 'comfortme'], async (ctx) => {
     const reply = c.choices[0]?.message?.content?.trim() || 'Estoy con vos. No tenés que pasar por esto solo/a.'
     await replyAiResponse(ctx, reply, asAudio)
   } catch { await ctx.reply('🫂 Estoy con vos.') }
+})
+
+// ============================================================
+// 💰 SISTEMA DE TOKENS Y PAGOS
+// Free tier: 1000 tokens/día. Paid: bolsa permanente.
+// Cuando se agota → muestra info de pago.
+// Ache acredita manualmente con /dartokens después de verificar.
+//
+// CÁLCULO DE PRECIO (con margen 40% pa Ache, distribución sugerida):
+//   Groq Dev Tier: $0.10/M input + $0.40/M output (estimación llama-3.3-70b)
+//   Costo Ache: ~$0.50 por 1M tokens promedio
+//   Precio user: $0.50 × 1.4 = $0.70 por 1M tokens
+//   Pack mínimo: 100K tokens = $0.07 USD pero subimos a $1 USD para que valga la transacción
+//   Pack $1 USD = 1.5M tokens, $5 USD = 8M tokens, $10 USD = 18M tokens
+// ============================================================
+const TOKEN_PACKS = {
+  small:  { usd: 1,  tokens: 1_500_000,  label: '$1 USD · 1.5M tokens · ~750 mensajes' },
+  medium: { usd: 5,  tokens: 8_000_000,  label: '$5 USD · 8M tokens · ~4,000 mensajes' },
+  large:  { usd: 10, tokens: 18_000_000, label: '$10 USD · 18M tokens · ~9,000 mensajes' },
+  mega:   { usd: 25, tokens: 50_000_000, label: '$25 USD · 50M tokens · ~25,000 mensajes' },
+}
+const PAYMENT_INFO = {
+  nequi: process.env.PAY_NEQUI || '300 000 0000',
+  bancolombia: process.env.PAY_BANCOLOMBIA || 'Ahorros 000-000000-00',
+  paypal: process.env.PAY_PAYPAL || 'paypal.me/ache',
+  daviplata: process.env.PAY_DAVIPLATA || '300 000 0000',
+}
+
+async function getUserTokens(userId) {
+  const r = await pgQuery(`SELECT free_tokens, paid_tokens, used_today, last_reset FROM tg_tokens WHERE user_id = $1`, [userId])
+  if (!r?.rows?.length) {
+    await pgQuery(`INSERT INTO tg_tokens (user_id) VALUES ($1) ON CONFLICT DO NOTHING`, [userId])
+    return { free_tokens: 1000, paid_tokens: 0, used_today: 0 }
+  }
+  const row = r.rows[0]
+  // Reset diario
+  const today = new Date().toISOString().slice(0, 10)
+  if (String(row.last_reset).slice(0, 10) !== today) {
+    await pgQuery(`UPDATE tg_tokens SET free_tokens = 1000, used_today = 0, last_reset = CURRENT_DATE WHERE user_id = $1`, [userId])
+    return { free_tokens: 1000, paid_tokens: Number(row.paid_tokens), used_today: 0 }
+  }
+  return { free_tokens: Number(row.free_tokens), paid_tokens: Number(row.paid_tokens), used_today: Number(row.used_today) }
+}
+
+bot.command(['mistokens', 'tokens', 'saldo'], async (ctx) => {
+  const t = await getUserTokens(ctx.from.id)
+  const total = t.free_tokens + t.paid_tokens
+  await ctx.reply(
+    `💰 *Tus tokens*\n\n` +
+    `🆓 Free hoy: *${t.free_tokens.toLocaleString('es-CO')}* / 1,000\n` +
+    `💎 Paid (permanente): *${t.paid_tokens.toLocaleString('es-CO')}*\n` +
+    `📊 Usados hoy: ${t.used_today.toLocaleString('es-CO')}\n\n` +
+    `${total > 0 ? '✅ Tenés saldo disponible.' : '⚠️ Sin tokens. Usá /pagar para comprar más.'}`,
+    { parse_mode: 'Markdown' }
+  )
+})
+
+bot.command(['pagar', 'comprar_tokens', 'recargar'], async (ctx) => {
+  const packs = Object.entries(TOKEN_PACKS).map(([id, p]) => `• \`${id}\` — ${p.label}`).join('\n')
+  await ctx.reply(
+    `💳 *Comprar tokens*\n\n` +
+    `*Packs disponibles:*\n${packs}\n\n` +
+    `📲 *Métodos de pago:*\n\n` +
+    `🇨🇴 *Nequi:* \`${PAYMENT_INFO.nequi}\`\n` +
+    `🇨🇴 *Bancolombia:* \`${PAYMENT_INFO.bancolombia}\`\n` +
+    `🇨🇴 *Daviplata:* \`${PAYMENT_INFO.daviplata}\`\n` +
+    `🌎 *PayPal:* ${PAYMENT_INFO.paypal}\n\n` +
+    `📝 *Pasos:*\n` +
+    `1. Hacé el pago al método que prefieras\n` +
+    `2. Mandame el comprobante con: */confirmarpago <pack> <referencia>*\n` +
+    `   Ej: \`/confirmarpago small 12345678\`\n` +
+    `3. Ache verifica y te credita los tokens en <1 hora\n\n` +
+    `_Si tenés dudas, hablá con @juancarlos_dlhzm directamente._`,
+    { parse_mode: 'Markdown' }
+  )
+})
+
+bot.command(['confirmarpago', 'paymentdone'], async (ctx) => {
+  const args = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim().split(/\s+/)
+  const packId = args[0]?.toLowerCase()
+  const reference = args.slice(1).join(' ').slice(0, 200)
+  if (!packId || !TOKEN_PACKS[packId]) {
+    return ctx.reply(`Usá: /confirmarpago <pack> <referencia>\n\nPacks: ${Object.keys(TOKEN_PACKS).join(', ')}`)
+  }
+  if (!reference) return ctx.reply('Faltó la referencia/comprobante del pago.')
+  const pack = TOKEN_PACKS[packId]
+  await pgQuery(
+    `INSERT INTO tg_payments (user_id, amount_usd, tokens_credited, method, reference, status) VALUES ($1,$2,$3,$4,$5,'pending')`,
+    [ctx.from.id, pack.usd, pack.tokens, 'manual', reference]
+  )
+  await ctx.reply(
+    `✅ *Pago registrado.*\n\n` +
+    `Pack: *${pack.label}*\n` +
+    `Referencia: \`${reference}\`\n` +
+    `Estado: ⏳ pendiente de verificación\n\n` +
+    `_Ache va a verificar tu comprobante y acreditar los tokens en <1 hora. Te aviso cuando estén._`,
+    { parse_mode: 'Markdown' }
+  )
+  // Notificar a Ache
+  if (ACHE_TG_ID) {
+    try {
+      await ctx.api.sendMessage(ACHE_TG_ID,
+        `💰 *Nuevo pago pendiente*\n\n` +
+        `👤 ${ctx.from.first_name} (id: ${ctx.from.id}, @${ctx.from.username || '—'})\n` +
+        `📦 Pack: ${pack.label}\n` +
+        `💵 USD: $${pack.usd}\n` +
+        `🔢 Tokens: ${pack.tokens.toLocaleString()}\n` +
+        `📝 Referencia: \`${reference}\`\n\n` +
+        `Acreditar con: \`/dartokens ${ctx.from.id} ${pack.tokens}\``,
+        { parse_mode: 'Markdown' }
+      )
+    } catch {}
+  }
+})
+
+bot.command(['dartokens', 'creditar', 'addtokens'], async (ctx) => {
+  if (!isAche(ctx)) return ctx.reply('🔒 Solo Ache.')
+  const m = ctx.message.text.match(/(\d+)\s+(\d+)/)
+  if (!m) return ctx.reply('Usá: /dartokens <user_id> <cantidad>')
+  const userId = Number(m[1])
+  const tokens = Number(m[2])
+  await pgQuery(
+    `INSERT INTO tg_tokens (user_id, paid_tokens, last_payment) VALUES ($1, $2, NOW())
+     ON CONFLICT (user_id) DO UPDATE SET paid_tokens = tg_tokens.paid_tokens + $2, last_payment = NOW()`,
+    [userId, tokens]
+  )
+  await pgQuery(`UPDATE tg_payments SET status = 'confirmed', confirmed_at = NOW() WHERE user_id = $1 AND status = 'pending'`, [userId])
+  await ctx.reply(`✅ Acreditado *${tokens.toLocaleString('es-CO')}* tokens a user \`${userId}\`.`, { parse_mode: 'Markdown' })
+  try {
+    await ctx.api.sendMessage(userId, `💎 *¡Pago confirmado!*\n\nAche te acreditó *${tokens.toLocaleString('es-CO')}* tokens.\n\nUsá /mistokens para verlos.`, { parse_mode: 'Markdown' })
+  } catch {}
+})
+
+bot.command(['pagospendientes', 'pendingpayments'], async (ctx) => {
+  if (!isAche(ctx)) return ctx.reply('🔒 Solo Ache.')
+  const r = await pgQuery(`SELECT id, user_id, amount_usd, tokens_credited, reference, created_at FROM tg_payments WHERE status = 'pending' ORDER BY created_at DESC LIMIT 20`)
+  if (!r?.rows?.length) return ctx.reply('Sin pagos pendientes.')
+  const lines = r.rows.map(p => `• \`${p.user_id}\` · $${p.amount_usd} · ${p.tokens_credited.toLocaleString()} tokens · ref: \`${p.reference}\` · ${new Date(p.created_at).toLocaleString('es-CO')}`).join('\n')
+  await ctx.reply(`💰 *Pagos pendientes:*\n\n${lines}`, { parse_mode: 'Markdown' })
 })
 
 bot.command(['id', 'chatid'], async (ctx) => {
@@ -6372,9 +6885,7 @@ bot.on(['message:voice', 'message:audio'], async (ctx) => {
     const explicitAudio = wantsAudioReply(text)
     const asAudio = explicitAudio ? true : (explicitText ? false : true) // default audio
 
-    if (isPrivate) {
-      await ctx.reply(`🎙️ _Escuché:_ "${text.slice(0, 200)}"`, { parse_mode: 'Markdown' }).catch(() => {})
-    }
+    // NO mostrar "Escuché esto" — bot responde directo y natural
 
     // Limpiar mención del bot del texto transcripto
     const cleanText = text.replace(/^(?:bot(?:sito|cito|sci?to|vot\w*)|botsito|bot)\s*[,:.\s]+/i, '').trim()
@@ -7033,21 +7544,18 @@ bot.on('message:text', async (ctx) => {
     return handleShitestResponse(ctx, session, text)
   }
 
-  // ── 2. Link social en privado → auto-descargar ──
+  // ── 2. Link social SOLO → preguntar qué hacer (con botones inline) ──
   const social = extractSocialUrl(text)
-  if (isPrivate && social && /^https?:\/\/[^\s]+$/i.test(text.trim())) {
-    await ctx.reply(`⬇️ *Descargando de ${social.platform}...*`, { parse_mode: 'Markdown' })
-    try {
-      const dl = await downloadSocialMedia(social.url)
-      if (!dl.buffer) throw new Error('No se obtuvo media')
-      if (dl.type === 'video') {
-        await ctx.replyWithVideo(new InputFile(dl.buffer, dl.filename))
-      } else {
-        await ctx.replyWithPhoto(new InputFile(dl.buffer, dl.filename))
-      }
-    } catch (e) {
-      await ctx.reply(`❌ No pude descargar: ${e.message.slice(0,100)}`)
-    }
+  if (social && /^https?:\/\/[^\s]+\s*$/i.test(text.trim())) {
+    const { InlineKeyboard } = require('grammy')
+    pendingLinks.set(ctx.from.id, { url: social.url, platform: social.platform, chatId: ctx.chat.id, ts: Date.now() })
+    const kb = new InlineKeyboard()
+      .text('⬇️ Descargar', `lnk:dl:${ctx.from.id}`)
+      .text('🎵 Solo audio', `lnk:audio:${ctx.from.id}`).row()
+      .text('🔍 Analizar/opinar', `lnk:opina:${ctx.from.id}`)
+      .text('📝 Transcribir', `lnk:trans:${ctx.from.id}`).row()
+      .text('❌ Cancelar', `lnk:cancel:${ctx.from.id}`)
+    await ctx.reply(`🔗 Detecté un link de *${social.platform}*. ¿Qué hago con él?`, { parse_mode: 'Markdown', reply_markup: kb })
     return
   }
 
