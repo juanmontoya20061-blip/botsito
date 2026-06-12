@@ -6036,6 +6036,39 @@ bot.on('edited_message', async (ctx) => {
   }
 })
 
+// ── /salir — Despedida con humor ──
+bot.command(['salir', 'chao', 'adios', 'bye'], async (ctx) => {
+  const name = ctx.from.first_name || 'amigo'
+  const frases = [
+    `👋 *${name}* se nos va. Cuídate y volvé cuando quieras.`,
+    `🚪 *${name}* abrió la puerta. Esperamos que sea para irte a algo mejor.`,
+    `✨ ${name} dice adiós. El chat te extrañará... un poco.`,
+    `💔 ${name} se va. Esto duele... casi nada.`,
+    `🎬 Y así termina el episodio donde ${name} sale por la puerta de atrás.`,
+    `🌅 ${name} se va al ocaso. Que te vaya bonito.`,
+  ]
+  await ctx.reply(frases[Math.floor(Math.random() * frases.length)], { parse_mode: 'Markdown' })
+})
+
+// ── /consolar — Respuesta empática (con audio si se pide) ──
+bot.command(['consolar', 'consuelo', 'comfortme'], async (ctx) => {
+  const motivo = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  const asAudio = wantsAudioReply(motivo) && !wantsTextReply(motivo)
+  await ctx.replyWithChatAction(asAudio ? 'record_voice' : 'typing')
+  try {
+    const c = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
+      max_tokens: 350, temperature: 0.8,
+      messages: [
+        { role: 'system', content: `Sos un amigo cálido y empático. Te están pidiendo consuelo. Respondés con palabras genuinas que reconfortan SIN cliches ni minimizar lo que sienten. Máximo 4 oraciones. ${asAudio ? 'Sin markdown, texto plano.' : ''} Tono cercano colombiano.` },
+        { role: 'user', content: motivo || 'Necesito apoyo.' }
+      ]
+    })
+    const reply = c.choices[0]?.message?.content?.trim() || 'Estoy con vos. No tenés que pasar por esto solo/a.'
+    await replyAiResponse(ctx, reply, asAudio)
+  } catch { await ctx.reply('🫂 Estoy con vos.') }
+})
+
 bot.command(['id', 'chatid'], async (ctx) => {
   await ctx.reply(
     `🆔 *IDs*\n\nChat: \`${ctx.chat.id}\`\nTu user: \`${ctx.from.id}\`\nTipo: ${ctx.chat.type}`,
@@ -6238,8 +6271,8 @@ function detectIntent(text) {
   if (/\b(?:analiza(?:me)?|opina|eval[uú]a|rate|rateame|qu[eé]\s+opinas\s+de)\s+(?:mi(?:s)?\s+|el\s+|este\s+|tu)?\s*(?:perfil|cuenta|c[uú]enta|insta|instagram|tiktok)\b/i.test(t)) {
     return { cmd: 'analizarperfil', args: text.slice(0, 200) }
   }
-  // /shitest
-  if (/\b(?:hazme|lanza(?:me)?|dame|ponme|tira(?:me)?|quiero|necesito|env[ií]a(?:me)?)\s+(?:un|una|el|la)?\s*(?:shit\s*test|shittest|sht|test\s+social|prueba\s+social|situaci[oó]n\s+social)\b/i.test(t)) {
+  // /shitest — singular y plural ("pruebas sociales", "shit tests")
+  if (/\b(?:hazme|lanza(?:me)?|dame|ponme|tira(?:me)?|quiero|necesito|env[ií]a(?:me)?|pasame|m[aá]nda(?:me)?)\s+(?:un|una|unos|unas|el|la|los|las|algunos|algunas)?\s*(?:shit\s*tests?|shittests?|sht|tests?\s+sociales?|pruebas?\s+sociales?|situaciones?\s+sociales?)\b/i.test(t)) {
     return { cmd: 'shitest', args: '' }
   }
   // /chiste, /fact, /trivia, /roast, /consejo, /motivacion, /piropo, /frase, /reto, /verdad
@@ -6293,8 +6326,8 @@ function detectIntent(text) {
   if (m = t.match(/\b(?:qui[eé]n\s+es|qu[eé]\s+sabes\s+de|qu[eé]\s+conoces\s+de|cont[aá]me\s+(?:de|sobre)|h[aá]blame\s+(?:de|sobre))\s+([a-záéíóúñ\s]{2,40})/i)) {
     return { cmd: 'quien', args: m[1].trim() }
   }
-  // /landing
-  if (m = t.match(/\b(?:hazme|cr[eé]a(?:me)?|gener[aá](?:me)?|necesito)\s+una?\s+(?:landing|p[aá]gina\s+web|web|sitio)\s+(?:de\s+|para\s+)?(.+)$/i)) {
+  // /landing — expandido con "sobre", "acerca de", "que hable de", "que sea de"
+  if (m = t.match(/\b(?:hazme|cr[eé]a(?:me)?|gener[aá](?:me)?|necesito|construye(?:me)?|arma(?:me)?|dise[ñn]a(?:me)?)\s+una?\s+(?:landing|p[aá]gina(?:\s+web)?|web|sitio|website)\s+(?:de\s+|para\s+|sobre\s+|acerca\s+de\s+|que\s+(?:hable|sea|trate)\s+(?:de\s+)?)?(.+)$/i)) {
     return { cmd: 'landing', args: m[1].slice(0, 200) }
   }
   // /encuesta
@@ -6584,9 +6617,11 @@ function detectIntent(text) {
   // /casaharrypotter
   if (/\b(?:casa\s+de\s+harry\s+potter|hogwarts|sombrero\s+seleccionador|sorting\s*hat)\b/i.test(t)) return { cmd: 'casaharrypotter', args: '' }
 
-  // ── COMANDOS DE INTERACCIÓN con name inline (abraza a juan, besa a maria...) ──
+  // ── COMANDOS DE INTERACCIÓN con name inline ──
+  // Acepta: "abraza a juan", "quiero bailar", "me da por dormir", etc.
   const INTERACT_VERBS = {
-    abrazar: 'abrazar', abraza: 'abrazar', abrazame: 'abrazar', dame_un_abrazo: 'abrazar',
+    // con target obligatorio
+    abrazar: 'abrazar', abraza: 'abrazar', abrazame: 'abrazar',
     besar: 'besar', besa: 'besar', beso: 'besar',
     acariciar: 'acariciar', acaricia: 'acariciar',
     morder: 'morder', muerde: 'morder',
@@ -6599,10 +6634,24 @@ function detectIntent(text) {
     casarse: 'casarse', casame: 'casarse', proponme: 'casarse',
     divorciarse: 'divorciarse', divorciame: 'divorciarse',
     aliarse: 'aliarse', alianza: 'aliarse',
+    // sin target
+    bailar: 'bailar', baila: 'bailar',
+    dormir: 'dormir', duerme: 'dormir',
+    llorar: 'llorar', llora: 'llorar',
+    facepalm: 'facepalm',
+    feliz: 'feliz',
+    sonreir: 'sonreir', sonrie: 'sonreir',
+    reir: 'reir', risa: 'reir',
+    aullar: 'aullar',
+    comer: 'comer',
+    cringe: 'cringe',
+    waifu: 'waifu',
   }
   for (const [verb, cmd] of Object.entries(INTERACT_VERBS)) {
-    if (new RegExp(`^${verb}\\b`, 'i').test(t.replace(/_/g, ' '))) {
-      return { cmd, args: text.slice(verb.length).trim().slice(0, 100) }
+    // Match al inicio del texto, o después de "quiero", "me da por", "voy a", etc.
+    const verbRx = new RegExp(`^(?:quiero|me\\s+(?:da\\s+por|provoca|tincan)|voy\\s+a|necesito|me\\s+dan\\s+ganas\\s+de|tengo\\s+ganas\\s+de)?\\s*${verb}\\b`, 'i')
+    if (verbRx.test(t)) {
+      return { cmd, args: text.replace(new RegExp(`^.*?${verb}\\b\\s*`, 'i'), '').trim().slice(0, 100) }
     }
   }
 
@@ -6690,6 +6739,16 @@ function detectIntent(text) {
   // ── ANTI-DELETE ──
   if (m = t.match(/\b(?:[uú]ltimos?\s+)?mensajes?\s+borrados?\s*(\d+)?/i)) return { cmd: 'borrados', args: m[1] || '20' }
   if (/\bbo?rra\s+(?:este|ese)\s+mensaje\b/i.test(t)) return { cmd: 'del', args: '' }
+
+  // ── /salir — despedida con humor (no kicks reales, solo respuesta) ──
+  if (/\b(?:me\s+(?:quiero|voy\s+a)\s+(?:salir|ir)\s+(?:del\s+(?:grupo|chat)|de\s+(?:aqu[ií]|aca))|chao\s+a\s+todos|me\s+voy\s+(?:del\s+(?:grupo|chat)|para\s+siempre)|adi[oó]s\s+(?:a\s+todos|grupo))/i.test(t)) {
+    return { cmd: 'salir', args: '' }
+  }
+
+  // ── Consolar — bot responde empático ──
+  if (/\b(?:consu[eé]la(?:me)?|estoy\s+(?:triste|mal|dep(?:re)?|fatal|destrozad[ao]|llorando)|me\s+siento\s+(?:mal|triste|solo|sola|fatal)|necesito\s+(?:apoyo|que\s+me\s+escuches|consuelo|cari[ñn]o))/i.test(t)) {
+    return { cmd: 'consolar', args: text.slice(0, 200) }
+  }
 
   return null
 }
