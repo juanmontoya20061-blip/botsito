@@ -518,31 +518,79 @@ async function downloadSocialMedia(url) {
   // 0. Resolver short URLs primero
   url = await resolveShortUrl(url)
 
+  const isYouTube = /youtu\.be|youtube\.com/i.test(url)
+  const isTikTok = /tiktok\.com/i.test(url)
+  const isInstagram = /instagram\.com/i.test(url)
+
   const yt = await getYtDlp()
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'tg-dl-'))
   const out = path.join(dir, '%(autonumber)s.%(ext)s')
-  // Headers de iOS mobile — TikTok responde mejor a mobile UA
-  const flags = [
+
+  // Construir flags específicos por plataforma
+  let flags = [
     '--no-check-certificates','--no-warnings','--socket-timeout','30',
-    '--user-agent','Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
-    '--add-header','Referer: https://www.tiktok.com/',
-    '--add-header','Accept-Language: es-CO,es;q=0.9,en;q=0.8',
     '--retries','3','--fragment-retries','3','--no-playlist',
-    '--format','best[filesize<45M]/best[height<=720]/best',
     '-o', out,
   ]
+
+  if (isYouTube) {
+    // YouTube: usar android player_client (bypasses bot detection)
+    flags.push(
+      '--extractor-args','youtube:player_client=android,web',
+      '--user-agent','com.google.android.youtube/19.09.37 (Linux; U; Android 14) gzip',
+      '--format','best[filesize<45M][ext=mp4]/best[filesize<45M]/best[height<=720][ext=mp4]/best[height<=720]/worst[ext=mp4]/best'
+    )
+  } else if (isTikTok) {
+    flags.push(
+      '--user-agent','Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+      '--add-header','Referer: https://www.tiktok.com/',
+      '--format','best[filesize<45M]/best[height<=720]/best'
+    )
+  } else if (isInstagram) {
+    flags.push(
+      '--user-agent','Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)',
+      '--add-header','Referer: https://www.instagram.com/',
+      '--format','best[filesize<45M]/best[height<=720]/best'
+    )
+  } else {
+    flags.push(
+      '--user-agent','Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0',
+      '--format','best[filesize<45M]/best[height<=720]/best'
+    )
+  }
+
   let ytErr = null
   try {
     await yt.execPromise([url, ...flags], { windowsHide: true, maxBuffer: 1024 * 1024 * 64 })
   } catch (e) {
     ytErr = e
-    console.log('yt-dlp falló, intentando fallback API:', e.message?.slice(0, 80))
+    console.log('yt-dlp 1er intento falló:', e.message?.slice(0, 100))
   }
+
   let files = []
   try { files = (await fs.readdir(dir)).sort() } catch {}
   let videoFile = files.find(f => /\.(mp4|webm|mov|mkv)$/i.test(f))
   let imageFile = files.find(f => /\.(jpg|jpeg|png|webp)$/i.test(f))
   let buffer = null, type = null, filename = null
+
+  // 2do intento para YouTube con cliente web si android falla
+  if (!videoFile && !imageFile && isYouTube) {
+    try {
+      console.log('🔄 YouTube: reintentando con web+ios clients...')
+      const retryFlags = flags.filter(f => !f.includes('player_client') && !f.startsWith('com.google'))
+      retryFlags.push(
+        '--extractor-args','youtube:player_client=web,ios',
+        '--format','best[filesize<45M]/worst[ext=mp4]/best'
+      )
+      await yt.execPromise([url, ...retryFlags], { windowsHide: true, maxBuffer: 1024 * 1024 * 64 })
+      try { files = (await fs.readdir(dir)).sort() } catch {}
+      videoFile = files.find(f => /\.(mp4|webm|mov|mkv)$/i.test(f))
+      imageFile = files.find(f => /\.(jpg|jpeg|png|webp)$/i.test(f))
+    } catch (e2) {
+      console.log('YouTube 2do intento falló:', e2.message?.slice(0, 100))
+    }
+  }
+
   if (videoFile) {
     buffer = await fs.readFile(path.join(dir, videoFile))
     type = 'video'; filename = videoFile
@@ -550,8 +598,8 @@ async function downloadSocialMedia(url) {
     buffer = await fs.readFile(path.join(dir, imageFile))
     type = 'image'; filename = imageFile
   }
-  // FALLBACK: si yt-dlp falló o no devolvió nada Y es TikTok → usar tikwm
-  if (!buffer && /tiktok\.com/i.test(url)) {
+  // FALLBACK TikTok API
+  if (!buffer && isTikTok) {
     const fb = await tiktokFallbackAPI(url)
     if (fb) {
       console.log('✅ Fallback TikTok API funcionó')
@@ -559,8 +607,13 @@ async function downloadSocialMedia(url) {
       return fb
     }
   }
+  // FALLBACK YouTube: sugerir /play (audio) si era audio que querían
   setTimeout(() => fs.rm(dir, { recursive: true, force: true }).catch(() => {}), 30_000)
-  if (!buffer && ytErr) throw new Error(`yt-dlp + fallback API fallaron: ${ytErr.message?.slice(0, 120)}`)
+  if (!buffer && ytErr) {
+    const errShort = ytErr.message?.slice(0, 120) || 'error desconocido'
+    if (isYouTube) throw new Error(`YouTube falló: ${errShort}\n\n💡 Tip: para audio de YouTube probá /play <título>`)
+    throw new Error(`No pude bajar: ${errShort}`)
+  }
   return { buffer, type, filename }
 }
 
@@ -1326,19 +1379,38 @@ bot.command(['resumen', 'summarize'], async (ctx) => {
 // ── /play [canción] — Música de YouTube ──
 bot.command(['play', 'musica', 'song'], async (ctx) => {
   const query = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
-  if (!query) return ctx.reply('🎵 Usá: /play <canción>\n\nEj: /play bad bunny tití me preguntó')
-  await ctx.reply(`🎵 *Buscando "${query}"...*\n_30-60 segundos._`, { parse_mode: 'Markdown' })
+  if (!query) return ctx.reply('🎵 Mandame el título o un link de YouTube.\nEj: bad bunny tití me preguntó\nO: https://youtu.be/...')
+
+  // Si es URL de YouTube, usarla directo. Sino, buscar.
+  const isUrl = /^https?:\/\/(www\.)?(youtu\.be|youtube\.com|music\.youtube\.com)/i.test(query)
+  const target = isUrl ? query : `ytsearch1:${query}`
+  await ctx.reply(`🎵 *${isUrl ? 'Bajando audio...' : `Buscando "${query}"...`}*\n_30-60 segundos._`, { parse_mode: 'Markdown' })
+
   try {
     const yt = await getYtDlp()
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'tg-play-'))
     const out = path.join(dir, 'song.%(ext)s')
-    await yt.execPromise([
-      `ytsearch1:${query}`,
+    // YouTube android client para bypass bot detection
+    const baseFlags = [
       '-x', '--audio-format', 'mp3', '--audio-quality', '192K',
       '--no-playlist',
-      '--no-check-certificates','--no-warnings',
+      '--no-check-certificates','--no-warnings','--socket-timeout','30',
+      '--retries','3',
+      '--extractor-args','youtube:player_client=android,web',
+      '--user-agent','com.google.android.youtube/19.09.37 (Linux; U; Android 14) gzip',
       '-o', out,
-    ], { windowsHide: true, maxBuffer: 1024 * 1024 * 64 })
+    ]
+    let firstErr = null
+    try {
+      await yt.execPromise([target, ...baseFlags], { windowsHide: true, maxBuffer: 1024 * 1024 * 64 })
+    } catch (e) {
+      firstErr = e
+      console.log('Play 1er intento falló:', e.message?.slice(0, 80))
+      // Reintentar con cliente web+ios
+      const retryFlags = baseFlags.filter(f => !f.includes('player_client') && !f.startsWith('com.google'))
+      retryFlags.push('--extractor-args','youtube:player_client=web,ios')
+      await yt.execPromise([target, ...retryFlags], { windowsHide: true, maxBuffer: 1024 * 1024 * 64 })
+    }
     const files = await fs.readdir(dir)
     const audio = files.find(f => /\.mp3$/i.test(f))
     if (!audio) throw new Error('no audio')
@@ -1346,12 +1418,13 @@ bot.command(['play', 'musica', 'song'], async (ctx) => {
     if (audioBuf.length > 49 * 1024 * 1024) {
       await ctx.reply('❌ La canción pesa más de 50MB (límite de Telegram).')
     } else {
-      await ctx.replyWithAudio(new InputFile(audioBuf, `${query.slice(0, 40)}.mp3`))
+      const cleanName = (isUrl ? 'audio' : query).slice(0, 40).replace(/[^\w\s-]/g, '')
+      await ctx.replyWithAudio(new InputFile(audioBuf, `${cleanName}.mp3`))
     }
     setTimeout(() => fs.rm(dir, { recursive: true, force: true }).catch(() => {}), 30_000)
   } catch (e) {
     console.log('Err play:', e.message)
-    await ctx.reply('❌ No pude bajar esa canción.')
+    await ctx.reply(`❌ No pude bajar la canción.\n_${e.message?.slice(0, 100)}_`, { parse_mode: 'Markdown' })
   }
 })
 
@@ -6385,9 +6458,21 @@ function detectIntent(text) {
   if (m = t.match(/\b(?:di(?:me|gas|le)?|h[aá]bl[ae](?:me)?|usa\s+(?:tu\s+)?voz|en\s+voz\s+alta)\s+(?:que\s+)?(.+)$/i)) {
     return { cmd: 'voz', args: m[1].slice(0, 300) }
   }
-  // /descargar (link social)
+  // /descargar (link social) — pero si menciona "canción/música/audio" + YouTube → /play
   if (extractSocialUrl(text) && /\b(?:desc[aá]rga(?:me)?|baja(?:me)?|guarda(?:me)?|d[oó]wnload)\b/i.test(t)) {
+    const isMusic = /\b(?:canci[oó]n|m[uú]sica|audio|song|mp3|track|tema)\b/i.test(t)
+    const hasYouTube = /youtu\.?be|youtube\.com/i.test(text)
+    if (isMusic && hasYouTube) {
+      // Extraer la URL
+      const urlMatch = text.match(/https?:\/\/[^\s]+/)
+      if (urlMatch) return { cmd: 'play', args: urlMatch[0] }
+    }
     return { cmd: 'descargar', args: text }
+  }
+  // "canción de YouTube" + URL directa sin la palabra "descargar"
+  if (/\b(?:canci[oó]n|m[uú]sica|tema|track)\b/i.test(t) && /https?:\/\/(?:www\.)?(?:youtu\.be|youtube\.com|music\.youtube\.com)/i.test(text)) {
+    const urlMatch = text.match(/https?:\/\/[^\s]+/)
+    if (urlMatch) return { cmd: 'play', args: urlMatch[0] }
   }
   // /transcribir (reply a audio)
   if (/\btransc(?:rib[ei]|ipci[oó]n)/i.test(t)) {
