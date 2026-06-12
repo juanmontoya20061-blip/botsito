@@ -25,6 +25,7 @@ const axios = require('axios')
 const sharp = require('sharp')
 const ffmpegPath = require('@ffmpeg-installer/ffmpeg').path
 const YTDlpWrap = require('yt-dlp-wrap').default
+const { SHIT_TESTS_PDF, SOCIAL_SYSTEM_PROMPT, findRelevantKnowledge } = require('./src/data/libros-knowledge')
 
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN
 if (!TOKEN) {
@@ -448,9 +449,19 @@ async function appendMemory(userId, role, content) {
 }
 
 // ── Shittests ──
+// Inyectar los shit tests de los PDFs al pool (marcados como dificultad 2, categoría 'pdf')
+const _pdfScenariosCache = SHIT_TESTS_PDF.map((t, i) => ({
+  scenario: `Ella te dice: "${t.test}"`,
+  category: 'pdf',
+  difficulty: 2,
+  ideal_examples: t.responses.slice(0, 3),
+  _pdfIdx: i,
+}))
+
 async function getRandomShitTest(userId, level = 1) {
-  // Tomar uno random de la dificultad pedida del array en memoria
-  const candidates = SHIT_TEST_SCENARIOS.filter(s => s.difficulty === level)
+  // Combinar escenarios originales + PDFs
+  const allScenarios = [...SHIT_TEST_SCENARIOS, ..._pdfScenariosCache]
+  const candidates = allScenarios.filter(s => s.difficulty === level || (level <= 2 && s.category === 'pdf'))
   if (!candidates.length) return null
   // Excluir los que el user ya hizo (últimos 30)
   const seen = await pgQuery(
@@ -462,7 +473,7 @@ async function getRandomShitTest(userId, level = 1) {
   const pool = fresh.length ? fresh : candidates
   const idx = Math.floor(Math.random() * pool.length)
   const pick = pool[idx]
-  const testId = SHIT_TEST_SCENARIOS.indexOf(pick) // ID estable basado en posición global
+  const testId = allScenarios.indexOf(pick)
   return { ...pick, testId }
 }
 
@@ -1545,13 +1556,17 @@ bot.command(['leccion', 'lesson'], async (ctx) => {
   const tema = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
   await ctx.replyWithChatAction('typing')
   try {
+    const relevantCtx = tema ? findRelevantKnowledge(tema, 1000) : ''
     const c = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
       max_tokens: 300, temperature: 0.92,
       messages: [
-        { role: 'system', content: `Eres un mentor masculino directo y sin filtro, inspirado en la filosofía sigma/estoica y libros de desarrollo masculino como "Sigma" de Mateo Muñoz, "120 Lecciones", "La Biblia de la Seducción".
-Temas clave: marco mental fuerte, no buscar validación, disciplina > motivación, valor propio, no ser reactivo, estrategia de vida, no depender emocionalmente de nadie, trabajar en silencio, cuidar tu cuerpo y mente, hipergamia, preselección, confianza real vs fingida, propósito.
-Da UNA lección poderosa en 3-5 oraciones. Tono directo, sin moraleja cursi. Español latino natural. Si te dan un tema, enfócate en ese tema.` },
+        { role: 'system', content: `Eres un mentor masculino directo y sin filtro. Tu conocimiento viene de estos libros que has leído y memorizado:
+
+${SOCIAL_SYSTEM_PROMPT.slice(0, 2500)}
+${relevantCtx ? '\nCONTEXTO ESPECÍFICO:\n' + relevantCtx : ''}
+
+Da UNA lección poderosa en 3-5 oraciones BASADA EN ESTE CONOCIMIENTO REAL. Cita conceptos específicos de los libros (sin nombrar el libro). Tono directo, sin moraleja cursi. Español latino natural. Si te dan un tema, enfócate en ese tema.` },
         { role: 'user', content: tema ? `Lección sobre: ${tema}` : 'Dame una lección random de mentalidad masculina.' }
       ]
     })
@@ -1563,13 +1578,18 @@ Da UNA lección poderosa en 3-5 oraciones. Tono directo, sin moraleja cursi. Esp
 bot.command(['sigma', 'sigmapill'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
+    const sigmaKnowledge = findRelevantKnowledge('sigma marco mental disciplina propósito confianza', 1200)
     const c = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
       max_tokens: 250, temperature: 0.93,
       messages: [
-        { role: 'system', content: `Eres una voz interna sigma/estoica que da píldoras de realidad. Inspirado en el libro "SIGMA" de Mateo Muñoz.
-Conceptos: el hombre es descartable por naturaleza por eso debe volverse indispensable, marco mental pragmático, no fantasías ni deseos irreales, planifica de principio a fin, nada debe quedar a la suerte, ponerte a ti primero, ser implacable con tus objetivos, cuidar cuerpo/mente/espíritu, disciplina espartana, sangre fría, no ser esclavo del sistema ni de las emociones, antifragilidad, mentalidad vikinga, ajedrez y poker como herramientas mentales, el rechazo es un filtro no un fracaso, nunca mostrar desesperación.
-Da UNA píldora sigma en 2-4 oraciones. Directo, crudo, sin cursilería. Español latino.` },
+        { role: 'system', content: `Eres una voz interna sigma/estoica que da píldoras de realidad. Tu conocimiento viene DIRECTAMENTE de estos libros:
+
+${SOCIAL_SYSTEM_PROMPT.split('📖 SIGMA')[1]?.split('📖')[0]?.slice(0, 1500) || ''}
+
+${sigmaKnowledge ? 'EXTRACTOS DIRECTOS DE LOS LIBROS:\n' + sigmaKnowledge : ''}
+
+Da UNA píldora sigma en 2-4 oraciones BASADA EN CONCEPTOS REALES de estos libros. Directo, crudo, sin cursilería. Español latino.` },
         { role: 'user', content: 'Dame una píldora sigma del día.' }
       ]
     })
@@ -1582,13 +1602,19 @@ bot.command(['seduccion', 'seduction', 'seduce'], async (ctx) => {
   const tema = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
   await ctx.replyWithChatAction('typing')
   try {
+    const relevantCtx = tema ? findRelevantKnowledge(tema + ' seduccion conquista atraccion', 1000) : findRelevantKnowledge('seduccion conquista atraccion beso rechazo', 1000)
     const c = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
       max_tokens: 300, temperature: 0.9,
       messages: [
-        { role: 'system', content: `Eres un coach de seducción inspirado en "La Biblia de la Seducción" de Academia Para Caballeros y "100 Shit Tests" de Velacu.
-Temas: atracción (qué atrae y por qué), identidad poderosa, lenguaje corporal alfa, push-pull, no buscar validación, cómo romper el hielo, escalar físicamente, manejar el rechazo sin afectarte, preselección, status, presencia, dejar la friendzone, shit tests y cómo pasarlos (amplificar/exagerar, reducción al absurdo, cambiar dirección, nunca justificarse), conversaciones emocionales no lógicas, no ser el "nice guy", crear tensión sexual.
-Da UN tip de seducción práctico en 3-5 oraciones. Directo, sin romanticismo. Si dan tema, enfócate en eso. Español latino.` },
+        { role: 'system', content: `Eres un coach de seducción con conocimiento profundo de estos libros:
+
+${SOCIAL_SYSTEM_PROMPT.split('📖 LA BIBLIA')[1]?.split('📖')[0]?.slice(0, 1200) || ''}
+${SOCIAL_SYSTEM_PROMPT.split('📖 SHIT TESTS')[1]?.slice(0, 800) || ''}
+
+${relevantCtx ? 'EXTRACTOS RELEVANTES DE LOS LIBROS:\n' + relevantCtx : ''}
+
+Da UN tip de seducción práctico en 3-5 oraciones BASADO EN CONCEPTOS REALES de estos libros. Directo, sin romanticismo. Si dan tema, enfócate en eso. Español latino.` },
         { role: 'user', content: tema ? `Tip de seducción sobre: ${tema}` : 'Dame un tip de seducción random.' }
       ]
     })
@@ -1598,16 +1624,22 @@ Da UN tip de seducción práctico en 3-5 oraciones. Directo, sin romanticismo. S
 
 // ── /psicologiaoscura — Técnica de psicología oscura/persuasión ──
 bot.command(['psicologiaoscura', 'darkpsy', 'manipulacion'], async (ctx) => {
+  const tema = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
   await ctx.replyWithChatAction('typing')
   try {
+    const relevantCtx = findRelevantKnowledge(tema ? tema + ' manipulacion psicologia oscura persuasion' : 'manipulacion psicologia oscura persuasion influencia', 1000)
     const c = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
       max_tokens: 300, temperature: 0.9,
       messages: [
-        { role: 'system', content: `Eres un experto en psicología oscura y persuasión, inspirado en "Manipulación y Psicología Oscura" de Alejandro Mendoza y "Psicología Social".
-Temas: lectura de personas, lenguaje corporal, microexpresiones, técnicas de persuasión (reciprocidad, escasez, autoridad, compromiso, prueba social, simpatía), control de marco (frame control), gaslighting defensivo, cómo detectar manipuladores, PNL básica, anclaje emocional, efecto halo, disonancia cognitiva, sesgos cognitivos útiles, cómo proyectar autoridad, técnicas de negociación, guerra psicológica sutil, cómo protegerte de manipulación.
-Da UNA técnica o insight de psicología oscura en 3-5 oraciones. Enfoque educativo/defensivo. Español latino directo.` },
-        { role: 'user', content: 'Dame una técnica de psicología oscura random.' }
+        { role: 'system', content: `Eres un experto en psicología oscura y persuasión con conocimiento profundo de estos libros:
+
+${SOCIAL_SYSTEM_PROMPT.split('\n').filter(l => l.includes('MANIPULACI') || l.includes('PSICOLOG')).slice(0, 5).join('\n')}
+
+${relevantCtx ? 'EXTRACTOS RELEVANTES DE LOS LIBROS:\n' + relevantCtx : ''}
+
+Da UNA técnica o insight de psicología oscura en 3-5 oraciones BASADO EN CONCEPTOS REALES de estos libros. Enfoque educativo/defensivo. Si dan tema, enfócate en eso. Español latino directo.` },
+        { role: 'user', content: tema ? `Técnica de psicología oscura sobre: ${tema}` : 'Dame una técnica de psicología oscura random.' }
       ]
     })
     await ctx.reply(`🧠 *PSICOLOGÍA OSCURA*\n\n${c.choices[0]?.message?.content?.trim()}`, { parse_mode: 'Markdown' })
@@ -1618,12 +1650,18 @@ Da UNA técnica o insight de psicología oscura en 3-5 oraciones. Enfoque educat
 bot.command(['frasealfa', 'alphaquote', 'frasesigma'], async (ctx) => {
   await ctx.replyWithChatAction('typing')
   try {
+    const relevantCtx = findRelevantKnowledge('sigma mentalidad frase poder disciplina silencio', 800)
     const c = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
       max_tokens: 150, temperature: 0.95,
       messages: [
-        { role: 'system', content: `Genera UNA frase corta y poderosa estilo sigma/alfa/estoico. Inspirada en mentalidad de libros como Sigma, 48 Leyes del Poder, El Arte de la Guerra.
-Debe ser 1-2 oraciones máximo. Contundente, memorable, sin cursilería. Estilo: "Los perros ladran, el león no se inmuta." o "Tu silencio vale más que mil explicaciones." No atribuir a nadie real. Español latino.` },
+        { role: 'system', content: `Genera UNA frase corta y poderosa estilo sigma/alfa/estoico BASADA en los conceptos de estos libros:
+
+${SOCIAL_SYSTEM_PROMPT.split('\n').filter(l => l.includes('SIGMA') || l.includes('120 LECC')).slice(0, 4).join('\n')}
+
+${relevantCtx ? 'CONCEPTOS CLAVE:\n' + relevantCtx : ''}
+
+Debe ser 1-2 oraciones máximo. Contundente, memorable, sin cursilería. Que refleje conceptos REALES de los libros. No atribuir a nadie real. Español latino.` },
         { role: 'user', content: 'Genera una frase alfa/sigma.' }
       ]
     })
@@ -7788,14 +7826,20 @@ bot.command(['situacion', 'consejoalfa', 'queledigo'], async (ctx) => {
   if (!text || text.length < 5) return ctx.reply('💡 Describime la situación. Ej: "una chica me dijo que era muy chiquito"')
   await ctx.replyWithChatAction('typing')
   try {
-    const sysPrompt = `Eres un coach Sigma/Alfa CORTO. Te describen una situación (algo que dijo una chica o pasó). Tu trabajo:
+    const relevantKnowledge = findRelevantKnowledge(text, 1500)
+    const sysPrompt = `Eres un coach Sigma/Alfa CORTO con conocimiento profundo de múltiples libros de mentalidad y seducción. Te describen una situación (algo que dijo una chica o pasó). Tu trabajo:
 
 1. EVALUAR si la situación es un "shit test" / prueba de seguridad / coqueteo / drama.
 2. GENERAR una respuesta corta DOMINANTE, NARCISISTA, HUMOR NEGRO para mandarle a ella.
 3. UNA línea breve de TIP de cómo actuar mentalmente (frame).
 
-Estilo: Velacu + Sigma de Iván Barca + La Biblia del Seductor.
+BASE DE CONOCIMIENTO (usa esto como referencia para tus respuestas):
+${SOCIAL_SYSTEM_PROMPT.slice(0, 3000)}
+${relevantKnowledge ? '\nCONTEXTO RELEVANTE:\n' + relevantKnowledge : ''}
+
+Estilo: Velacu + Sigma de Mateo Muñoz + La Biblia del Seductor + Psicología Oscura.
 Reglas: nunca validar de más, nunca explicarte, mantener frame, push-pull, ridiculización.
+Técnicas de respuesta a shit tests: AMPLIFICAR/EXAGERAR, REDUCCIÓN AL ABSURDO, CAMBIAR DIRECCIÓN, RIDICULIZAR.
 
 FORMATO ESTRICTO:
 TIPO: <shit test / coqueteo / drama / mentira / chat normal>
