@@ -6655,10 +6655,12 @@ const TOKEN_PACKS = {
   mega:   { usd: 25, tokens: 50_000_000, label: '$25 USD · 50M tokens · ~25,000 mensajes' },
 }
 const PAYMENT_INFO = {
-  nequi: process.env.PAY_NEQUI || '300 000 0000',
-  bancolombia: process.env.PAY_BANCOLOMBIA || 'Ahorros 000-000000-00',
-  paypal: process.env.PAY_PAYPAL || 'paypal.me/ache',
-  daviplata: process.env.PAY_DAVIPLATA || '300 000 0000',
+  nequi: process.env.PAY_NEQUI || '',
+  bancolombia: process.env.PAY_BANCOLOMBIA || '',
+  paypal: process.env.PAY_PAYPAL || '',
+  daviplata: process.env.PAY_DAVIPLATA || '',
+  wise: process.env.PAY_WISE || '',
+  usdt: process.env.PAY_USDT || '',
 }
 
 async function getUserTokens(userId) {
@@ -6692,14 +6694,21 @@ bot.command(['mistokens', 'tokens', 'saldo'], async (ctx) => {
 
 bot.command(['pagar', 'comprar_tokens', 'recargar'], async (ctx) => {
   const packs = Object.entries(TOKEN_PACKS).map(([id, p]) => `• \`${id}\` — ${p.label}`).join('\n')
+  // Solo muestra métodos que estén configurados
+  const methods = []
+  if (PAYMENT_INFO.nequi) methods.push(`🇨🇴 *Nequi:* \`${PAYMENT_INFO.nequi}\``)
+  if (PAYMENT_INFO.bancolombia) methods.push(`🇨🇴 *Bancolombia:* \`${PAYMENT_INFO.bancolombia}\``)
+  if (PAYMENT_INFO.daviplata) methods.push(`🇨🇴 *Daviplata:* \`${PAYMENT_INFO.daviplata}\``)
+  if (PAYMENT_INFO.paypal) methods.push(`🌎 *PayPal:* ${PAYMENT_INFO.paypal}`)
+  if (PAYMENT_INFO.wise) methods.push(`🌎 *Wise:* ${PAYMENT_INFO.wise}`)
+  if (PAYMENT_INFO.usdt) methods.push(`💎 *USDT (TRC20):* \`${PAYMENT_INFO.usdt}\``)
+  if (!methods.length) {
+    return ctx.reply('⚠️ El sistema de pagos no está configurado todavía. Hablá con @juancarlos_dlhzm directamente.')
+  }
   await ctx.reply(
     `💳 *Comprar tokens*\n\n` +
     `*Packs disponibles:*\n${packs}\n\n` +
-    `📲 *Métodos de pago:*\n\n` +
-    `🇨🇴 *Nequi:* \`${PAYMENT_INFO.nequi}\`\n` +
-    `🇨🇴 *Bancolombia:* \`${PAYMENT_INFO.bancolombia}\`\n` +
-    `🇨🇴 *Daviplata:* \`${PAYMENT_INFO.daviplata}\`\n` +
-    `🌎 *PayPal:* ${PAYMENT_INFO.paypal}\n\n` +
+    `📲 *Métodos de pago:*\n\n${methods.join('\n')}\n\n` +
     `📝 *Pasos:*\n` +
     `1. Hacé el pago al método que prefieras\n` +
     `2. Mandame el comprobante con: */confirmarpago <pack> <referencia>*\n` +
