@@ -1975,6 +1975,8 @@ ${acheNote}${audioNote}
 ${SOCIAL_SYSTEM_PROMPT.slice(0, 2500)}
 ═══════════════════════════════════════════════════════
 
+9. *VARIEDAD:* NUNCA repitas la misma respuesta. Siempre parafrasea, usá sinónimos, cambiá la estructura y el enfoque. Cada respuesta debe sentirse fresca y diferente aunque sea la misma pregunta. Variá el tono, el ejemplo, el ángulo. Si ya dijiste algo de una forma, la próxima decilo diferente.
+
 Máximo 3 oraciones por respuesta CASUAL. Si te preguntan algo específico sobre el bot (precios, features, plataformas) podés extenderte un poco más para responder bien.`
 }
 
@@ -9894,7 +9896,7 @@ const WEB_PAGE = `<!DOCTYPE html>
 <div class="container">
   <div class="stats">
     <div class="stat"><div class="num" data-target="370">0</div><div class="label">Comandos</div></div>
-    <div class="stat"><div class="num" data-target="484">0</div><div class="label">Shit tests</div></div>
+    <div class="stat"><div class="num" data-target="689">0</div><div class="label">Shit tests</div></div>
     <div class="stat"><div class="num" data-target="99">0</div><div class="label">% en español</div></div>
     <div class="stat"><div class="num" data-target="24">0</div><div class="label">/7 disponible</div></div>
   </div>
@@ -9918,13 +9920,7 @@ const WEB_PAGE = `<!DOCTYPE html>
       <div class="chat-box" id="chatBox">
         <div class="msg bot">Hola. Probá algo de la lista de abajo, o escribime lo que quieras.</div>
       </div>
-      <div class="suggested">
-        <button class="suggested-chip" onclick="sendSuggested('Dame un chiste')">Dame un chiste</button>
-        <button class="suggested-chip" onclick="sendSuggested('Qué podés hacer?')">Qué podés hacer?</button>
-        <button class="suggested-chip" onclick="sendSuggested('Cuánto vale el Bitcoin?')">Precio BTC</button>
-        <button class="suggested-chip" onclick="sendSuggested('Recomendame una película de terror')">Película terror</button>
-        <button class="suggested-chip" onclick="sendSuggested('Cuál es la capital de Australia?')">Trivia random</button>
-      </div>
+      <div class="suggested" id="suggestedChips"></div>
       <div class="demo-input">
         <input type="text" id="chatInput" placeholder="Escribí algo..." autocomplete="off">
         <button id="sendBtn" onclick="sendMessage()">Enviar</button>
@@ -10119,9 +10115,10 @@ const WEB_PAGE = `<!DOCTYPE html>
       <h2>Listo cuando vos quieras</h2>
       <p>Abrí Botsito en Telegram y escribí lo que necesites.</p>
       <a href="https://t.me/Botsito_V4_Ache_bot" class="btn btn-primary">
-        Abrir bot
+        Abrir en Telegram
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
       </a>
+      <p style="margin-top:16px;color:#777;font-size:0.85em;">📱 También existe en WhatsApp, pero por restricciones de seguridad de la plataforma está temporalmente pausado y puede presentar inconsistencias.</p>
     </div>
   </div>
 </section>
@@ -10157,8 +10154,9 @@ const WEB_PAGE = `<!DOCTYPE html>
       <div>
         <h4>Conectá</h4>
         <ul>
-          <li><a href="https://t.me/Botsito_V4_Ache_bot" target="_blank">Telegram</a></li>
+          <li><a href="https://t.me/Botsito_V4_Ache_bot" target="_blank">Telegram (activo)</a></li>
           <li><a href="https://github.com/juancarlos-33" target="_blank">Ache GitHub</a></li>
+          <li style="color:#777;font-size:0.85em;">📱 WhatsApp: pausado por restricciones de la plataforma. Puede presentar inconsistencias.</li>
         </ul>
       </div>
     </div>
@@ -10211,6 +10209,31 @@ async function sendMessage() {
 }
 function sendSuggested(t) { input.value = t; sendMessage(); }
 input.addEventListener('keypress', (e) => { if (e.key === 'Enter') sendMessage(); });
+
+// Chips sugeridos variados — nunca repite el mismo set
+const CHIP_POOL = [
+  'Contame un chiste pesado', 'Dame un dato curioso', 'Que podes hacer?',
+  'Dame un consejo alfa', 'Tira una frase sigma', 'Dame un tip de seduccion',
+  'Que es un shit test?', 'Cuanto cuesta el premium?', 'Recomendame una peli',
+  'Cual es la capital de Mongolia?', 'Haceme un roast', 'Dame una pildora sigma',
+  'Tecnica de psicologia oscura', 'Como superar el rechazo?', 'Dame una trivia',
+  'Que es la friendzone?', 'Quien te creo?', 'Dame un piropo',
+  'Como funciona el modo natural?', 'Que libros tenes internalizados?',
+];
+function renderChips() {
+  const el = document.getElementById('suggestedChips');
+  if (!el) return;
+  const shuffled = [...CHIP_POOL].sort(() => Math.random() - 0.5).slice(0, 5);
+  el.innerHTML = '';
+  shuffled.forEach(c => {
+    const btn = document.createElement('button');
+    btn.className = 'suggested-chip';
+    btn.textContent = c;
+    btn.onclick = () => sendSuggested(c);
+    el.appendChild(btn);
+  });
+}
+renderChips();
 
 function animateCounter(el) {
   const target = parseInt(el.dataset.target, 10);
@@ -10514,11 +10537,27 @@ const httpServer = http.createServer(async (req, res) => {
         history.push({ role: 'user', content: message })
         while (history.length > 20) history.shift()
 
+        // Buscar conocimiento relevante si es situación social
+        const socialRx = /\b(?:chica|mujer|novia|crush|ex|amiga|cita|rechaz|me\s+dijo|friendzone|celos|seducci|conquist|manipul|shit\s*test|le\s+digo|le\s+respondo|qu[eé]\s+hago|situaci[oó]n|consejo\s+(?:alfa|sigma))\b/i
+        let bookCtx = ''
+        if (socialRx.test(message)) {
+          bookCtx = '\n\nCONOCIMIENTO DE LIBROS RELEVANTE:\n' + findRelevantKnowledge(message, 800)
+        }
         const completion = await groq.chat.completions.create({
           model: 'llama-3.3-70b-versatile',
-          temperature: 0.85, max_tokens: 400,
+          temperature: 0.9, max_tokens: 400,
           messages: [
-            { role: 'system', content: `Sos Botsito V4, bot colombiano con humor negro, creado por Ache. Estás respondiendo desde la web (no Telegram). Máximo 3 oraciones. Si te preguntan qué podés hacer, decí: "tengo 230+ comandos en Telegram: /shitest, /play, /imagen, /tarea, /analizarperfil y mucho más. Si querés probarlos andá a @Botsito_V4_Ache_bot en Telegram." Sin asteriscos ni markdown. Texto plano.` },
+            { role: 'system', content: `Sos Botsito V4, bot colombiano con humor negro, creado por Ache. Estás respondiendo desde la web (no Telegram).
+
+PERSONALIDAD: Sarcástico, directo, colombiano. NUNCA te disculpes. Si te insultan, te burlan o intentan humillarte → ATACÁ DE VUELTA con humor negro, ridiculización y sarcasmo brutal. Respondé como un sigma que no le importa nada. Máximo 1-2 oraciones demoledoras.
+
+Si te preguntan qué podés hacer: "Tengo 370+ comandos en Telegram: shitest, descargas, investigación, imágenes IA, código y más. Probame en @Botsito_V4_Ache_bot." Si preguntan sobre situaciones sociales, consejos alfa o shit tests, respondé con conocimiento de los libros que tenés internalizados (Sigma, 120 Lecciones, Biblia de la Seducción, Psicología Oscura).
+
+REGLA CLAVE: NUNCA repitas la misma respuesta. Siempre parafrasea, usa sinónimos, cambia la estructura. Cada respuesta debe sentirse fresca y diferente aunque sea la misma pregunta. Variá el tono, el enfoque, el ejemplo. Máximo 3 oraciones para preguntas casuales.
+
+${SOCIAL_SYSTEM_PROMPT.slice(0, 1500)}${bookCtx}
+
+Sin asteriscos ni markdown. Texto plano.` },
             ...history,
           ],
         })
