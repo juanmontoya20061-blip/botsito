@@ -8304,9 +8304,20 @@ bot.on('message:text', async (ctx) => {
   const startsWithBang = text.startsWith('!')
 
   // ── 1. ¿Respuesta a shitest activo? ──
+  // PERO: si el user pide explícitamente "otro shitest" / "/shitest" / etc.,
+  // cancelar sesión actual y dejar que el flujo siga al intent detector.
   const session = await getActiveSession(ctx.from.id)
   if (session && (isPrivate || isReplyToBot)) {
-    return handleShitestResponse(ctx, session, text)
+    // ¿Pide explícitamente otro shitest? → cancelar sesión, no evaluar
+    const wantsNewShitest = /\b(?:hazme|lanza(?:me)?|dame|ponme|tira(?:me)?|quiero|necesito|env[ií]a(?:me)?|pasa(?:me)?|m[aá]nda(?:me)?|empieza)\s+(?:otro|un|una|el|la)?\s*(?:sh[ií]+t?[\s_-]*t?ests?|sh[ií]te?sts?|pruebas?\s+sociales?|situaci[oó]n\s+nueva)\b/i.test(text)
+                          || /^(?:sh[ií]+t?[\s_-]*t?ests?|skip|salt[aá]r?|nueva|otro|otra)$/i.test(text.trim())
+    if (wantsNewShitest) {
+      await endShitSession(ctx.from.id)
+      await ctx.reply('⏭️ Test anterior cancelado. Te lanzo otro...').catch(() => {})
+      // Continúa al flujo normal → intent detector lo manda a /shitest
+    } else {
+      return handleShitestResponse(ctx, session, text)
+    }
   }
 
   // ── 2. Link social SOLO → preguntar qué hacer (con botones inline) ──
@@ -8466,78 +8477,59 @@ bot.on('message:text', async (ctx) => {
 })
 
 async function handleShitestResponse(ctx, session, responseText) {
-  if (responseText.length < 3) return ctx.reply('Necesito una respuesta más larga, ¿qué dirías exactamente?')
+  if (responseText.length < 2) return ctx.reply('Mandá lo que ella te dijo (o tu respuesta a la situación).')
   await ctx.replyWithChatAction('typing')
   try {
-    const idealExamples = typeof session.ideal_examples === 'string'
-      ? JSON.parse(session.ideal_examples) : (session.ideal_examples || [])
+    // ── Nuevo prompt: GENERADOR de respuesta alfa (no evaluador) ──
+    const sysPrompt = `Eres un coach de seducción Sigma / Macho Alfa extremo.
+Tu estilo: DOMINANTE, NARCISESTA, con HUMOR NEGRO CABRÓN y FRAME INQUEBRANTABLE.
 
-    const sysPrompt = `Coach de social skills. Te dan situación + respuesta.
-1. Extraé intención REAL (si dice "yo le diría X", la respuesta es X).
-2. Calificá 1-10: frame, humor, confianza, naturalidad.
-3. Si <8, sugerí UNA alternativa.
+Reglas OBLIGATORIAS para cada respuesta:
+- Nunca te justifiques, nunca te expliques, nunca te defiendas.
+- Nunca validas demasiado a la chica (nada de "eres linda", "me gustas", etc.).
+- Usa AMPLIFICACIÓN + RIDICULIZACIÓN + ABSURDO + PUSH-PULL.
+- Sé arrogante pero divertido. Haz que ella se sienta "probada".
+- Respuestas cortas, filudas y con actitud de "yo estoy arriba".
+- Si el test es agresivo o de mierda, devuélvelo multiplicado x10 con humor negro.
+- Mantén siempre el marco: tú eres el premio, ella es la que tiene que ganarse tu atención.
 
-FORMATO (estricto):
-INTENCIÓN: pocas palabras
-NOTA: X/10
-TIPO: 🔥 frame fuerte | 😏 jugado | 🤝 valida demasiado | 💀 te caíste | 👑 maestro | 😐 neutro
-ANÁLISIS: 1-2 oraciones max
-MEJOR RESPUESTA: alternativa breve si <8, sino "Va bien."
+Estilo deseado: mezcla de Velacu (100 Shit Tests), Sigma de Iván Barca y La Biblia del Seductor (actitud de poder, no reaccionar emocionalmente, lenguaje corporal mental fuerte).
 
-Directo, sin moralizar.`
+Responde SOLO con la respuesta final que el usuario debería mandar. Nada de explicaciones.`
 
-    const userPrompt = `SITUACIÓN: "${session.scenario}"
-RESPUESTA DEL USUARIO: "${responseText.trim()}"
-EJEMPLOS BUENOS (referencia):
-${idealExamples.map((e, i) => `${i+1}. ${e}`).join('\n') || '(sin ejemplos)'}
+    const userPrompt = `SITUACIÓN: "${session.scenario || 'Chat normal'}"
+MENSAJE DE ELLA: "${responseText.trim()}"
 
-Calificá.`
+Genera UNA respuesta DOMINANTE, NARCISESTA y con HUMOR NEGRO.`
 
     const completion = await groq.chat.completions.create({
-      model: 'llama-3.1-8b-instant',
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 250,
-      temperature: 0.6,
+      temperature: 0.85,
       messages: [
         { role: 'system', content: sysPrompt },
         { role: 'user', content: userPrompt },
       ],
     })
 
-    const raw = completion.choices?.[0]?.message?.content?.trim() || ''
-    const scoreMatch = raw.match(/NOTA:\s*(\d+)\s*\/\s*10/i)
-    const score = scoreMatch ? Math.min(10, Math.max(0, parseInt(scoreMatch[1], 10))) : 5
-    const scoreEmoji = score >= 9 ? '👑' : score >= 7 ? '🔥' : score >= 5 ? '😐' : score >= 3 ? '😬' : '💀'
+    const respuesta = completion.choices?.[0]?.message?.content?.trim() || '(sin respuesta)'
 
-    // Guardar historia
+    // Guardar historia (sin score porque ya no califica)
     await pgQuery(
       `INSERT INTO tg_shit_history (user_id, test_id, score, response, feedback) VALUES ($1,$2,$3,$4,$5)`,
-      [ctx.from.id, session.test_id, score, responseText.slice(0, 1000), raw.slice(0, 2000)]
+      [ctx.from.id, session.test_id, null, responseText.slice(0, 1000), respuesta.slice(0, 2000)]
     )
     await endShitSession(ctx.from.id)
 
-    // Ajustar nivel
-    const r = await pgQuery('SELECT shit_test_level FROM tg_users WHERE user_id = $1', [ctx.from.id])
-    const oldLevel = r?.rows?.[0]?.shit_test_level || 1
-    let newLevel = oldLevel
-    let levelMsg = ''
-    if (score >= 8 && oldLevel < 5) { newLevel = oldLevel + 1; levelMsg = `\n\n📈 Subiste al nivel ${newLevel}/5` }
-    else if (score <= 4 && oldLevel > 1) { newLevel = oldLevel - 1; levelMsg = `\n\n📉 Bajaste al nivel ${newLevel}/5` }
-    else if (score >= 8 && newLevel === 5) { levelMsg = `\n\n👑 Mantenés el nivel máximo (5/5)` }
-    else if (score < 8) { levelMsg = `\n\n🔁 No llegaste a 8/10. Usá /shitest para otro.` }
-
-    if (newLevel !== oldLevel) {
-      await pgQuery('UPDATE tg_users SET shit_test_level = $1 WHERE user_id = $2', [newLevel, ctx.from.id])
-    }
-
     const replyText =
-      `🎯 *RESULTADO* ${scoreEmoji}\n\n` +
-      `💬 *Tu respuesta:*\n_"${responseText.trim().slice(0, 200)}"_\n\n` +
-      `${raw}${levelMsg}\n\n` +
-      `_Usá /shitest para otra ronda._`
+      `🔥 *RESPUESTA ALFA*\n\n` +
+      `📨 *Ella dijo:*\n_"${responseText.trim().slice(0, 200)}"_\n\n` +
+      `💪 *Respondele:*\n${respuesta}\n\n` +
+      `_Para otro test: /shitest_`
     await ctx.reply(replyText, { parse_mode: 'Markdown' })
   } catch (e) {
-    console.log('Error evaluando shitest TG:', e.message)
-    await ctx.reply('❌ No pude evaluar tu respuesta. Probá otra vez.')
+    console.log('Error generando respuesta shitest TG:', e.message)
+    await ctx.reply('❌ No pude generar la respuesta. Probá otra vez.')
   }
 }
 
