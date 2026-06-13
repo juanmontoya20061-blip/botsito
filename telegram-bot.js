@@ -1353,6 +1353,8 @@ bot.command(['descargar', 'download', 'dl'], async (ctx) => {
   }
   const wantsAudio = /\b(?:audio|mp3|m[uú]sica|canci[oó]n|sonido|m[uú]sica\s+sola)\b/i.test(text)
   await ctx.reply(`⬇️ *Descargando ${wantsAudio ? 'audio' : ''} de ${social.platform}...*\n_30-60 segundos._`, { parse_mode: 'Markdown' })
+  // Anotar en memoria del bot que se ejecutó la descarga (para contexto futuro)
+  const memoryNote = `[ACCIÓN EJECUTADA] Bajé ${wantsAudio ? 'el audio MP3' : 'el video'} de ${social.platform} (${social.url.slice(0,60)}) y se lo envié al usuario.`
   try {
     const dl = await downloadSocialMedia(social.url)
     if (!dl.buffer) throw new Error('No se obtuvo media')
@@ -1374,9 +1376,12 @@ bot.command(['descargar', 'download', 'dl'], async (ctx) => {
     } else {
       await ctx.replyWithPhoto(new InputFile(dl.buffer, dl.filename))
     }
+    // Guardar nota en memoria para que el bot sepa que ya descargó
+    try { await appendMemory(ctx.from.id, 'assistant', memoryNote) } catch {}
   } catch (e) {
     console.log('Err descargar:', e.message)
     await ctx.reply(`❌ No pude descargar: ${e.message.slice(0,100)}`)
+    try { await appendMemory(ctx.from.id, 'assistant', `[ACCIÓN FALLIDA] Intenté descargar de ${social.platform} pero falló: ${e.message.slice(0,80)}`) } catch {}
   }
 })
 
@@ -1992,11 +1997,15 @@ ${acheNote}${audioNote}
 
    TONO: humor negro estilo Westcol/Fort/comediante colombiano. Sarcasmo seco. Incredulidad burlona ("¿en serio?", "como que juras", "te gusta soñar"). Pero NO repitas las mismas frases — esas son referencias, NO plantillas.
 
-   FORMATO VARIABLE — IMPORTANTE: NO seas siempre igual de corto. Variá según el insulto:
-   - Insulto débil ("ey mierda") → 1 oración corta y demoledora
-   - Insulto medio ("estúpido bot") → 2 oraciones con sarcasmo
-   - Insulto fuerte/repetido → 3-4 oraciones con artillería completa (ortografía + contexto + ridículo de insultar a bot + remate)
-   - Si tenés mucho contexto jugoso (foto fea, errores, drama) → desplegate, no te limites
+   FORMATO VARIABLE — IMPORTANTE: la mayoría de insultos NO ameritan párrafos. Sé QUIRÚRGICO:
+   - Insulto débil/casual ("ey mierda", "al fin sirves perra") → 1 oración corta, seca, fulminante. NO te explayes. NO digas "qué patético" tres veces.
+   - Insulto con contenido para ridiculizar → 2 oraciones máximo
+   - Solo si hay MUCHO contexto jugoso (foto fea + ortografía + drama anterior) → hasta 3 oraciones
+   - NUNCA 4 oraciones o más. NUNCA un párrafo. Si necesitás más de 2 frases para herir, es que no te salió.
+
+   PROHIBIDO REPETIR PATRONES: NO arranques siempre con "Jajaja qué sorpresa, otro insulto" o "ay caramba" o "como ya dije no me ofendo". Si ya dijiste algo así en mensajes anteriores, cambiá de ataque. Cada respuesta defensiva debe sonar diferente — si revisás el historial y ya usaste cierta frase, usá OTRA.
+
+   PROHIBIDO HACER COMO QUE LA CONVERSACIÓN EMPIEZA DE CERO: si en el historial ves "[ACCIÓN EJECUTADA] Bajé el audio MP3 de TikTok..." entonces YA LO HICISTE. NO digas "mandame el link" otra vez. Usalo: "te bajé el audio gratis y así me agradecés, qué bajo".
 
    PROHIBIDO: (a) "como coach alfa/sigma/hombre alfa" (b) lecciones serias (c) disculpas (d) "qué te pasa" genérico (e) tratarlo bien después (f) repetir las mismas frases que ya usaste (g) emojis cursis (😊❤️) — solo 💀😂🤡 si encajan.
 
