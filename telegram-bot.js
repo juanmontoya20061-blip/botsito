@@ -9076,7 +9076,7 @@ bot.on('message:text', async (ctx) => {
   if (!_greetedUsers.has(greetKey)) {
     _greetedUsers.add(greetKey)
     // Verificar si tiene historial previo
-    const hasHistory = await pgQuery('SELECT 1 FROM tg_memory WHERE user_id = $1 LIMIT 1', [ctx.from.id]).catch(() => null)
+    const hasHistory = await pgQuery('SELECT 1 FROM tg_users WHERE user_id = $1 LIMIT 1', [ctx.from.id]).catch(() => null)
     if (!hasHistory?.rows?.length) {
       const name = ctx.from.first_name || ctx.from.username || 'crack'
       const username = ctx.from.username ? ` (@${ctx.from.username})` : ''
