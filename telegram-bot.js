@@ -8413,13 +8413,12 @@ function detectIntent(text) {
     const urlMatch = text.match(/https?:\/\/[^\s]+/)
     if (urlMatch) return { cmd: 'play', args: urlMatch[0] }
   }
-  // URL sola de red social sin verbo → descargar automáticamente
-  if (!/ /.test(t.trim()) && extractSocialUrl(text)) {
-    return { cmd: 'descargar', args: text }
-  }
-  // URL de red social + texto tipo "este/aquí está/toma" → descargar
-  if (extractSocialUrl(text) && /\b(?:aqu[ií]\s+(?:est[aá]|te|va)|este\s+es|toma|mira|es\s+este|este\s+link|este\s+video|este\s+tiktok)\b/i.test(t)) {
-    return { cmd: 'descargar', args: text }
+  // URL de red social en el mensaje → descargar (a menos que diga claramente otra cosa como "opina/analiza")
+  if (extractSocialUrl(text)) {
+    const wantsOpinion = /\b(?:opina|opin[aá]s|analiza(?:me)?|qu[eé]\s+(?:opin[aá]s|te\s+parece|piensas)|c[oó]mo\s+(?:lo\s+)?ves|rate|val[óo]ra)\b/i.test(t)
+    if (!wantsOpinion) {
+      return { cmd: 'descargar', args: text }
+    }
   }
   // /transcribir (reply a audio)
   if (/\btransc(?:rib[ei]|ipci[oó]n)/i.test(t)) {
