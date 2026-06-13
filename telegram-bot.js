@@ -10274,12 +10274,11 @@ input.addEventListener('keypress', (e) => { if (e.key === 'Enter') sendMessage()
 // Chips sugeridos variados — nunca repite el mismo set
 const CHIP_POOL = [
   'Contame un chiste pesado', 'Dame un dato curioso', 'Que podes hacer?',
-  'Dame un consejo alfa', 'Tira una frase sigma', 'Dame un tip de seduccion',
   'Que es un shit test?', 'Cuanto cuesta el premium?', 'Recomendame una peli',
   'Cual es la capital de Mongolia?', 'Haceme un roast', 'Dame una pildora sigma',
-  'Tecnica de psicologia oscura', 'Como superar el rechazo?', 'Dame una trivia',
-  'Que es la friendzone?', 'Quien te creo?', 'Dame un piropo',
-  'Como funciona el modo natural?', 'Que libros tenes internalizados?',
+  'Tecnica de psicologia oscura', 'Dame una trivia',
+  'Que es la friendzone?', 'Quien te creo?',
+  'Como funciona el modo natural?', 'Decime algo que no sepa',
 ];
 function renderChips() {
   const el = document.getElementById('suggestedChips');
