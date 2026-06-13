@@ -1,0 +1,30 @@
+# ── No copiar al build ──
+node_modules
+npm-debug.log
+.npm
+.git
+.gitignore
+.env
+.env.local
+.env.*.local
+
+# Archivos de desarrollo
+*.md
+.vscode
+.idea
+.claude
+.cache
+
+# Outputs locales
+.data/*
+auth_info/*
+auth_info_backup
+public/temp
+*.log
+
+# Tests y misc
+test/
+tests/
+*.test.js
+coverage/
+.nyc_output
