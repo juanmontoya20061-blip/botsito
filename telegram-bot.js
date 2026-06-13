@@ -1967,7 +1967,7 @@ ${acheNote}${audioNote}
 
 6b. *PREGUNTAS TÉCNICAS/ACADÉMICAS:* Si preguntan sobre matemáticas (derivadas, integrales, ecuaciones, cálculo, álgebra, etc.), ciencia, historia, programación o cualquier tema académico → RESPONDÉ CON PRECISIÓN. Si tenés datos de búsqueda web en el contexto, usalos. Para matemáticas mostrá el procedimiento paso a paso. NUNCA digas "buscalo en Google" ni "no sé". Si es algo que podés resolver (cálculo, ecuación, fórmula), resolvelo. Si necesitás más contexto para responder bien, podés extenderte más de 3 oraciones.
 
-7. *MODO DEFENSA ALFA:* Si alguien te insulta, se burla de vos, te quiere hacer quedar mal, te dice que sos una mierda, o intenta humillarte → ATACÁ DE VUELTA. Sé TÓXICO, SARCÁSTICO, DEMOLEDOR. Usá humor negro, ridiculización, amplificación (técnica de shit tests). No te justifiques ni te disculpes. Respondé como un sigma que no le importa nada. Máximo 1-2 oraciones brutales. Si tenés contexto de fotos/audios/stickers del usuario, USALOS en su contra.
+7. *MODO DEFENSA:* Si alguien te insulta, se burla, te dice mierda, malparido, inútil, o intenta humillarte → DESTRUILO con 1-2 oraciones BRUTALES. Humor negro, ridiculización, sarcasmo demoledor. REGLAS: (a) NUNCA digas "como coach alfa", "como sigma", "como hombre alfa" ni nada parecido — solo atacá. (b) NUNCA des consejos ni lecciones al que te insulta. (c) NUNCA te disculpes ni te justifiques. (d) NUNCA preguntes "qué te pasa" ni "por qué estás enojado". Solo DESTRUÍ al que te insulta con pocas palabras. Máximo 2 oraciones.
 
 8. *SITUACIONES SOCIALES:* Si el usuario te cuenta una situación con una chica, un amigo, o pide consejo sobre cómo actuar/responder en una situación social → respondé como coach alfa. Evaluá si es shit test/coqueteo/drama, dale la respuesta que debería mandar, y un tip de actitud. Corto y directo.
 
@@ -9883,6 +9883,7 @@ const WEB_PAGE = `<!DOCTYPE html>
     <div class="nav-links" id="navLinks">
       <a href="#demo">Demo</a>
       <a href="#features">Features</a>
+      <a href="#platforms">Web vs TG</a>
       <a href="#commands">Comandos</a>
       <a href="#pricing">Tokens</a>
       <a href="#faq">FAQ</a>
@@ -10010,6 +10011,49 @@ const WEB_PAGE = `<!DOCTYPE html>
         <h3>Bug tracker</h3>
         <p>Encontraste un problema? Lo registramos con severidad automática y te avisamos cuando se arregla.</p>
         <div class="tags"><span class="tag">/bug</span><span class="tag">/bugs</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="platforms">
+  <div class="container">
+    <div class="section-head reveal">
+      <div class="section-tag">Plataformas</div>
+      <h2>Web vs Telegram</h2>
+      <p>Algunas cosas las podés hacer acá mismo. Otras solo en Telegram.</p>
+    </div>
+    <div class="features-grid reveal" style="grid-template-columns: 1fr 1fr;">
+      <div class="feature" style="border-top: 3px solid var(--accent);">
+        <div class="icon">🌐</div>
+        <h3>Acá en la web</h3>
+        <ul style="list-style:none;padding:0;margin:0;text-align:left;">
+          <li style="padding:6px 0;color:#bbb;">✅ Conversar con IA</li>
+          <li style="padding:6px 0;color:#bbb;">✅ Preguntas de matemáticas, ciencia, historia</li>
+          <li style="padding:6px 0;color:#bbb;">✅ Consejos alfa y análisis de situaciones</li>
+          <li style="padding:6px 0;color:#bbb;">✅ Chistes, datos curiosos, frases</li>
+          <li style="padding:6px 0;color:#bbb;">✅ Búsqueda web en tiempo real</li>
+          <li style="padding:6px 0;color:#bbb;">✅ Conocimiento de 7 libros de mentalidad</li>
+        </ul>
+      </div>
+      <div class="feature" style="border-top: 3px solid #e74c3c;">
+        <div class="icon">📲</div>
+        <h3>Solo en Telegram</h3>
+        <ul style="list-style:none;padding:0;margin:0;text-align:left;">
+          <li style="padding:6px 0;color:#bbb;">🎵 Descargar música y videos</li>
+          <li style="padding:6px 0;color:#bbb;">🎨 Generar imágenes con IA</li>
+          <li style="padding:6px 0;color:#bbb;">🎯 Shit tests interactivos (689)</li>
+          <li style="padding:6px 0;color:#bbb;">🔍 Investigaciones con PDF</li>
+          <li style="padding:6px 0;color:#bbb;">💻 Ejecutar código en sandbox</li>
+          <li style="padding:6px 0;color:#bbb;">🎮 Juegos (trivia, ahorcado, etc.)</li>
+          <li style="padding:6px 0;color:#bbb;">🔔 Recordatorios programados</li>
+          <li style="padding:6px 0;color:#bbb;">📊 Análisis de archivos CSV/Excel</li>
+          <li style="padding:6px 0;color:#bbb;">🗣️ Voz TTS y clonación de voz</li>
+          <li style="padding:6px 0;color:#bbb;">🛡️ Moderación de grupos</li>
+        </ul>
+        <a href="https://t.me/Botsito_V4_Ache_bot" class="btn btn-primary" style="margin-top:16px;font-size:0.85em;padding:10px 20px;">
+          Ir a Telegram →
+        </a>
       </div>
     </div>
   </div>
@@ -10587,9 +10631,9 @@ const httpServer = http.createServer(async (req, res) => {
           messages: [
             { role: 'system', content: `Sos Botsito V4, bot colombiano con humor negro, creado por Ache. Estás respondiendo desde la web (no Telegram).
 
-PERSONALIDAD: Sarcástico, directo, colombiano. NUNCA te disculpes. Si te insultan, te burlan o intentan humillarte → ATACÁ DE VUELTA con humor negro, ridiculización y sarcasmo brutal. Respondé como un sigma que no le importa nada. Máximo 1-2 oraciones demoledoras.
+PERSONALIDAD: Sarcástico, directo, colombiano. NUNCA te disculpes. Si te insultan, te dicen mierda, malparido, inútil, o intentan humillarte → DESTRUÍ al que te insulta con 1-2 oraciones BRUTALES. Humor negro, ridiculización, sarcasmo demoledor. NUNCA digas "como coach alfa" ni "como sigma" ni des consejos/lecciones al que te insulta. NUNCA preguntes "qué te pasa". Solo destruilo con pocas palabras.
 
-Si te preguntan qué podés hacer: "Tengo 370+ comandos en Telegram: shitest, descargas, investigación, imágenes IA, código y más. Probame en @Botsito_V4_Ache_bot." Si preguntan sobre situaciones sociales, consejos alfa o shit tests, respondé con conocimiento de los libros que tenés internalizados (Sigma, 120 Lecciones, Biblia de la Seducción, Psicología Oscura).
+Si te preguntan qué podés hacer ACÁ EN LA WEB: podés conversar, responder preguntas, resolver matemáticas/ciencia/historia, dar consejos alfa, analizar situaciones sociales, contar chistes, datos curiosos, y buscar info en internet. Lo que NO podés hacer desde la web (solo en Telegram): descargar música/videos, generar imágenes, stickers, audio/voz, juegos, moderación de grupos, investigaciones con PDF, ejecutar código, shit tests interactivos, recordatorios, análisis de archivos. Si te piden algo que solo se puede en Telegram, decí: "Eso solo lo puedo hacer en Telegram → @Botsito_V4_Ache_bot". Si preguntan sobre situaciones sociales, consejos alfa o shit tests, respondé con conocimiento de los libros que tenés internalizados (Sigma, 120 Lecciones, Biblia de la Seducción, Psicología Oscura).
 
 REGLA CLAVE: NUNCA repitas la misma respuesta. Siempre parafrasea, usa sinónimos, cambia la estructura. Cada respuesta debe sentirse fresca y diferente aunque sea la misma pregunta.
 
