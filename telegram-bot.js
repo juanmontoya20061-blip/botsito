@@ -2324,33 +2324,68 @@ bot.command(['quien', 'sabes', 'conoces'], async (ctx) => {
 })
 
 // ── /saveinfo, /olvidarinfo (solo Ache) ──
+// Modos:
+//  1. Reply a un mensaje + /saveinfo <info>  → guarda fact sobre quien escribió
+//  2. /saveinfo @user <info>                  → guarda sobre @user
+//  3. /saveinfo <info>                        → guarda como info GENERAL (sin target)
 bot.command(['saveinfo', 'guardarinfo', 'inyectar'], async (ctx) => {
   if (!isAche(ctx)) return ctx.reply('🔒 Solo Ache puede inyectar info.')
-  const t = getTarget(ctx)
   const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
-  // Si reply, el fact es el text del comando.
-  // Si no, formato: /saveinfo @user info
+  if (!text || text.length < 3) {
+    return ctx.reply(
+      '📝 *Uso:*\n' +
+      '• Reply + `/saveinfo <info>` → sobre quien respondés\n' +
+      '• `/saveinfo @user <info>` → sobre ese usuario\n' +
+      '• `/saveinfo <info>` → info general (sin target)',
+      { parse_mode: 'Markdown' }
+    )
+  }
+  const t = getTarget(ctx)
   let factText = text
-  if (!t) return ctx.reply('Reply al mensaje del user (o @username) + /saveinfo <info>')
-  if (text.startsWith('@')) factText = text.replace(/^@\S+\s*/, '')
+  let targetId = null
+  let targetUsername = null
+  let targetName = 'info general'
+  if (t) {
+    targetId = t.user_id
+    targetUsername = t.username
+    targetName = t.name
+    if (text.startsWith('@')) factText = text.replace(/^@\S+\s*/, '')
+  }
   if (!factText || factText.length < 3) return ctx.reply('Mandame info más larga.')
 
   await pgQuery(
     `INSERT INTO tg_custom_facts (target_id, target_username, chat_id, fact, created_by)
      VALUES ($1,$2,$3,$4,$5)`,
-    [t.user_id, t.username, ctx.chat.id, factText.slice(0, 1000), ctx.from.id]
+    [targetId, targetUsername, ctx.chat.id, factText.slice(0, 1000), ctx.from.id]
   )
-  await ctx.reply(`✅ Guardado sobre *${t.name}*:\n_${factText.slice(0, 200)}_`, { parse_mode: 'Markdown' })
+  await ctx.reply(`✅ Guardado sobre *${targetName}*:\n_${factText.slice(0, 200)}_`, { parse_mode: 'Markdown' })
 })
 
 bot.command(['olvidarinfo', 'borrarinfo'], async (ctx) => {
   if (!isAche(ctx)) return ctx.reply('🔒 Solo Ache.')
+  const text = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
   const t = getTarget(ctx)
-  if (!t) return ctx.reply('Reply al user o @username + /olvidarinfo')
   let r
-  if (t.user_id) r = await pgQuery('DELETE FROM tg_custom_facts WHERE target_id = $1 RETURNING id', [t.user_id])
-  else r = await pgQuery('DELETE FROM tg_custom_facts WHERE LOWER(target_username) = LOWER($1) RETURNING id', [t.username])
-  await ctx.reply(`🗑️ Borré ${r?.rows?.length || 0} facts sobre ${t.name}.`)
+  if (t?.user_id) {
+    r = await pgQuery('DELETE FROM tg_custom_facts WHERE target_id = $1 RETURNING id', [t.user_id])
+    return ctx.reply(`🗑️ Borré ${r?.rows?.length || 0} facts sobre ${t.name}.`)
+  }
+  if (t?.username) {
+    r = await pgQuery('DELETE FROM tg_custom_facts WHERE LOWER(target_username) = LOWER($1) RETURNING id', [t.username])
+    return ctx.reply(`🗑️ Borré ${r?.rows?.length || 0} facts sobre ${t.name}.`)
+  }
+  // Sin target → borrar info general (target_id IS NULL AND target_username IS NULL) del chat actual
+  if (/^todo|general|all$/i.test(text)) {
+    r = await pgQuery('DELETE FROM tg_custom_facts WHERE target_id IS NULL AND target_username IS NULL AND chat_id = $1 RETURNING id', [ctx.chat.id])
+    return ctx.reply(`🗑️ Borré ${r?.rows?.length || 0} facts de info general en este chat.`)
+  }
+  return ctx.reply(
+    '📝 *Uso:*\n' +
+    '• Reply al user + `/olvidarinfo`\n' +
+    '• `/olvidarinfo @user`\n' +
+    '• `/olvidarinfo todo` → borra info general del chat',
+    { parse_mode: 'Markdown' }
+  )
 })
 
 // ── /analizarcompartidos — Análisis de N links ──
