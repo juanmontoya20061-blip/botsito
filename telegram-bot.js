@@ -10508,11 +10508,10 @@ const WEB_PAGE = `<!DOCTYPE html>
         </div>
       </div>
       <div class="chat-box" id="chatBox">
-        <div class="msg bot">Hola. Escribime lo que quieras, o probá el shit test 🎯</div>
+        <div class="msg bot">Hola. Escribime lo que quieras. Si querés un shit test pedímelo ("dame un shitest").</div>
       </div>
-      <div style="display:flex; gap:8px; padding:0 16px 8px; align-items:center;">
-        <button onclick="startShitest()" style="background: linear-gradient(135deg, #e74c3c, #c0392b); color:#fff; border:none; padding:8px 14px; border-radius:8px; cursor:pointer; font-size:0.85em; font-weight:600;">🎯 Probar Shit Test</button>
-        <span id="shitestStatus" style="color:#888; font-size:0.78em;"></span>
+      <div style="display:none; padding:0 16px 8px;">
+        <span id="shitestStatus" style="color:#e74c3c; font-size:0.78em;"></span>
       </div>
       <div class="demo-input">
         <input type="text" id="chatInput" placeholder="Escribí algo..." autocomplete="off">
@@ -10835,6 +10834,25 @@ async function sendMessage() {
   input.value = '';
   sendBtn.disabled = true;
   appendMsg(text, 'user');
+
+  // Detector de "pedime un shitest" — solo si NO hay test activo
+  const shitestStartRx = /^\\s*(?:\\/?shitest|sh[ií]+t?\\s*t?est|prueba\\s+social|dame\\s+(?:un\\s+)?shitest|hazme\\s+un\\s+shitest|lanza(?:me)?\\s+(?:un\\s+)?shitest|quiero\\s+(?:un\\s+)?shitest|pruebame|test\\s+social)\\b/i;
+  if (!activeShitest && shitestStartRx.test(text)) {
+    sendBtn.disabled = false;
+    await startShitest();
+    return;
+  }
+
+  // Cancelar shitest activo
+  if (activeShitest && /^(?:cancelar|salir|skip|saltar|cancel)$/i.test(text)) {
+    activeShitest = null;
+    document.getElementById('shitestStatus').textContent = '';
+    document.getElementById('shitestStatus').parentElement.style.display = 'none';
+    appendMsg('✋ Shit test cancelado.', 'bot');
+    sendBtn.disabled = false;
+    return;
+  }
+
   const typing = appendMsg('', 'bot');
   typing.innerHTML = '<div class="typing"><span></span><span></span><span></span></div>';
   try {
@@ -10852,6 +10870,7 @@ async function sendMessage() {
         appendMsg(msg, 'bot');
         activeShitest = null;
         document.getElementById('shitestStatus').textContent = '';
+        document.getElementById('shitestStatus').parentElement.style.display = 'none';
       } else {
         appendMsg(data.error || 'Error calificando', 'bot', true);
       }
@@ -10876,20 +10895,26 @@ async function sendMessage() {
 
 async function startShitest() {
   if (activeShitest) {
-    appendMsg('Ya tenés un shit test activo, respondelo o cancelalo escribiendo "cancelar".', 'bot');
+    appendMsg('Ya tenés un shit test activo, respondelo o escribí "cancelar".', 'bot');
     return;
   }
+  const typing = appendMsg('', 'bot');
+  typing.innerHTML = '<div class="typing"><span></span><span></span><span></span></div>';
   try {
     const r = await fetch('/api/shitest/start', { method: 'POST' });
     const data = await r.json();
+    typing.remove();
     if (!data.scenario) {
       appendMsg('No pude cargar un shit test, probá de nuevo.', 'bot', true);
       return;
     }
     activeShitest = { scenario: data.scenario, ideal: data.ideal || [] };
-    document.getElementById('shitestStatus').textContent = '🎯 SHIT TEST ACTIVO — respondé en el chat para que te califique';
-    appendMsg('🎯 SHIT TEST · Nivel ' + (data.difficulty || '?') + '/5\\n\\nElla te dice:\\n' + data.scenario + '\\n\\n¿Qué le respondés? Tu próximo mensaje será calificado 1-10.', 'bot');
+    const statusEl = document.getElementById('shitestStatus');
+    statusEl.textContent = '🎯 SHIT TEST ACTIVO — respondé para que te califique (o escribí "cancelar")';
+    statusEl.parentElement.style.display = 'block';
+    appendMsg('🎯 SHIT TEST · Nivel ' + (data.difficulty || '?') + '/5\\n\\nElla te dice:\\n"' + data.scenario + '"\\n\\n¿Qué le respondés? Te califico 1-10.', 'bot');
   } catch (e) {
+    typing.remove();
     appendMsg('Error cargando el shit test.', 'bot', true);
   }
 }
