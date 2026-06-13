@@ -36,7 +36,7 @@ if (!TOKEN) {
 
 const { SHIT_TEST_SCENARIOS } = require('./src/constants/shittests')
 // ── Multi-key Groq con rotación + fallback model ──
-const GROQ_KEYS = Array.from({ length: 15 }, (_, i) =>
+const GROQ_KEYS = Array.from({ length: 20 }, (_, i) =>
   process.env[i === 0 ? 'GROQ_API_KEY' : `GROQ_API_KEY_${i + 1}`]
 ).filter(Boolean)
 if (!GROQ_KEYS.length) GROQ_KEYS.push('')
