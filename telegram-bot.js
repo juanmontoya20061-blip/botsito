@@ -9012,6 +9012,9 @@ async function aiRespondTo(ctx, userText, asAudio = false) {
 
 // ── Set para trackear usuarios que ya fueron saludados en esta sesión ──
 const _greetedUsers = new Set()
+// ── Cache de último link social por usuario (para confirmaciones tipo "sí descárgalo") ──
+// Map<user_id, { url, platform, ts }>
+const _lastSocialUrl = new Map()
 
 // ── Link de TikTok/IG sin comando → ofrece descargar ──
 // Y trigger por `!` o mención de "bot/botsito" en grupos
@@ -9149,6 +9152,23 @@ bot.on('message:text', async (ctx) => {
     if (/^(no|nope|cancela|cancelar|me\s+quedo)$/i.test(txt)) {
       exitPending.delete(ctx.from.id)
       return ctx.reply(`😌 Cancelado. Te quedás con nosotros.`)
+    }
+  }
+
+  // 5a-bis. Guardar último link social que mandó el usuario (10 min de vida)
+  const detectedSocial = extractSocialUrl(cleanText)
+  if (detectedSocial) {
+    _lastSocialUrl.set(ctx.from.id, { url: detectedSocial.url, platform: detectedSocial.platform, ts: Date.now() })
+  }
+
+  // 5a-ter. Confirmación de descarga (sí/dale/ok) cuando hay link reciente
+  const isConfirm = /^\s*(?:s[íi]\s*(?:dale|porfa|por\s*favor|claro|gracias)?|dale(?:\s+(?:pues|ya))?|ok(?:ay)?|listo|claro|ya|h[aá]z(?:lo|me)?|adelante|yes|yep|yup|of\s*course|of\s*c)\s*[!.]*\s*$/i.test(cleanText)
+  if (isConfirm) {
+    const last = _lastSocialUrl.get(ctx.from.id)
+    if (last && (Date.now() - last.ts) < 10 * 60 * 1000) {
+      console.log(`🎯 Confirmación de descarga detectada → ${last.url}`)
+      _lastSocialUrl.delete(ctx.from.id)
+      return await dispatchIntent(ctx, { cmd: 'descargar', args: last.url })
     }
   }
 
