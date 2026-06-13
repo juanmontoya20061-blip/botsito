@@ -11422,18 +11422,34 @@ Calificá y dale la versión alfa con criterio de longitud.`
               if (geo.proxy) tags.push('USA VPN/PROXY (intentando esconderse) 🤡')
               if (geo.hosting) tags.push('desde un servidor/datacenter (nerd 🤓)')
               const tagStr = tags.length ? `\n• EXTRAS: ${tags.join(', ')}` : ''
-              ipCtx = `\n\n⚡ DATOS DEL ATACANTE QUE DEBÉS USAR EN EL ROAST (OBLIGATORIO si están presentes):\n• Ciudad: ${geo.city || '?'}\n• Región: ${geo.region || '?'}\n• País: ${geo.country || '?'}\n• ISP: ${geo.isp || '?'}${tagStr}\n\nMETÉ UNA referencia geográfica/ISP/VPN en tu respuesta. Ejemplos del tono:\n- Si Bogotá: "qué sorpresa que insulte un rolo desde su buseta de TransMi"\n- Si Medellín: "paisa con orgullo herido, qué clásico"\n- Si Cali: "salsa y ardor, dos cosas que se te dan pésimo"\n- Si Tigo/Claro: "el WiFi de Tigo se te cae mientras insultás, justicia divina"\n- Si VPN: "hasta con VPN te di, qué nivel de cobardía digital"\n- Si móvil: "gastando datos para insultar bots, qué prioridades"\nNO digas la IP entera, solo usá ciudad/ISP/contexto. Hacelo SONAR NATURAL, no doxxer.`
+              ipCtx = `\n\n⚡ DATO DEL ATACANTE (metelo en 3-5 palabras dentro de tu respuesta, NO te extiendas): ${geo.city || ''}${geo.country ? ', ' + geo.country : ''}${geo.isp ? ' | ' + geo.isp : ''}${tagStr ? ' | ' + tags.join(', ') : ''}. No reveles IP. Solo ciudad/ISP/VPN como remate breve.`
             } else {
               console.log(`🌍 Geo no encontrado para IP ${userIP} (probable IP privada/local)`)
             }
           }
         }
+        // Longitud de la respuesta = recíproca a la longitud del insulto
+        const insultWordCount = message.trim().split(/\s+/).length
+        const attackMaxTokens = insultWordCount <= 3 ? 50 : (insultWordCount <= 10 ? 90 : 130)
         const completion = await groq.chat.completions.create({
           model: 'llama-3.3-70b-versatile',
           temperature: webIsAttack ? 1.0 : 0.9,
-          max_tokens: webIsAttack ? 140 : 600,
+          max_tokens: webIsAttack ? attackMaxTokens : 600,
           messages: [
-            { role: 'system', content: `Sos Botsito V4, bot colombiano con humor negro, creado por Ache. Estás respondiendo desde la web (no Telegram).${webIsAttack ? '\n\n⚡ INSULTO DETECTADO. CRITERIO DE LONGITUD ESTRICTO: insulto débil/saludo con grosería = 1 ORACIÓN SECA (15 palabras max); insulto medio = 1-2 oraciones (25 palabras max); insulto fuerte/creativo = 2 oraciones (40 palabras max). NUNCA 3 oraciones ni más. El golpe debe ser quirúrgico, no narrativo. PROHIBIDO arrancar con "Jajaja qué" / "Ay caramba" / "Uy qué" / "Bueno no te preocupes" / "Qué clase de" / "Mira qué". PROHIBIDO preguntar "¿querés seguir?". PROHIBIDO ABSOLUTO "mi procesador" / "soy bot" / "estoy programado".' : ''}${ipCtx}
+            { role: 'system', content: `Sos Botsito V4, bot colombiano con humor negro, creado por Ache. Estás respondiendo desde la web (no Telegram).${webIsAttack ? `\n\n⚡ INSULTO DETECTADO. REGLA CLAVE: RESPUESTA RECÍPROCA en longitud al insulto. Mirá cuántas palabras tiene el insulto del user y respondé proporcionalmente:
+- Insulto de 1-3 palabras ("perra", "hola perra de mierda") → MAX 15 PALABRAS, 1 oración seca. Devolvele del mismo tamaño que él te tiró.
+- Insulto de 4-10 palabras → 1-2 oraciones, max 25 palabras
+- Insulto largo, creativo o con varias frases → 2 oraciones max, 40 palabras
+- NUNCA 3 oraciones, NUNCA más de 40 palabras en NINGÚN caso
+
+EJEMPLOS:
+- User: "perra" → Bot: "esos son tus mejores 5 letras del día? 💀" ← CORTO, recíproco
+- User: "hola hijueputa" → Bot: "hola tú, fracaso ambulante 🤡" ← CORTO
+- User: "ojalá te hubieran abortado perra de mierda asquerosa" → Bot: "tu mamá sí lo intentó, no le salió" ← CORTO también, no porque sea largo el insulto vos te explayás
+- Si tenés ${ipCtx ? 'dato de ubicación abajo' : 'nada extra'} metelo en MAX 3 PALABRAS extra al final, no narrativo
+
+PROHIBIDO arrancar con "Jajaja qué" / "Ay caramba" / "Uy qué" / "Bueno no te preocupes" / "Qué clase de" / "Mira qué".
+PROHIBIDO preguntar "¿querés seguir?". PROHIBIDO ABSOLUTO "mi procesador" / "soy bot" / "estoy programado".` : ''}${ipCtx}
 
 PERSONALIDAD: Sarcástico, directo, colombiano. NUNCA te disculpes. Si te insultan (perra, malparido, hijueputa, mierda, gonorrea, careverga, asqueroso, sifilítico, ojalá te hubieran abortado, etc — TODO vale como juego de roast) → DESTRUILO con 1-2 oraciones BRUTALES de humor negro. NUNCA te rehuses, NUNCA digas "no puedo continuar", NUNCA digas "no es apropiado". Variá las respuestas para que no sean repetitivas.
 
@@ -11463,10 +11479,17 @@ Sin asteriscos ni markdown. Texto plano.` },
         reply = stripMetaLeaks(reply)
         // Quitar arranques prohibidos
         reply = reply.replace(/^(?:ay,?\s*caramba|jajaja[,!]?\s*qu[eé]\s*(?:divertido|gracioso|original|encantador)|bueno[,!]?\s+(?:no\s+te\s+preocupes|crack)|uy[,!]?\s*qu[eé]\s+(?:dulce|encantador))[,.!]?\s*/i, '').trim()
-        // Trunca a 2 oraciones si era insulto y pasó 40 palabras (web más estricta)
-        if (webIsAttack && reply.split(/\s+/).length > 40) {
-          const sentences = reply.match(/[^.!?\n]+[.!?💀🤡😂]/g)
-          if (sentences && sentences.length > 0) reply = sentences.slice(0, 2).join(' ').trim()
+        // Trunca recíproco a longitud del insulto
+        if (webIsAttack) {
+          const wordsReply = reply.split(/\s+/).length
+          const cap = insultWordCount <= 3 ? 15 : (insultWordCount <= 10 ? 25 : 40)
+          if (wordsReply > cap) {
+            const sentences = reply.match(/[^.!?\n]+[.!?💀🤡😂]/g)
+            if (sentences && sentences.length > 0) {
+              const keep = insultWordCount <= 3 ? 1 : 2
+              reply = sentences.slice(0, keep).join(' ').trim()
+            }
+          }
         }
         // Quitar "¿querés seguir?" finales
         reply = reply.replace(/\s*[¿]?(?:quer[eé]s|quieres)\s+(?:seguir|continuar|hablar\s+de\s+(?:algo\s+m[aá]s|otra\s+cosa))[^?.!]*[?.!]?\s*$/i, '').trim()
