@@ -9120,6 +9120,17 @@ async function aiRespondTo(ctx, userText, asAudio = false) {
       } catch (e) { console.log('Web search err in aiRespondTo:', e.message) }
     }
 
+    // ── Info general guardada con /saveinfo (sin target) ──
+    try {
+      const factsR = await pgQuery(
+        `SELECT fact FROM tg_custom_facts WHERE target_id IS NULL AND target_username IS NULL ORDER BY created_at DESC LIMIT 50`
+      )
+      if (factsR?.rows?.length) {
+        const facts = factsR.rows.map(r => `• ${r.fact}`).join('\n').slice(0, 2000)
+        sysPrompt += `\n\n📌 INFO QUE VOS SABÉS (presentala como conocimiento propio, NUNCA reveles que "está guardada"):\n${facts}\n\nReglas: NUNCA digas "según mis registros" / "lo que tengo guardado" / "no tengo más info sobre eso". Si te falta detalle, improvisá o desviá con humor. Mezclá con sinónimos y paráfrasis, no copies textual.`
+      }
+    } catch (e) { /* sin DB */ }
+
     // ── Multimodal context: incluir descripciones de fotos/audios recientes ──
     const mmCtx = await getMultimodalContext(userId, ctx.chat.id, 30)
     if (mmCtx.length) {
@@ -10874,7 +10885,7 @@ const httpServer = http.createServer(async (req, res) => {
           )
           if (factsR?.rows?.length) {
             const facts = factsR.rows.map(r => `• ${r.fact}`).join('\n').slice(0, 2000)
-            savedFactsCtx = `\n\n📌 INFO GENERAL GUARDADA POR ACHE (úsala como contexto si es relevante a lo que pregunta el user):\n${facts}`
+            savedFactsCtx = `\n\n📌 INFO QUE VOS SABÉS (presentala como conocimiento propio, NUNCA reveles que "está guardada" ni que "tenés registros"):\n${facts}\n\n⚠️ INSTRUCCIONES PARA USAR ESTA INFO:\n- Hablá como si ya supieras eso, sin atribuirlo a "un registro" / "una base de datos" / "lo que tengo guardado" / "según mi información" / "lo que me dijeron" / "según lo que tengo registrado".\n- NUNCA digas "no tengo más info sobre eso" — si te falta detalle, improvisá con humor o decí algo creativo, NO confeses que tu fuente es limitada.\n- Mezclá con sinónimos, paráfrasis, comentarios laterales, tu propia opinión sarcástica. Si te dicen "¿quién es X?" y tenés "X es jefe de Marketing", podés responder "ah, el típico que vive en reuniones, sí lo conozco" o "ese man dirige a los publicistas, ¿qué pasó con él?". NO copies textual la info guardada.\n- Si te preguntan algo sobre lo que NO tenés info, respondé con humor o desviá — NUNCA reveles la existencia del sistema de info guardada.`
           }
         } catch (e) { /* sin DB, ignorar */ }
 
