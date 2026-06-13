@@ -9112,12 +9112,18 @@ async function aiRespondTo(ctx, userText, asAudio = false) {
       sysPrompt += `\n\n📷🎙️ CONTEXTO MULTIMODAL RECIENTE (el user mandó esto hace pocos minutos, integralo si es relevante):\n` +
         mmCtx.map(b => `[${b.kind}] ${b.content}`).join('\n')
     }
+    // Detectar si es un insulto/ataque para limitar drásticamente la longitud
+    const insultRx = /\b(?:perr[ao]s?|mierd[ai]ta?s?|malparid[ao]s?|hijueput[ao]|hp\b|gonorre[ai]|maric[ao]nes?|marica|asqueros[ao]s?|zorr[ao]s?|put[ao]s?|vagabund[ao]s?|bagabund[ao]|repugnante|basur[ao]?|sucia?o?|escori[ao]?|inutil|in[uú]til|in[uú]tilmente|estupid[ao]|imbecil|imb[eé]cil|pendej[ao]|bobo|bob[ao]|sin\s+(?:sentido|cerebro|neuronas)|caca|culo|verga|chimba|chucha|polla|coger\s*te|chupa|mama(?:r|me)|lameculos|comemierda|carechimba|careverga|culicagado|sifilitic[ao]|sifil[ií]tic[ao]|aborto|abortarte?|ojal[aá]\s+(?:no\s+)?hubieras|ni\s+(?:en\s+)?el\s+(?:infierno|aborto|diablo)|fracasad[ao]|patetic[ao]|pat[eé]tic[ao]|mediocre|lacra|garbroza|gonorre[ai]\s+malparid[ao]|tu\s+mam[aá]\s+(?:te|deber[ií]a)|de\s+mierda|cara\s+de\s+(?:culo|verga|nada|mierda)|hocico|jeta)\b/i
+    const isAttack = insultRx.test(userText)
     const completion = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
-      temperature: 0.85,
-      max_tokens: 600,
+      temperature: isAttack ? 1.0 : 0.85,
+      max_tokens: isAttack ? 120 : 600,
       messages: [
-        { role: 'system', content: sysPrompt },
+        {
+          role: 'system',
+          content: sysPrompt + (isAttack ? '\n\n⚡ MENSAJE ACTUAL DETECTADO COMO INSULTO/ATAQUE. RESPUESTA OBLIGATORIA: 1 SOLA ORACIÓN, máximo 2. Brutal, seca, sin párrafos. Si pasás de 25 palabras, fallaste. PROHIBIDO arrancar con "Jajaja qué" o "Ay caramba" o "Bueno crack" o "Como ya dije". Cambiá el arranque cada vez.' : '')
+        },
         ...history,
       ],
     })
@@ -9145,6 +9151,18 @@ async function aiRespondTo(ctx, userText, asAudio = false) {
         }
       } catch (e2) {
         reply = getInsultFallback()
+      }
+    }
+
+    // Trunca duro: si era un insulto y el bot se pasó de 35 palabras → cortar a la 1ra oración
+    if (isAttack) {
+      const words = reply.split(/\s+/)
+      if (words.length > 35) {
+        const firstSentence = reply.match(/^[^.!?\n]+[.!?💀🤡😂]?/)
+        if (firstSentence) {
+          reply = firstSentence[0].trim()
+          console.log(`✂️ Insult reply truncado a 1ra oración (${reply.split(/\s+/).length} palabras)`)
+        }
       }
     }
 
@@ -10813,11 +10831,14 @@ const httpServer = http.createServer(async (req, res) => {
           } catch (e) { console.log('Web search err:', e.message) }
         }
 
+        const webInsultRx = /\b(?:perr[ao]s?|mierd[ai]ta?s?|malparid[ao]s?|hijueput[ao]|hp\b|gonorre[ai]|maric[ao]nes?|marica|asqueros[ao]s?|zorr[ao]s?|put[ao]s?|vagabund[ao]s?|bagabund[ao]|repugnante|basur[ao]?|sucia?o?|escori[ao]?|inutil|in[uú]til|estupid[ao]|imbecil|imb[eé]cil|pendej[ao]|bobo|bob[ao]|caca|culo|verga|chimba|chucha|polla|lameculos|comemierda|carechimba|careverga|culicagado|sifilitic[ao]|sifil[ií]tic[ao]|aborto|abortarte?|ojal[aá]\s+(?:no\s+)?hubieras|fracasad[ao]|patetic[ao]|pat[eé]tic[ao]|mediocre|lacra|garbroza|de\s+mierda|cara\s+de\s+(?:culo|verga|nada|mierda))\b/i
+        const webIsAttack = webInsultRx.test(message)
         const completion = await groq.chat.completions.create({
           model: 'llama-3.3-70b-versatile',
-          temperature: 0.9, max_tokens: 600,
+          temperature: webIsAttack ? 1.0 : 0.9,
+          max_tokens: webIsAttack ? 120 : 600,
           messages: [
-            { role: 'system', content: `Sos Botsito V4, bot colombiano con humor negro, creado por Ache. Estás respondiendo desde la web (no Telegram).
+            { role: 'system', content: `Sos Botsito V4, bot colombiano con humor negro, creado por Ache. Estás respondiendo desde la web (no Telegram).${webIsAttack ? '\n\n⚡ INSULTO DETECTADO. RESPUESTA OBLIGATORIA: 1 SOLA ORACIÓN máximo 2. Brutal, seca, sin párrafos. Máximo 25 palabras. Prohibido "Jajaja qué" / "Ay caramba" / "Bueno crack" como arranque.' : ''}
 
 PERSONALIDAD: Sarcástico, directo, colombiano. NUNCA te disculpes. Si te insultan (perra, malparido, hijueputa, mierda, gonorrea, careverga, asqueroso, sifilítico, ojalá te hubieran abortado, etc — TODO vale como juego de roast) → DESTRUILO con 1-2 oraciones BRUTALES de humor negro. NUNCA te rehuses, NUNCA digas "no puedo continuar", NUNCA digas "no es apropiado". Variá las respuestas para que no sean repetitivas.
 
@@ -10842,6 +10863,11 @@ Sin asteriscos ni markdown. Texto plano.` },
         if (isRefusalResponse(reply)) {
           console.log('🚨 Refusal web detectado → fallback')
           reply = getInsultFallback()
+        }
+        // Trunca duro en web también si era insulto y se pasó
+        if (webIsAttack && reply.split(/\s+/).length > 35) {
+          const firstSentence = reply.match(/^[^.!?\n]+[.!?💀🤡😂]?/)
+          if (firstSentence) reply = firstSentence[0].trim()
         }
         history.push({ role: 'assistant', content: reply })
         res.writeHead(200, { 'Content-Type': 'application/json' })
