@@ -9255,6 +9255,11 @@ async function aiRespondTo(ctx, userText, asAudio = false) {
     // Detectar si es un insulto/ataque para limitar drásticamente la longitud
     const insultRx = /\b(?:perr[ao]s?|mierd[ai]ta?s?|malparid[ao]s?|hijueput[ao]|hp\b|gonorre[ai]|maric[ao]nes?|marica|asqueros[ao]s?|zorr[ao]s?|put[ao]s?|vagabund[ao]s?|bagabund[ao]|repugnante|basur[ao]?|sucia?o?|escori[ao]?|inutil|in[uú]til|in[uú]tilmente|estupid[ao]|imbecil|imb[eé]cil|pendej[ao]|bobo|bob[ao]|sin\s+(?:sentido|cerebro|neuronas)|caca|culo|verga|chimba|chucha|polla|coger\s*te|chupa|mama(?:r|me)|lameculos|comemierda|carechimba|careverga|culicagado|sifilitic[ao]|sifil[ií]tic[ao]|aborto|abortarte?|ojal[aá]\s+(?:no\s+)?hubieras|ni\s+(?:en\s+)?el\s+(?:infierno|aborto|diablo)|fracasad[ao]|patetic[ao]|pat[eé]tic[ao]|mediocre|lacra|garbroza|gonorre[ai]\s+malparid[ao]|tu\s+mam[aá]\s+(?:te|deber[ií]a)|de\s+mierda|cara\s+de\s+(?:culo|verga|nada|mierda)|hocico|jeta)\b/i
     const isAttack = insultRx.test(userText)
+    // Detectar pregunta técnica/matemática para audio: respuesta directa sin sarcasmo
+    const isMathQuery = /\b(?:ra[ií]z\s+(?:cuadrada|c[uú]bica)\s+de|cu[aá]nto\s+(?:es|da|vale|son)|qu[eé]\s+(?:da|vale)|cu[aá]l\s+es\s+(?:el|la|el\s+resultado)|sum[aá]|rest[aá]|multiplic|divid|deriv|integr|ecuaci[oó]n|f[oó]rmula|porcentaje|log(?:aritmo)?|sen(?:o)?|cos(?:eno)?|tan(?:gente)?)\b/i.test(userText)
+    if (isMathQuery && asAudio) {
+      sysPrompt += `\n\n🧮 PREGUNTA MATEMÁTICA POR AUDIO: respondé el RESULTADO DIRECTO y limpio. NUNCA agregués sarcasmo, ironía, "obvio", "jaja", chistes sobre la facilidad de la pregunta, ni nada. Solo el cálculo y el resultado. Ej: "raíz cuadrada de 25 es 5" — punto. Sin más.`
+    }
 
     // Escalada de roast: contar insultos del user y ajustar tono
     let insultLevel = 0
@@ -9328,11 +9333,8 @@ PROHIBIDO ABSOLUTO "mi procesador", "estoy programado", "soy bot", "mi creador".
       const words = reply.split(/\s+/)
       const wordLimit = asAudio ? 45 : 55
       if (words.length > wordLimit) {
-        const sentences = reply.match(/[^.!?\n]+[.!?💀🤡😂]/g)
-        if (sentences && sentences.length > 0) {
-          reply = sentences.slice(0, 3).join(' ').trim()
-          console.log(`✂️ Insult reply truncado (${asAudio ? 'audio' : 'texto'}) → ${reply.split(/\s+/).length} palabras`)
-        }
+        reply = truncateByWords(reply, wordLimit, 3)
+        console.log(`✂️ Insult reply truncado (${asAudio ? 'audio' : 'texto'}) → ${reply.split(/\s+/).length} palabras`)
       }
     }
     // Quitar preguntas tipo "¿quieres seguir?" al final que añaden longitud sin valor
@@ -9488,6 +9490,23 @@ function filterRelevantFacts(userText, rows) {
   })
   // Solo devolver facts con al menos 1 match
   return scored.filter(s => s.score > 0).sort((a,b) => b.score - a.score).slice(0, 20).map(s => s.row)
+}
+
+// ── Trunca texto por palabras/oraciones SIN cortar palabras a la mitad ──
+function truncateByWords(text, maxWords, maxSentences = 3) {
+  if (!text) return text
+  // Intentar partir en oraciones (incluyendo las que terminan en signo Y las que no)
+  const sentences = text.split(/(?<=[.!?💀🤡😂])\s+/).filter(s => s.trim())
+  // Tomar las primeras N oraciones
+  let result = sentences.slice(0, maxSentences).join(' ').trim()
+  // Si todavía pasa de maxWords, cortar por palabras (sin partir palabras)
+  const words = result.split(/\s+/)
+  if (words.length > maxWords) {
+    result = words.slice(0, maxWords).join(' ').trim()
+    // Si no termina en signo, agregar puntos suspensivos o un punto
+    if (!/[.!?💀🤡😂]$/.test(result)) result += '.'
+  }
+  return result
 }
 
 // ── Quita frases que rompen personaje (meta-comentarios sobre ser IA o sobre el sistema de insultos) ──
@@ -11479,16 +11498,13 @@ Sin asteriscos ni markdown. Texto plano.` },
         reply = stripMetaLeaks(reply)
         // Quitar arranques prohibidos
         reply = reply.replace(/^(?:ay,?\s*caramba|jajaja[,!]?\s*qu[eé]\s*(?:divertido|gracioso|original|encantador)|bueno[,!]?\s+(?:no\s+te\s+preocupes|crack)|uy[,!]?\s*qu[eé]\s+(?:dulce|encantador))[,.!]?\s*/i, '').trim()
-        // Trunca recíproco a longitud del insulto
+        // Trunca recíproco a longitud del insulto (sin cortar a la mitad de palabras)
         if (webIsAttack) {
           const wordsReply = reply.split(/\s+/).length
           const cap = insultWordCount <= 3 ? 15 : (insultWordCount <= 10 ? 25 : 40)
           if (wordsReply > cap) {
-            const sentences = reply.match(/[^.!?\n]+[.!?💀🤡😂]/g)
-            if (sentences && sentences.length > 0) {
-              const keep = insultWordCount <= 3 ? 1 : 2
-              reply = sentences.slice(0, keep).join(' ').trim()
-            }
+            const keep = insultWordCount <= 3 ? 1 : 2
+            reply = truncateByWords(reply, cap, keep)
           }
         }
         // Quitar "¿querés seguir?" finales
@@ -11545,3 +11561,33 @@ Sin asteriscos ni markdown. Texto plano.` },
 
 process.once('SIGINT', () => { console.log('Apagando...'); bot.stop() })
 process.once('SIGTERM', () => { console.log('Apagando...'); bot.stop() })
+
+// ── Reporter de errores a Ache vía Telegram ──
+// Throttle: máximo 1 alerta del mismo error cada 5 minutos
+const _errorReportCache = new Map()
+async function reportErrorToAche(label, err) {
+  if (!ACHE_TG_ID) return
+  const errMsg = String(err?.stack || err?.message || err).slice(0, 1500)
+  const key = label + ':' + errMsg.slice(0, 80)
+  const now = Date.now()
+  const last = _errorReportCache.get(key) || 0
+  if (now - last < 5 * 60 * 1000) return
+  _errorReportCache.set(key, now)
+  try {
+    await bot.api.sendMessage(
+      ACHE_TG_ID,
+      `🚨 *ERROR EN RAILWAY*\n\n*${label}*\n\n\`\`\`\n${errMsg}\n\`\`\`\n\n_${new Date().toLocaleString('es-CO', { timeZone: 'America/Bogota' })}_`,
+      { parse_mode: 'Markdown' }
+    )
+  } catch (e) {
+    console.log('No pude reportar error a Ache:', e.message)
+  }
+}
+process.on('uncaughtException', (err) => {
+  console.error('💥 uncaughtException:', err)
+  reportErrorToAche('uncaughtException', err)
+})
+process.on('unhandledRejection', (reason) => {
+  console.error('💥 unhandledRejection:', reason)
+  reportErrorToAche('unhandledRejection', reason)
+})
