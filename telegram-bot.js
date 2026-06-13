@@ -1351,11 +1351,25 @@ bot.command(['descargar', 'download', 'dl'], async (ctx) => {
   if (!social) {
     return ctx.reply('🔗 Usá: /descargar <link de TikTok/IG/YT/Twitter>\nO respondé a un mensaje con el link.')
   }
-  await ctx.reply(`⬇️ *Descargando de ${social.platform}...*\n_30-60 segundos._`, { parse_mode: 'Markdown' })
+  const wantsAudio = /\b(?:audio|mp3|m[uú]sica|canci[oó]n|sonido|m[uú]sica\s+sola)\b/i.test(text)
+  await ctx.reply(`⬇️ *Descargando ${wantsAudio ? 'audio' : ''} de ${social.platform}...*\n_30-60 segundos._`, { parse_mode: 'Markdown' })
   try {
     const dl = await downloadSocialMedia(social.url)
     if (!dl.buffer) throw new Error('No se obtuvo media')
-    if (dl.type === 'video') {
+    if (dl.type === 'video' && wantsAudio) {
+      // Extraer solo el audio del video con ffmpeg
+      const tmpVid = path.join(os.tmpdir(), `dl_${Date.now()}.mp4`)
+      const tmpAud = path.join(os.tmpdir(), `dl_${Date.now()}.mp3`)
+      fsSync.writeFileSync(tmpVid, dl.buffer)
+      await new Promise((resolve, reject) => {
+        const proc = spawn('ffmpeg', ['-y', '-i', tmpVid, '-vn', '-acodec', 'libmp3lame', '-b:a', '192k', tmpAud])
+        proc.on('close', code => code === 0 ? resolve() : reject(new Error('ffmpeg falló')))
+        proc.on('error', reject)
+      })
+      const audioBuf = fsSync.readFileSync(tmpAud)
+      await ctx.replyWithAudio(new InputFile(audioBuf, dl.filename.replace(/\.(mp4|mov|webm)$/i, '.mp3')))
+      try { fsSync.unlinkSync(tmpVid); fsSync.unlinkSync(tmpAud) } catch {}
+    } else if (dl.type === 'video') {
       await ctx.replyWithVideo(new InputFile(dl.buffer, dl.filename))
     } else {
       await ctx.replyWithPhoto(new InputFile(dl.buffer, dl.filename))
@@ -8417,7 +8431,7 @@ function detectIntent(text) {
   if (extractSocialUrl(text)) {
     const wantsOpinion = /\b(?:opina|opin[aá]s|analiza(?:me)?|qu[eé]\s+(?:opin[aá]s|te\s+parece|piensas)|c[oó]mo\s+(?:lo\s+)?ves|rate|val[óo]ra)\b/i.test(t)
     if (!wantsOpinion) {
-      return { cmd: 'descargar', args: text }
+      return { cmd: 'descargar', args: text }  // el texto completo se pasa, así /descargar detecta "audio"
     }
   }
   // /transcribir (reply a audio)
@@ -9156,19 +9170,27 @@ bot.on('message:text', async (ctx) => {
   }
 
   // 5a-bis. Guardar último link social que mandó el usuario (10 min de vida)
+  // Y trackear si pidió audio (palabra "audio/mp3/canción" en mensaje actual o reciente)
   const detectedSocial = extractSocialUrl(cleanText)
+  const askedForAudio = /\b(?:audio|mp3|m[uú]sica|canci[oó]n|sonido)\b/i.test(cleanText)
   if (detectedSocial) {
-    _lastSocialUrl.set(ctx.from.id, { url: detectedSocial.url, platform: detectedSocial.platform, ts: Date.now() })
+    const prev = _lastSocialUrl.get(ctx.from.id)
+    const audioFlag = askedForAudio || (prev?.audio && (Date.now() - prev.ts) < 5 * 60 * 1000)
+    _lastSocialUrl.set(ctx.from.id, { url: detectedSocial.url, platform: detectedSocial.platform, ts: Date.now(), audio: audioFlag })
+  } else if (askedForAudio) {
+    // Usuario pidió audio sin link todavía → guardar el flag para el próximo link
+    const prev = _lastSocialUrl.get(ctx.from.id) || { ts: Date.now() }
+    _lastSocialUrl.set(ctx.from.id, { ...prev, audio: true, ts: Date.now() })
   }
 
   // 5a-ter. Confirmación de descarga (sí/dale/ok) cuando hay link reciente
   const isConfirm = /^\s*(?:s[íi]\s*(?:dale|porfa|por\s*favor|claro|gracias)?|dale(?:\s+(?:pues|ya))?|ok(?:ay)?|listo|claro|ya|h[aá]z(?:lo|me)?|adelante|yes|yep|yup|of\s*course|of\s*c)\s*[!.]*\s*$/i.test(cleanText)
   if (isConfirm) {
     const last = _lastSocialUrl.get(ctx.from.id)
-    if (last && (Date.now() - last.ts) < 10 * 60 * 1000) {
-      console.log(`🎯 Confirmación de descarga detectada → ${last.url}`)
+    if (last?.url && (Date.now() - last.ts) < 10 * 60 * 1000) {
+      console.log(`🎯 Confirmación de descarga detectada → ${last.url}${last.audio ? ' (audio)' : ''}`)
       _lastSocialUrl.delete(ctx.from.id)
-      return await dispatchIntent(ctx, { cmd: 'descargar', args: last.url })
+      return await dispatchIntent(ctx, { cmd: 'descargar', args: last.url + (last.audio ? ' audio' : '') })
     }
   }
 
