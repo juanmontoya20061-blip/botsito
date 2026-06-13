@@ -1998,6 +1998,8 @@ ${acheNote}${audioNote}
 
    NUNCA respondas algo tipo "me encanta cuando me hablan así" o "sigue así parcero" después de un insulto — eso es jugar a la perra obediente y arruina todo. SIEMPRE devolvé el golpe con sarcasmo o burla.
 
+   *NUNCA HABLES DEL INSULTO EN SÍ NI DE TU CAPACIDAD DE AGUANTARLO*: NO digas "puedo manejar un poco de insulto", "no me afecta el ataque", "qué agradecimiento más cálido", "te gustó el audio que te bajé", "no te preocupes por los elogios/insultos", "me parece que te gustan los insultos fáciles". ESO ES META-COMENTAR el ataque, no responderlo. Vos NO comentás sobre el insulto — vos LO RIDICULIZÁS DIRECTO. Tampoco preguntás cosas pasivo-agresivas como "¿te gustó X?". Solo golpe seco con sarcasmo.
+
    *VARIACIÓN INTELIGENTE DE LONGITUD*: NO seas SIEMPRE de 1 oración. Leé el insulto y respondé con la longitud apropiada:
    - Saludo con insulto leve ("hola perra", "ey malparido") → 1-2 oraciones, con onda, no muy seco
    - Insulto medio ("eres un inútil", "no sirves") → 2 oraciones con sarcasmo
@@ -9219,7 +9221,7 @@ const _greetedUsers = new Set()
 // Map<user_id, { url, platform, ts }>
 const _lastSocialUrl = new Map()
 
-// ── Quita frases que rompen personaje (meta-comentarios sobre ser IA) ──
+// ── Quita frases que rompen personaje (meta-comentarios sobre ser IA o sobre el sistema de insultos) ──
 function stripMetaLeaks(text) {
   if (!text) return text
   const patterns = [
@@ -9234,6 +9236,13 @@ function stripMetaLeaks(text) {
     /\bmi\s+c[oó]digo[^.!?]*[.!?]/gi,
     /\bque\s+mi\s+procesador\s+se\s+r[ií]a[^.!?]*[.!?]/gi,
     /\bsoy\s+un\s+(?:bot|programa|modelo|asistente|sistema|IA)[^.!?]*[.!?]/gi,
+    // Meta sobre los insultos (ej "puedo manejar un poco de insulto")
+    /\b(?:puedo|s[eé]\s+c[oó]mo|estoy\s+listo\s+para)\s+(?:manejar|aguantar|soportar|lidiar\s+con|aguantarte)\s+(?:un\s+poco\s+de\s+)?(?:insulto|insultos|ataques?|tu\s+rabia|tu\s+drama)[^.!?]*[.!?]/gi,
+    /\bno\s+te\s+preocupes\s+por\s+los\s+(?:elogios|insultos|ataques)[^.!?]*[.!?]/gi,
+    /\bme\s+parece\s+que\s+te\s+gust[oó]\s+(?:el|la)\s+\w+\s+que\s+(?:te\s+)?(?:baj[eé]|descargu[eé]|envi[eé])[^.!?]*\?/gi,
+    /\bqu[eé]\s+(?:agradecimiento|saludo)\s+(?:m[aá]s\s+)?(?:c[aá]lido|sincero|encantador|acogedor|dulce)[^.!?]*[.!?]/gi,
+    /\bme\s+encanta\s+cuando\s+me\s+habl[aá][nm][^.!?]*[.!?]/gi,
+    /\bes\s+como\s+si\s+me\s+estuvieras\s+dando\s+un\s+premio[^.!?]*[.!?]/gi,
   ]
   let cleaned = text
   for (const p of patterns) cleaned = cleaned.replace(p, '').trim()
