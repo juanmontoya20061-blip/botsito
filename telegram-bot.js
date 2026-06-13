@@ -9174,8 +9174,17 @@ async function aiRespondTo(ctx, userText, asAudio = false) {
       }
     }
 
+    // Aplicar escalada de roast al system prompt
+    if (escalationCtx) sysPrompt += escalationCtx
+
     // ── Conocimiento de libros si detecta situación social o pide consejo ──
     const socialRx = /\b(?:chica|mujer|novia|crush|ex|amiga|amigo|cita|tinder|rechaz|me\s+dijo|me\s+ignor|friendzone|celos|seducci|conquist|manipul|persuasi|shit\s*test|le\s+digo|le\s+respondo|le\s+contesto|qu[eé]\s+hago|c[oó]mo\s+(?:act[uú]o|respondo|le\s+digo)|situaci[oó]n|consejo\s+(?:alfa|sigma)|una\s+mina|un\s+pibe)\b/i
+    // Detector AUTOMÁTICO de drama amoroso — si el user describe drama, ofrecé coach mode sin que lo pidan
+    if (detectsLoveDrama(userText) && !socialRx.test(userText)) {
+      sysPrompt += `\n\n💔 DRAMA AMOROSO DETECTADO: el user está contando algo emocional sobre una persona (rechazo, ex, crush, infidelidad, etc.) sin pedir consejo explícito. Ofrecé PERSPECTIVA ALFA SUTILMENTE: una observación + una pregunta o un consejo corto. No moralices, no seas mojigato. Si te pide consejo después, da una respuesta con los libros que tenés. Máximo 3 oraciones.`
+      const dramaCtx = findRelevantKnowledge(userText, 800)
+      if (dramaCtx) sysPrompt += `\n\n📖 CONOCIMIENTO DE LIBROS PARA ESTE DRAMA:\n${dramaCtx}`
+    }
     if (socialRx.test(userText)) {
       const relevantCtx = findRelevantKnowledge(userText, 1000)
       if (relevantCtx) {
@@ -9224,6 +9233,20 @@ async function aiRespondTo(ctx, userText, asAudio = false) {
     // Detectar si es un insulto/ataque para limitar drásticamente la longitud
     const insultRx = /\b(?:perr[ao]s?|mierd[ai]ta?s?|malparid[ao]s?|hijueput[ao]|hp\b|gonorre[ai]|maric[ao]nes?|marica|asqueros[ao]s?|zorr[ao]s?|put[ao]s?|vagabund[ao]s?|bagabund[ao]|repugnante|basur[ao]?|sucia?o?|escori[ao]?|inutil|in[uú]til|in[uú]tilmente|estupid[ao]|imbecil|imb[eé]cil|pendej[ao]|bobo|bob[ao]|sin\s+(?:sentido|cerebro|neuronas)|caca|culo|verga|chimba|chucha|polla|coger\s*te|chupa|mama(?:r|me)|lameculos|comemierda|carechimba|careverga|culicagado|sifilitic[ao]|sifil[ií]tic[ao]|aborto|abortarte?|ojal[aá]\s+(?:no\s+)?hubieras|ni\s+(?:en\s+)?el\s+(?:infierno|aborto|diablo)|fracasad[ao]|patetic[ao]|pat[eé]tic[ao]|mediocre|lacra|garbroza|gonorre[ai]\s+malparid[ao]|tu\s+mam[aá]\s+(?:te|deber[ií]a)|de\s+mierda|cara\s+de\s+(?:culo|verga|nada|mierda)|hocico|jeta)\b/i
     const isAttack = insultRx.test(userText)
+
+    // Escalada de roast: contar insultos del user y ajustar tono
+    let insultLevel = 0
+    let escalationCtx = ''
+    if (isAttack) {
+      insultLevel = bumpInsultCount(userId)
+      if (insultLevel >= 5) {
+        escalationCtx = `\n\n🔥 NIVEL NUCLEAR (5+ insultos del mismo user): este pendej@ ya lleva ${insultLevel} insultos seguidos. Sacá la artillería pesada — usá TODO lo que sepas de él/ella: su nombre, sus últimos mensajes, su estilo de escritura, ortografía, drama pasado, info guardada con saveinfo, fotos que mandó. Cada palabra del golpe debe ser dirigida y personal. Hasta 3 oraciones permitido pero cada una destruye. Que sienta que lo conocés y que lo estás humillando con DATOS REALES, no con frases genéricas.`
+      } else if (insultLevel >= 4) {
+        escalationCtx = `\n\n🔥 NIVEL ALTO (4 insultos): tono más agresivo, mencioná algo específico de él (estilo, errores recientes, contexto). 2 oraciones.`
+      } else if (insultLevel >= 3) {
+        escalationCtx = `\n\n🔥 NIVEL MEDIO (3 insultos): el user insiste, subí el tono. Más sarcasmo, menos paciencia.`
+      }
+    }
     const completion = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
       temperature: isAttack ? 1.0 : 0.85,
@@ -9295,6 +9318,18 @@ PROHIBIDO ABSOLUTO "mi procesador", "estoy programado", "soy bot", "mi creador".
 
     await appendMemory(userId, 'assistant', reply)
     await replyAiResponse(ctx, reply, asAudio)
+
+    // 🖼️ Roast de foto de perfil — solo ocasional cuando insulto fuerte (15% chance, nivel ≥ 3, max 1/30min)
+    if (isAttack && shouldPfpRoast(userId)) {
+      try {
+        const pfpRoast = await roastUserProfilePhoto(ctx, userId)
+        if (pfpRoast) {
+          // Esperar 2s para que parezca natural
+          await new Promise(r => setTimeout(r, 2000))
+          await ctx.reply(`📸 _Y mientras estábamos en esa..._\n\n${pfpRoast}`, { parse_mode: 'Markdown' }).catch(() => {})
+        }
+      } catch (e) { console.log('PFP roast skip:', e.message) }
+    }
   } catch (e) {
     console.log('Error AI:', e.message)
   }
@@ -9309,6 +9344,66 @@ const _lastSocialUrl = new Map()
 // ── Cache de contexto de audio reciente por usuario (para que comandos sepan responder en voz) ──
 // Map<user_id, { ts, text, asAudio }>
 const _audioContext = new Map()
+
+// ── Contador de insultos por usuario (escala roast) ──
+// Map<user_id, { count, lastTs, lastPfpRoastTs }>
+const _insultEscalation = new Map()
+function bumpInsultCount(userId) {
+  const now = Date.now()
+  const prev = _insultEscalation.get(userId) || { count: 0, lastTs: 0, lastPfpRoastTs: 0 }
+  // Resetear contador si pasaron más de 10 min sin insultos
+  if (now - prev.lastTs > 10 * 60 * 1000) prev.count = 0
+  prev.count++
+  prev.lastTs = now
+  _insultEscalation.set(userId, prev)
+  return prev.count
+}
+function getInsultLevel(userId) {
+  const s = _insultEscalation.get(userId)
+  if (!s) return 0
+  if (Date.now() - s.lastTs > 10 * 60 * 1000) return 0
+  return s.count
+}
+// Decide si toca roast de foto de perfil (15% chance, máx 1 cada 30 min, solo nivel ≥ 3)
+function shouldPfpRoast(userId) {
+  const s = _insultEscalation.get(userId)
+  if (!s || s.count < 3) return false
+  if (Date.now() - (s.lastPfpRoastTs || 0) < 30 * 60 * 1000) return false
+  if (Math.random() > 0.15) return false
+  s.lastPfpRoastTs = Date.now()
+  _insultEscalation.set(userId, s)
+  return true
+}
+
+// ── Fetch + analizar foto de perfil de un user ──
+async function roastUserProfilePhoto(ctx, userId) {
+  try {
+    const photos = await ctx.api.getUserProfilePhotos(userId, { limit: 1 })
+    if (!photos?.photos?.length) return null
+    const fileId = photos.photos[0][photos.photos[0].length - 1].file_id
+    const file = await ctx.api.getFile(fileId)
+    const tgToken = process.env.TELEGRAM_BOT_TOKEN
+    const url = `https://api.telegram.org/file/bot${tgToken}/${file.file_path}`
+    const axios = require('axios')
+    const r = await axios.get(url, { responseType: 'arraybuffer', timeout: 10000 })
+    const buf = Buffer.from(r.data)
+    const roast = await analyzeImage(buf, 'Esta es la foto de perfil de un user que me acaba de insultar. Tirale un roast brutal pero gracioso de lo que ves: su cara, expresión, fondo, ropa, pose, ángulo, lo que sea. Sé creativo, humor negro colombiano, máximo 2 oraciones, sin censura.')
+    return roast?.slice(0, 300)
+  } catch (e) {
+    console.log('PFP roast err:', e.message)
+    return null
+  }
+}
+
+// ── Detector de drama amoroso en chat ──
+function detectsLoveDrama(text) {
+  if (!text) return false
+  const t = text.toLowerCase()
+  // Necesita combinación: emoción negativa + persona relacionada
+  const emotion = /\b(?:me\s+dej[oó]|me\s+ignor[aó]|me\s+rechaz[oó]|me\s+dol(?:i[oó]|er[aá])|estoy\s+(?:triste|deprimid[ao]|jodid[ao]|destrozad[ao])|no\s+(?:s[eé]\s+qu[eé]\s+hacer|me\s+contesta|le\s+import[oó])|me\s+dej[oó]\s+en\s+visto|me\s+blocke[oó]|me\s+sac[oó]\s+de\s+(?:su|mis)|terminamos|nos\s+separamos|me\s+(?:cag[oó]|engañ[oó]|fue\s+infiel)|me\s+gusta\s+(?:much[ií]simo)?(?:una|un|alguien)|estoy\s+enamorad[oa]|no\s+puedo\s+olvidar(?:la|lo))\b/i
+  const person = /\b(?:mi\s+(?:novia|novio|crush|ex|esposa|esposo|pareja|amiga|amigo|enamorad[ao])|una\s+(?:chica|mujer|pibita|nena)|un\s+(?:chico|pibe|man|tipo)|carolina|maria|valentina|sofia|laura|camila|emily|andrea|sara|melissa|natalia|jhon|juan|carlos|andr[eé]s|sebastian|miguel|david|santiago)\b/i
+  return emotion.test(t) && person.test(t)
+}
 
 // ── Filtra facts según relevancia al texto del user (solo trae los que están relacionados) ──
 function filterRelevantFacts(userText, rows) {
