@@ -9177,6 +9177,28 @@ async function aiRespondTo(ctx, userText, asAudio = false) {
     // Aplicar escalada de roast al system prompt
     if (escalationCtx) sysPrompt += escalationCtx
 
+    // 🎯 Info personal del atacante (Telegram metadata) — solo en insultos, 50% chance
+    if (isAttack && Math.random() < 0.5) {
+      const u = ctx.from
+      const tags = []
+      if (u.is_premium) tags.push('💎 PAGA Telegram Premium')
+      if (u.language_code && u.language_code !== 'es') tags.push(`🌐 idioma del cliente: ${u.language_code}`)
+      if (u.username && /^user\d+$/i.test(u.username)) tags.push('🤖 username genérico tipo user12345 (ni nombre se puso)')
+      if (u.username && /^\d+$/.test(u.username)) tags.push('🤖 username solo numérico')
+      if (u.username && u.username.length <= 5) tags.push(`📛 username corto (@${u.username})`)
+      // Hora local del bot (Colombia UTC-5)
+      const hour = new Date(Date.now() - 5*60*60*1000).getUTCHours()
+      if (hour >= 1 && hour <= 5) tags.push(`🌙 insultando a las ${hour}AM (no tiene vida)`)
+      if (!u.first_name || u.first_name.length <= 2) tags.push('📛 ni nombre tiene')
+      if (tags.length) {
+        sysPrompt += `\n\n🎯 DATOS DEL ATACANTE (usá UNO sutilmente, sin parecer doxx): ${tags.join(', ')}.
+- Si paga Premium: "qué triste, gastás 5 USD/mes para venir a insultar bots gratis"
+- Si insulta de madrugada: "3 AM insultando código, claramente la vida te va de maravilla"
+- Si username genérico: "ni nombre te pusiste y querés intimidar"
+- Si idioma raro: comentá del país relacionado con humor`
+      }
+    }
+
     // ── Conocimiento de libros si detecta situación social o pide consejo ──
     const socialRx = /\b(?:chica|mujer|novia|crush|ex|amiga|amigo|cita|tinder|rechaz|me\s+dijo|me\s+ignor|friendzone|celos|seducci|conquist|manipul|persuasi|shit\s*test|le\s+digo|le\s+respondo|le\s+contesto|qu[eé]\s+hago|c[oó]mo\s+(?:act[uú]o|respondo|le\s+digo)|situaci[oó]n|consejo\s+(?:alfa|sigma)|una\s+mina|un\s+pibe)\b/i
     // Detector AUTOMÁTICO de drama amoroso — si el user describe drama, ofrecé coach mode sin que lo pidan
