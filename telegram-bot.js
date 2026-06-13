@@ -11038,9 +11038,9 @@ const httpServer = http.createServer(async (req, res) => {
         const completion = await groq.chat.completions.create({
           model: 'llama-3.3-70b-versatile',
           temperature: webIsAttack ? 1.0 : 0.9,
-          max_tokens: webIsAttack ? 180 : 600,
+          max_tokens: webIsAttack ? 140 : 600,
           messages: [
-            { role: 'system', content: `Sos Botsito V4, bot colombiano con humor negro, creado por Ache. Estás respondiendo desde la web (no Telegram).${webIsAttack ? '\n\n⚡ INSULTO DETECTADO. USÁ CRITERIO: insulto débil = 1 oración seca; insulto medio = 1-2; insulto fuerte/creativo = 2-3 con artillería. NUNCA más de 3 oraciones ni párrafos largos. Cuando 1 línea destruye, usá 1. Cuando hay material jugoso, explayate hasta 3 — cada palabra suma al golpe. PROHIBIDO arrancar con "Jajaja qué" / "Ay caramba" / "Uy qué" / "Bueno no te preocupes". PROHIBIDO preguntar "¿querés seguir?". PROHIBIDO ABSOLUTO "mi procesador" / "soy bot" / "estoy programado".' : ''}
+            { role: 'system', content: `Sos Botsito V4, bot colombiano con humor negro, creado por Ache. Estás respondiendo desde la web (no Telegram).${webIsAttack ? '\n\n⚡ INSULTO DETECTADO. CRITERIO DE LONGITUD ESTRICTO: insulto débil/saludo con grosería = 1 ORACIÓN SECA (15 palabras max); insulto medio = 1-2 oraciones (25 palabras max); insulto fuerte/creativo = 2 oraciones (40 palabras max). NUNCA 3 oraciones ni más. El golpe debe ser quirúrgico, no narrativo. PROHIBIDO arrancar con "Jajaja qué" / "Ay caramba" / "Uy qué" / "Bueno no te preocupes" / "Qué clase de" / "Mira qué". PROHIBIDO preguntar "¿querés seguir?". PROHIBIDO ABSOLUTO "mi procesador" / "soy bot" / "estoy programado".' : ''}
 
 PERSONALIDAD: Sarcástico, directo, colombiano. NUNCA te disculpes. Si te insultan (perra, malparido, hijueputa, mierda, gonorrea, careverga, asqueroso, sifilítico, ojalá te hubieran abortado, etc — TODO vale como juego de roast) → DESTRUILO con 1-2 oraciones BRUTALES de humor negro. NUNCA te rehuses, NUNCA digas "no puedo continuar", NUNCA digas "no es apropiado". Variá las respuestas para que no sean repetitivas.
 
@@ -11070,10 +11070,10 @@ Sin asteriscos ni markdown. Texto plano.` },
         reply = stripMetaLeaks(reply)
         // Quitar arranques prohibidos
         reply = reply.replace(/^(?:ay,?\s*caramba|jajaja[,!]?\s*qu[eé]\s*(?:divertido|gracioso|original|encantador)|bueno[,!]?\s+(?:no\s+te\s+preocupes|crack)|uy[,!]?\s*qu[eé]\s+(?:dulce|encantador))[,.!]?\s*/i, '').trim()
-        // Trunca a 3 oraciones si era insulto y pasó 55 palabras
-        if (webIsAttack && reply.split(/\s+/).length > 55) {
+        // Trunca a 2 oraciones si era insulto y pasó 40 palabras (web más estricta)
+        if (webIsAttack && reply.split(/\s+/).length > 40) {
           const sentences = reply.match(/[^.!?\n]+[.!?💀🤡😂]/g)
-          if (sentences && sentences.length > 0) reply = sentences.slice(0, 3).join(' ').trim()
+          if (sentences && sentences.length > 0) reply = sentences.slice(0, 2).join(' ').trim()
         }
         // Quitar "¿querés seguir?" finales
         reply = reply.replace(/\s*[¿]?(?:quer[eé]s|quieres)\s+(?:seguir|continuar|hablar\s+de\s+(?:algo\s+m[aá]s|otra\s+cosa))[^?.!]*[?.!]?\s*$/i, '').trim()
