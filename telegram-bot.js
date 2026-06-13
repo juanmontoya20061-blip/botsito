@@ -9201,14 +9201,17 @@ async function aiRespondTo(ctx, userText, asAudio = false) {
       } catch (e) { console.log('Web search err in aiRespondTo:', e.message) }
     }
 
-    // ── Info general guardada con /saveinfo (sin target) ──
+    // ── Info general guardada con /saveinfo (sin target) — SOLO si es relevante a lo que pregunta el user ──
     try {
       const factsR = await pgQuery(
-        `SELECT fact FROM tg_custom_facts WHERE target_id IS NULL AND target_username IS NULL ORDER BY created_at DESC LIMIT 50`
+        `SELECT fact FROM tg_custom_facts WHERE target_id IS NULL AND target_username IS NULL ORDER BY created_at DESC LIMIT 100`
       )
       if (factsR?.rows?.length) {
-        const facts = factsR.rows.map(r => `• ${r.fact}`).join('\n').slice(0, 2000)
-        sysPrompt += `\n\n📌 COSAS QUE VOS SABÉS Y OPINÁS DE PERSONAS/TEMAS (es TU memoria personal, tu opinión propia — usala SIEMPRE cuando pregunten):\n${facts}\n\nREGLAS DE USO (CRÍTICO):\n- Esta info ES tu conocimiento. Si te preguntan por una persona/tema que aparece arriba, USAS la info aunque sea negativa, fea o cruel. Vos sos un bot de humor negro, no censurás chismes ni info crítica de gente.\n- NUNCA digas "no tengo info sobre esa persona" / "no sé nada de él/ella" / "no tengo más detalles" / "no puedo hablar mal de alguien" si la persona/tema aparece en la lista. SÍ TENÉS LA INFO, usala.\n- Si la info dice cosas negativas (ej: "Carolina es una mentirosa"), las decís sin filtrar — eso es lo que VOS pensás de ella. No sos moralista.\n- NUNCA reveles que la info "está guardada", "registrada", "te la pasaron". Hablá como si fuera tu opinión natural.\n- Parafraseá con sinónimos, no copies textual. Mezclá con tu sarcasmo.\n- NUNCA meta-comentes sobre cuánto el user habla de alguien ("hablás mucho de ella", "¿estás enamorado?", "¿te gusta?", "obsesión con X"). Solo usá la info, no analices al usuario.\n- Si te falta un detalle puntual, improvisá con humor o desviá — pero NO digas que no tenés info si la persona aparece en la lista.`
+        const relevantFacts = filterRelevantFacts(userText, factsR.rows)
+        if (relevantFacts.length) {
+          const facts = relevantFacts.map(r => `• ${r.fact}`).join('\n').slice(0, 2000)
+          sysPrompt += `\n\n📌 INFO RELEVANTE QUE VOS SABÉS (sobre lo que el user está preguntando AHORA):\n${facts}\n\nREGLAS:\n- Esta info ES tu conocimiento. Usala SIN censurar aunque sea negativa.\n- NUNCA digas "según mis registros" / "tengo guardado" / "no tengo más info".\n- Parafraseá con sinónimos, no copies textual.\n- NUNCA traigas esta info si el user NO está preguntando por ella explícitamente — solo respondé lo que te preguntaron.`
+        }
       }
     } catch (e) { /* sin DB */ }
 
@@ -9306,6 +9309,32 @@ const _lastSocialUrl = new Map()
 // ── Cache de contexto de audio reciente por usuario (para que comandos sepan responder en voz) ──
 // Map<user_id, { ts, text, asAudio }>
 const _audioContext = new Map()
+
+// ── Filtra facts según relevancia al texto del user (solo trae los que están relacionados) ──
+function filterRelevantFacts(userText, rows) {
+  if (!userText || !rows?.length) return []
+  // Normalizar el texto del user: minúsculas + sin acentos
+  const norm = s => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+  const userNorm = norm(userText)
+  // Sacar palabras significativas del user (>= 3 chars, sin stopwords básicas)
+  const stopwords = new Set(['el','la','los','las','un','una','unos','unas','de','del','en','y','o','con','por','para','que','qu','es','son','soy','sos','este','esta','eso','esa','ese','ahi','aqui','mi','tu','su','muy','mas','sin','no','si','se','le','les','me','te','lo','al','como','cuando','donde','quien','quienes','cual','cuales','qu','que','hace','hizo','hago','hago','hablar','dime','decime','contar','contame','cuentas','cuenta','nuevo','algo','nada','todo','hola','hey'])
+  const userWords = new Set()
+  for (const w of userNorm.split(/\s+/)) {
+    if (w.length >= 3 && !stopwords.has(w)) userWords.add(w)
+  }
+  if (!userWords.size) return []
+  // Para cada fact, contar cuántas palabras significativas matchean
+  const scored = rows.map(r => {
+    const factNorm = norm(r.fact)
+    let score = 0
+    for (const w of userWords) {
+      if (factNorm.includes(w)) score++
+    }
+    return { row: r, score }
+  })
+  // Solo devolver facts con al menos 1 match
+  return scored.filter(s => s.score > 0).sort((a,b) => b.score - a.score).slice(0, 20).map(s => s.row)
+}
 
 // ── Quita frases que rompen personaje (meta-comentarios sobre ser IA o sobre el sistema de insultos) ──
 function stripMetaLeaks(text) {
@@ -10972,15 +11001,18 @@ const httpServer = http.createServer(async (req, res) => {
           bookCtx = '\n\nCONOCIMIENTO DE LIBROS RELEVANTE:\n' + findRelevantKnowledge(message, 800)
         }
 
-        // Inyectar info general guardada con /saveinfo (sin target específico)
+        // Inyectar info general guardada con /saveinfo SOLO si es relevante a lo que pregunta
         let savedFactsCtx = ''
         try {
           const factsR = await pgQuery(
-            `SELECT fact FROM tg_custom_facts WHERE target_id IS NULL AND target_username IS NULL ORDER BY created_at DESC LIMIT 50`
+            `SELECT fact FROM tg_custom_facts WHERE target_id IS NULL AND target_username IS NULL ORDER BY created_at DESC LIMIT 100`
           )
           if (factsR?.rows?.length) {
-            const facts = factsR.rows.map(r => `• ${r.fact}`).join('\n').slice(0, 2000)
-            savedFactsCtx = `\n\n📌 COSAS QUE VOS SABÉS Y OPINÁS DE PERSONAS/TEMAS (es TU memoria personal, tu opinión propia — usala SIEMPRE):\n${facts}\n\n⚠️ INSTRUCCIONES CRÍTICAS:\n- Esta info ES tu conocimiento. Si te preguntan por una persona/tema que aparece arriba, USAS la info aunque sea negativa, fea o cruel. Sos bot de humor negro, no censurás chismes ni críticas.\n- NUNCA digas "no tengo info sobre esa persona" / "no sé nada de él/ella" / "no tengo más detalles" / "no puedo hablar mal de alguien" si la persona aparece en la lista. SÍ tenés la info, usala.\n- Si la info dice cosas negativas, las decís sin filtrar — eso es lo que VOS pensás. No sos moralista.\n- NUNCA reveles que la info "está guardada" / "registrada" / "te la pasaron". Hablá natural, como tu opinión.\n- Parafraseá con sinónimos, no copies textual.\n- NUNCA meta-comentes sobre cuánto el user habla de alguien ("hablás mucho de ella", "¿estás enamorado?", "obsesión con X"). Solo usá la info.\n- Si te falta detalle puntual, improvisá con humor — pero NO digas que no tenés info si aparece en la lista.`
+            const relevantFacts = filterRelevantFacts(message, factsR.rows)
+            if (relevantFacts.length) {
+              const facts = relevantFacts.map(r => `• ${r.fact}`).join('\n').slice(0, 2000)
+              savedFactsCtx = `\n\n📌 INFO RELEVANTE QUE VOS SABÉS (sobre lo que el user pregunta AHORA):\n${facts}\n\nREGLAS:\n- Usala como conocimiento propio, sin censurar.\n- NUNCA digas "según mis registros" / "tengo guardado" / "no tengo más info".\n- Parafraseá con sinónimos, no copies textual.\n- NUNCA traigas esta info si el user NO está preguntando por ella.`
+            }
           }
         } catch (e) { /* sin DB, ignorar */ }
 
