@@ -10225,7 +10225,7 @@ async function sendMessage() {
     appendMsg('Error de conexión.', 'bot', true);
   }
   sendBtn.disabled = false;
-  input.focus();
+  input.focus({ preventScroll: true });
 }
 function sendSuggested(t) { input.value = t; sendMessage(); }
 input.addEventListener('keypress', (e) => { if (e.key === 'Enter') sendMessage(); });
@@ -10420,7 +10420,7 @@ function filterCat(cat) {
   renderCommands();
 }
 renderCommands();
-input.focus();
+// no auto-focus on load — let the user scroll down to chat naturally
 </script>
 </body>
 </html>
