@@ -9132,11 +9132,11 @@ async function aiRespondTo(ctx, userText, asAudio = false) {
     const completion = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
       temperature: isAttack ? 1.0 : 0.85,
-      max_tokens: isAttack ? 200 : 600,
+      max_tokens: isAttack ? 110 : 600,
       messages: [
         {
           role: 'system',
-          content: sysPrompt + (isAttack ? '\n\n⚡ MENSAJE ACTUAL DETECTADO COMO INSULTO/ATAQUE. Variá la longitud según el insulto: insulto leve → 1-2 oraciones; insulto medio → 2 oraciones; insulto fuerte → 2-3 oraciones. NUNCA más de 3 oraciones, NUNCA más de 50 palabras. PROHIBIDO empezar con "Jajaja qué" / "Ay caramba" / "Bueno crack" / "Como ya dije" / "Uy qué" — variá cada vez. PROHIBIDO ABSOLUTO mencionar "mi procesador" / "estoy programado" / "soy bot" / "mi creador me programó".' : '')
+          content: sysPrompt + (isAttack ? '\n\n⚡ INSULTO DETECTADO. LÍMITE ESTRICTO: máximo 2 oraciones, máximo 30 palabras TOTAL. Insulto leve = 1 oración con onda. Insulto fuerte = 2 oraciones máximo. PROHIBIDO empezar con "Jajaja qué" / "Ay caramba" / "Bueno crack" / "Como ya dije" / "Uy qué" / "Ay, caramba" / "Bueno, no te preocupes". PROHIBIDO preguntar "¿quieres seguir jugando?" o "¿prefieres hablar de algo más?". PROHIBIDO frases largas con comas múltiples. Decí lo justo, golpe y ya. PROHIBIDO ABSOLUTO mencionar "mi procesador", "estoy programado", "soy bot", "mi creador".' : '')
         },
         ...history,
       ],
@@ -9170,10 +9170,12 @@ async function aiRespondTo(ctx, userText, asAudio = false) {
 
     // Limpieza de meta-leaks (frases que rompen personaje aunque no sean refusal completo)
     reply = stripMetaLeaks(reply)
-    // Trunca duro: si era un insulto y el bot se pasó de 55 palabras → cortar a las primeras 2 oraciones
+    // Quitar arranques prohibidos al inicio
+    reply = reply.replace(/^(?:ay,?\s*caramba|jajaja[,!]?\s*qu[eé]\s*(?:divertido|gracioso|original|encantador)|bueno[,!]?\s+(?:no\s+te\s+preocupes|crack)|uy[,!]?\s*qu[eé]\s+(?:dulce|encantador))[,.!]?\s*/i, '').trim()
+    // Trunca a 2 oraciones si pasó 32 palabras (insulto)
     if (isAttack) {
       const words = reply.split(/\s+/)
-      if (words.length > 55) {
+      if (words.length > 32) {
         const sentences = reply.match(/[^.!?\n]+[.!?💀🤡😂]/g)
         if (sentences && sentences.length > 0) {
           reply = sentences.slice(0, 2).join(' ').trim()
@@ -9181,6 +9183,8 @@ async function aiRespondTo(ctx, userText, asAudio = false) {
         }
       }
     }
+    // Quitar preguntas tipo "¿quieres seguir?" al final que añaden longitud sin valor
+    reply = reply.replace(/\s*[¿]?(?:quer[eé]s|quieres)\s+(?:seguir|continuar|que\s+(?:te\s+)?(?:siga|insulte|responda)|hablar\s+de\s+(?:algo\s+m[aá]s|otra\s+cosa))[^?.!]*[?.!]?\s*$/i, '').trim()
 
     await appendMemory(userId, 'assistant', reply)
     await replyAiResponse(ctx, reply, asAudio)
@@ -10875,9 +10879,9 @@ const httpServer = http.createServer(async (req, res) => {
         const completion = await groq.chat.completions.create({
           model: 'llama-3.3-70b-versatile',
           temperature: webIsAttack ? 1.0 : 0.9,
-          max_tokens: webIsAttack ? 200 : 600,
+          max_tokens: webIsAttack ? 110 : 600,
           messages: [
-            { role: 'system', content: `Sos Botsito V4, bot colombiano con humor negro, creado por Ache. Estás respondiendo desde la web (no Telegram).${webIsAttack ? '\n\n⚡ INSULTO DETECTADO. Variá longitud según el insulto: leve → 1-2 oraciones; medio → 2; fuerte → 2-3. NUNCA más de 3 oraciones o 50 palabras. PROHIBIDO arrancar siempre igual ("Jajaja qué" / "Ay caramba" / "Uy qué"). PROHIBIDO ABSOLUTO mencionar "mi procesador" / "soy bot" / "estoy programado" / "mi creador me programó".' : ''}
+            { role: 'system', content: `Sos Botsito V4, bot colombiano con humor negro, creado por Ache. Estás respondiendo desde la web (no Telegram).${webIsAttack ? '\n\n⚡ INSULTO DETECTADO. LÍMITE: máximo 2 oraciones, 30 palabras totales. Insulto leve = 1 oración. PROHIBIDO arrancar con "Jajaja qué" / "Ay caramba" / "Uy qué" / "Bueno no te preocupes". PROHIBIDO preguntar "¿querés seguir?". Golpe y ya. PROHIBIDO ABSOLUTO "mi procesador" / "soy bot" / "estoy programado".' : ''}
 
 PERSONALIDAD: Sarcástico, directo, colombiano. NUNCA te disculpes. Si te insultan (perra, malparido, hijueputa, mierda, gonorrea, careverga, asqueroso, sifilítico, ojalá te hubieran abortado, etc — TODO vale como juego de roast) → DESTRUILO con 1-2 oraciones BRUTALES de humor negro. NUNCA te rehuses, NUNCA digas "no puedo continuar", NUNCA digas "no es apropiado". Variá las respuestas para que no sean repetitivas.
 
@@ -10905,11 +10909,15 @@ Sin asteriscos ni markdown. Texto plano.` },
         }
         // Limpiar meta-leaks
         reply = stripMetaLeaks(reply)
-        // Trunca a 2 oraciones si era insulto y pasó 55 palabras
-        if (webIsAttack && reply.split(/\s+/).length > 55) {
+        // Quitar arranques prohibidos
+        reply = reply.replace(/^(?:ay,?\s*caramba|jajaja[,!]?\s*qu[eé]\s*(?:divertido|gracioso|original|encantador)|bueno[,!]?\s+(?:no\s+te\s+preocupes|crack)|uy[,!]?\s*qu[eé]\s+(?:dulce|encantador))[,.!]?\s*/i, '').trim()
+        // Trunca a 2 oraciones si era insulto y pasó 32 palabras
+        if (webIsAttack && reply.split(/\s+/).length > 32) {
           const sentences = reply.match(/[^.!?\n]+[.!?💀🤡😂]/g)
           if (sentences && sentences.length > 0) reply = sentences.slice(0, 2).join(' ').trim()
         }
+        // Quitar "¿querés seguir?" finales
+        reply = reply.replace(/\s*[¿]?(?:quer[eé]s|quieres)\s+(?:seguir|continuar|hablar\s+de\s+(?:algo\s+m[aá]s|otra\s+cosa))[^?.!]*[?.!]?\s*$/i, '').trim()
         history.push({ role: 'assistant', content: reply })
         res.writeHead(200, { 'Content-Type': 'application/json' })
         res.end(JSON.stringify({ reply }))
