@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Botsito V4 — Admin</title>
+<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0a0a0f;
+    --panel: #14141c;
+    --panel2: #1c1c28;
+    --border: #2a2a3a;
+    --text: #e7e7ee;
+    --text-dim: #8a8aa0;
+    --accent: #00d4aa;
+    --accent2: #5d7cff;
+    --danger: #e74c3c;
+    --warn: #ffb428;
+  }
+  html, body { background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; min-height: 100vh; }
+  body { line-height: 1.5; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  button { font-family: inherit; }
+
+  /* Login */
+  .login-wrap { display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 20px; }
+  .login-card { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 32px; width: 100%; max-width: 380px; }
+  .login-card h1 { margin-bottom: 8px; font-size: 1.5em; }
+  .login-card p { color: var(--text-dim); margin-bottom: 24px; font-size: 0.9em; }
+  .login-card input { width: 100%; padding: 12px 14px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; color: var(--text); font-size: 0.95em; margin-bottom: 12px; }
+  .login-card input:focus { outline: none; border-color: var(--accent); }
+  .login-card button { width: 100%; padding: 12px; background: var(--accent); color: #000; border: none; border-radius: 8px; font-weight: 700; cursor: pointer; font-size: 0.95em; }
+  .login-card button:hover { opacity: 0.9; }
+  .login-card .err { color: var(--danger); font-size: 0.85em; margin-top: 8px; }
+
+  /* App layout */
+  .app { display: flex; min-height: 100vh; }
+  .sidebar { width: 240px; background: var(--panel); border-right: 1px solid var(--border); padding: 20px 0; flex-shrink: 0; }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 0 20px 24px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
+  .brand-icon { width: 32px; height: 32px; background: linear-gradient(135deg, var(--accent), var(--accent2)); border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 1.2em; }
+  .brand-name { font-weight: 700; }
+  .brand-name small { display: block; color: var(--text-dim); font-size: 0.7em; font-weight: 400; }
+  .nav-item { display: flex; align-items: center; gap: 10px; padding: 10px 20px; cursor: pointer; color: var(--text-dim); border-left: 3px solid transparent; transition: all 0.15s; font-size: 0.92em; }
+  .nav-item:hover { background: var(--panel2); color: var(--text); }
+  .nav-item.active { background: var(--panel2); color: var(--text); border-left-color: var(--accent); }
+  .nav-item .ico { font-size: 1.1em; width: 20px; }
+  .logout { padding: 12px 20px; margin-top: auto; cursor: pointer; color: var(--text-dim); font-size: 0.85em; }
+  .logout:hover { color: var(--danger); }
+
+  .main { flex: 1; padding: 24px 32px; overflow-y: auto; }
+  .page-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 24px; }
+  .page-head h1 { font-size: 1.6em; }
+  .page-head .subtitle { color: var(--text-dim); font-size: 0.85em; }
+
+  /* Stats grid */
+  .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin-bottom: 24px; }
+  .stat-card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
+  .stat-card .label { color: var(--text-dim); font-size: 0.8em; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; }
+  .stat-card .value { font-size: 1.9em; font-weight: 700; }
+  .stat-card .sub { color: var(--text-dim); font-size: 0.8em; margin-top: 4px; }
+
+  /* Cards */
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin-bottom: 20px; }
+  .card h2 { font-size: 1.1em; margin-bottom: 14px; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  @media (max-width: 900px) { .grid-2 { grid-template-columns: 1fr; } }
+
+  /* Tables */
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); font-size: 0.88em; }
+  th { color: var(--text-dim); font-weight: 600; font-size: 0.78em; text-transform: uppercase; letter-spacing: 0.5px; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr:hover td { background: var(--panel2); }
+
+  /* Search */
+  .search { display: flex; gap: 10px; margin-bottom: 16px; align-items: center; }
+  .search input { flex: 1; padding: 10px 14px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; color: var(--text); font-size: 0.92em; }
+  .search input:focus { outline: none; border-color: var(--accent); }
+  .search button { padding: 10px 16px; background: var(--accent); color: #000; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 0.88em; }
+
+  /* Logs */
+  .log-area { background: #000; border: 1px solid var(--border); border-radius: 8px; padding: 14px; font-family: 'Consolas', 'Monaco', monospace; font-size: 0.78em; line-height: 1.5; max-height: 65vh; overflow-y: auto; white-space: pre-wrap; word-break: break-all; }
+  .log-line { color: #ccc; }
+  .log-line.err { color: #ff7878; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 0.72em; font-weight: 600; }
+  .badge.err { background: rgba(231,76,60,0.2); color: var(--danger); }
+  .badge.ok { background: rgba(0,212,170,0.2); color: var(--accent); }
+
+  /* Facts */
+  .fact-form { display: grid; grid-template-columns: 1fr 2fr auto; gap: 10px; margin-bottom: 16px; }
+  .fact-form input { padding: 10px 14px; background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; color: var(--text); font-size: 0.9em; }
+  .fact-form button { padding: 10px 18px; background: var(--accent); color: #000; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; }
+  .fact-item { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 12px; background: var(--panel2); border-radius: 8px; margin-bottom: 8px; }
+  .fact-item .body { flex: 1; }
+  .fact-item .target { font-size: 0.75em; color: var(--text-dim); margin-bottom: 4px; }
+  .fact-item .text { font-size: 0.9em; }
+  .fact-item .del { background: transparent; border: 1px solid var(--border); color: var(--danger); cursor: pointer; padding: 4px 10px; border-radius: 6px; font-size: 0.78em; }
+  .fact-item .del:hover { background: rgba(231,76,60,0.1); border-color: var(--danger); }
+
+  .empty { padding: 40px; text-align: center; color: var(--text-dim); }
+  .loading { padding: 40px; text-align: center; color: var(--text-dim); }
+  .err-banner { background: rgba(231,76,60,0.1); border: 1px solid var(--danger); color: var(--danger); padding: 12px; border-radius: 8px; margin-bottom: 16px; font-size: 0.88em; }
+
+  @media (max-width: 700px) {
+    .sidebar { width: 60px; }
+    .brand-name, .nav-item span:not(.ico), .logout span:not(.ico) { display: none; }
+    .main { padding: 16px; }
+  }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState, useEffect, useRef, useCallback } = React;
+
+// ── API helper ──
+async function api(path, opts = {}) {
+  const r = await fetch(path, {
+    ...opts,
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+  });
+  if (r.status === 401) { window.adminToken = null; window.location.reload(); return; }
+  return r.json();
+}
+
+// ── Login ──
+function Login({ onLogin }) {
+  const [password, setPassword] = useState('');
+  const [err, setErr] = useState('');
+  const [loading, setLoading] = useState(false);
+  async function submit(e) {
+    e.preventDefault();
+    setLoading(true); setErr('');
+    try {
+      const r = await fetch('/api/admin/login', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password }),
+      });
+      const data = await r.json();
+      if (!r.ok) { setErr(data.error || 'Error'); setLoading(false); return; }
+      onLogin();
+    } catch (e) { setErr('Error de conexión'); setLoading(false); }
+  }
+  return (
+    <div className="login-wrap">
+      <form className="login-card" onSubmit={submit}>
+        <h1>🤖 Botsito Admin</h1>
+        <p>Panel de administración</p>
+        <input type="password" placeholder="Contraseña" value={password} onChange={e=>setPassword(e.target.value)} autoFocus />
+        <button type="submit" disabled={loading}>{loading ? 'Entrando...' : 'Entrar'}</button>
+        {err && <div className="err">{err}</div>}
+      </form>
+    </div>
+  );
+}
+
+// ── Stats Page ──
+function StatsPage() {
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState('');
+  const hourlyRef = useRef(null);
+  const dailyRef = useRef(null);
+  const chartsRef = useRef({});
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const d = await api('/api/admin/stats');
+        if (d?.error) { setErr(d.error); return; }
+        setData(d);
+      } catch (e) { setErr(e.message); }
+    })();
+  }, []);
+
+  useEffect(() => {
+    if (!data || !hourlyRef.current) return;
+    Object.values(chartsRef.current).forEach(c => c?.destroy?.());
+    chartsRef.current.hourly = new Chart(hourlyRef.current, {
+      type: 'bar',
+      data: {
+        labels: Object.keys(data.hourly).map(h => `${h}h`),
+        datasets: [{ label: 'Mensajes', data: Object.values(data.hourly), backgroundColor: 'rgba(0,212,170,0.6)', borderRadius: 4 }]
+      },
+      options: { responsive: true, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, grid: { color: '#2a2a3a' }, ticks: { color: '#8a8aa0' } }, x: { grid: { display: false }, ticks: { color: '#8a8aa0' } } } }
+    });
+    chartsRef.current.daily = new Chart(dailyRef.current, {
+      type: 'line',
+      data: {
+        labels: data.daily.map(d => d.d.slice(5)),
+        datasets: [{ label: 'Mensajes', data: data.daily.map(d => d.count), borderColor: '#5d7cff', backgroundColor: 'rgba(93,124,255,0.15)', fill: true, tension: 0.3, pointRadius: 3 }]
+      },
+      options: { responsive: true, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, grid: { color: '#2a2a3a' }, ticks: { color: '#8a8aa0' } }, x: { grid: { display: false }, ticks: { color: '#8a8aa0' } } } }
+    });
+  }, [data]);
+
+  if (err) return <div className="err-banner">{err}</div>;
+  if (!data) return <div className="loading">Cargando stats...</div>;
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1>Estadísticas</h1>
+          <div className="subtitle">Últimos 30 días</div>
+        </div>
+      </div>
+
+      <div className="stats-grid">
+        <div className="stat-card">
+          <div className="label">Mensajes totales</div>
+          <div className="value">{data.totalMessages.toLocaleString()}</div>
+          <div className="sub">últimos 30 días</div>
+        </div>
+        <div className="stat-card">
+          <div className="label">Usuarios únicos</div>
+          <div className="value">{data.totalUsers.toLocaleString()}</div>
+        </div>
+        <div className="stat-card">
+          <div className="label">Chats activos</div>
+          <div className="value">{data.totalChats.toLocaleString()}</div>
+        </div>
+        <div className="stat-card">
+          <div className="label">Últimas 24h</div>
+          <div className="value">{data.last24h.toLocaleString()}</div>
+          <div className="sub">mensajes</div>
+        </div>
+      </div>
+
+      <div className="grid-2">
+        <div className="card">
+          <h2>🕐 Por hora del día</h2>
+          <canvas ref={hourlyRef} height="200"></canvas>
+        </div>
+        <div className="card">
+          <h2>📅 Últimos 14 días</h2>
+          <canvas ref={dailyRef} height="200"></canvas>
+        </div>
+      </div>
+
+      <div className="card">
+        <h2>🏆 Top 10 usuarios más activos</h2>
+        <table>
+          <thead><tr><th>#</th><th>Usuario</th><th>User ID</th><th className="num">Mensajes</th></tr></thead>
+          <tbody>
+            {data.topUsers.map((u, i) => (
+              <tr key={u.user_id}>
+                <td>{i + 1}</td>
+                <td>{u.name || u.username || '—'}{u.username && <span style={{color:'#8a8aa0', fontSize:'0.85em'}}> @{u.username}</span>}</td>
+                <td style={{color:'#8a8aa0', fontSize:'0.85em'}}>{u.user_id}</td>
+                <td className="num">{u.count.toLocaleString()}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+// ── Chats / Users Page ──
+function ChatsPage() {
+  const [users, setUsers] = useState([]);
+  const [q, setQ] = useState('');
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const d = await api(`/api/admin/chats?q=${encodeURIComponent(q)}`);
+    setUsers(d?.users || []);
+    setLoading(false);
+  }, [q]);
+
+  useEffect(() => { load(); }, []);
+
+  function onSearch(e) { e.preventDefault(); load(); }
+
+  return (
+    <>
+      <div className="page-head">
+        <div><h1>Usuarios</h1><div className="subtitle">Busca, mira detalle, perfil</div></div>
+      </div>
+      <form className="search" onSubmit={onSearch}>
+        <input placeholder="Buscar por nombre o username..." value={q} onChange={e=>setQ(e.target.value)} />
+        <button type="submit">Buscar</button>
+      </form>
+      <div className="card">
+        {loading ? <div className="loading">Cargando...</div> :
+         users.length === 0 ? <div className="empty">Sin resultados</div> :
+        <table>
+          <thead><tr><th>Nombre</th><th>Username</th><th>User ID</th><th>Última visita</th><th className="num">Msgs</th><th className="num">Facts</th><th>Nivel ST</th></tr></thead>
+          <tbody>
+            {users.map(u => (
+              <tr key={u.user_id}>
+                <td><strong>{u.first_name || '—'}</strong></td>
+                <td>{u.username ? `@${u.username}` : <span style={{color:'#8a8aa0'}}>—</span>}</td>
+                <td style={{color:'#8a8aa0', fontSize:'0.85em'}}>{u.user_id}</td>
+                <td style={{color:'#8a8aa0', fontSize:'0.85em'}}>{u.last_seen ? new Date(u.last_seen).toLocaleString('es-CO') : '—'}</td>
+                <td className="num">{u.msg_count}</td>
+                <td className="num">{u.facts_count > 0 ? <span className="badge ok">{u.facts_count}</span> : '0'}</td>
+                <td>{u.shit_test_level || 1}/5</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>}
+      </div>
+    </>
+  );
+}
+
+// ── Facts Page ──
+function FactsPage() {
+  const [facts, setFacts] = useState([]);
+  const [q, setQ] = useState('');
+  const [target, setTarget] = useState('');
+  const [text, setText] = useState('');
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const d = await api(`/api/admin/facts?q=${encodeURIComponent(q)}`);
+    setFacts(d?.facts || []);
+    setLoading(false);
+  }, [q]);
+
+  useEffect(() => { load(); }, []);
+
+  async function add(e) {
+    e.preventDefault();
+    if (!text.trim()) return;
+    await api('/api/admin/facts', { method: 'POST', body: JSON.stringify({ fact: text, target_username: target || null }) });
+    setText(''); setTarget('');
+    load();
+  }
+  async function del(id) {
+    if (!confirm('¿Borrar este fact?')) return;
+    await api(`/api/admin/facts/${id}`, { method: 'DELETE' });
+    load();
+  }
+
+  return (
+    <>
+      <div className="page-head">
+        <div><h1>Memoria (saveinfo)</h1><div className="subtitle">Datos que el bot sabe sobre personas y temas</div></div>
+      </div>
+
+      <div className="card">
+        <h2>➕ Agregar fact</h2>
+        <form onSubmit={add} className="fact-form">
+          <input placeholder="@user (opcional)" value={target} onChange={e=>setTarget(e.target.value.replace('@',''))} />
+          <input placeholder="Hecho a recordar..." value={text} onChange={e=>setText(e.target.value)} />
+          <button type="submit">Guardar</button>
+        </form>
+      </div>
+
+      <form className="search" onSubmit={e=>{e.preventDefault(); load();}}>
+        <input placeholder="Buscar..." value={q} onChange={e=>setQ(e.target.value)} />
+        <button type="submit">Buscar</button>
+      </form>
+
+      <div className="card">
+        {loading ? <div className="loading">Cargando...</div> :
+         facts.length === 0 ? <div className="empty">No hay facts guardados</div> :
+        facts.map(f => (
+          <div key={f.id} className="fact-item">
+            <div className="body">
+              <div className="target">
+                {f.target_id || f.target_username
+                  ? `Sobre: ${f.target_name || (f.target_username ? '@' + f.target_username : f.target_id)}`
+                  : 'Info general (sin target)'}
+                {' · '}{new Date(f.created_at).toLocaleDateString('es-CO')}
+              </div>
+              <div className="text">{f.fact}</div>
+            </div>
+            <button className="del" onClick={()=>del(f.id)}>Borrar</button>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+// ── Logs Page ──
+function LogsPage() {
+  const [logs, setLogs] = useState([]);
+  const [filter, setFilter] = useState('');
+  const [autoRefresh, setAutoRefresh] = useState(true);
+  const intervalRef = useRef(null);
+
+  const load = useCallback(async () => {
+    const d = await api(`/api/admin/logs?filter=${encodeURIComponent(filter)}&limit=200`);
+    setLogs(d?.logs || []);
+  }, [filter]);
+
+  useEffect(() => {
+    load();
+    if (intervalRef.current) clearInterval(intervalRef.current);
+    if (autoRefresh) intervalRef.current = setInterval(load, 4000);
+    return () => intervalRef.current && clearInterval(intervalRef.current);
+  }, [load, autoRefresh]);
+
+  return (
+    <>
+      <div className="page-head">
+        <div><h1>Logs en vivo</h1><div className="subtitle">Buffer de los últimos eventos</div></div>
+        <label style={{color:'#8a8aa0', fontSize:'0.85em', cursor:'pointer'}}>
+          <input type="checkbox" checked={autoRefresh} onChange={e=>setAutoRefresh(e.target.checked)} /> Auto-refresh
+        </label>
+      </div>
+      <form className="search" onSubmit={e=>{e.preventDefault(); load();}}>
+        <input placeholder="Filtrar (ej: ERR, groq, 429)..." value={filter} onChange={e=>setFilter(e.target.value)} />
+        <button type="submit">Filtrar</button>
+      </form>
+      <div className="log-area">
+        {logs.length === 0 ? <div style={{color:'#8a8aa0'}}>Sin logs</div> :
+          logs.map((l, i) => (
+            <div key={i} className={`log-line ${l.includes('ERR') ? 'err' : ''}`}>{l}</div>
+          ))
+        }
+      </div>
+    </>
+  );
+}
+
+// ── App ──
+function App() {
+  const [authed, setAuthed] = useState(null);
+  const [page, setPage] = useState('stats');
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const r = await fetch('/api/admin/me', { credentials: 'include' });
+        setAuthed(r.ok);
+      } catch { setAuthed(false); }
+    })();
+  }, []);
+
+  async function logout() {
+    document.cookie = 'admin_token=; Path=/; Max-Age=0';
+    setAuthed(false);
+  }
+
+  if (authed === null) return <div className="loading">Cargando...</div>;
+  if (!authed) return <Login onLogin={() => setAuthed(true)} />;
+
+  const pages = {
+    stats: <StatsPage />,
+    chats: <ChatsPage />,
+    facts: <FactsPage />,
+    logs: <LogsPage />,
+  };
+
+  return (
+    <div className="app">
+      <aside className="sidebar">
+        <div className="brand">
+          <div className="brand-icon">🤖</div>
+          <div className="brand-name">Botsito V4<small>Admin</small></div>
+        </div>
+        <div className={`nav-item ${page==='stats'?'active':''}`} onClick={()=>setPage('stats')}>
+          <span className="ico">📊</span><span>Estadísticas</span>
+        </div>
+        <div className={`nav-item ${page==='chats'?'active':''}`} onClick={()=>setPage('chats')}>
+          <span className="ico">👥</span><span>Usuarios</span>
+        </div>
+        <div className={`nav-item ${page==='facts'?'active':''}`} onClick={()=>setPage('facts')}>
+          <span className="ico">🧠</span><span>Memoria</span>
+        </div>
+        <div className={`nav-item ${page==='logs'?'active':''}`} onClick={()=>setPage('logs')}>
+          <span className="ico">📜</span><span>Logs</span>
+        </div>
+        <div className="logout" onClick={logout}><span className="ico">🚪</span> <span>Salir</span></div>
+      </aside>
+      <main className="main">{pages[page]}</main>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>

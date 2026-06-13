@@ -11367,6 +11367,62 @@ function getWebSession(id) {
   return webSessions.get(id)
 }
 
+// ── Admin auth: signed tokens con HMAC + ADMIN_PASSWORD ──
+const crypto = require('crypto')
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || ''
+const ADMIN_SECRET = process.env.ADMIN_SECRET || crypto.randomBytes(32).toString('hex')
+const ADMIN_TOKEN_TTL = 7 * 24 * 60 * 60 * 1000  // 7 días
+
+function signAdminToken() {
+  const payload = { iat: Date.now(), exp: Date.now() + ADMIN_TOKEN_TTL }
+  const body = Buffer.from(JSON.stringify(payload)).toString('base64url')
+  const sig = crypto.createHmac('sha256', ADMIN_SECRET).update(body).digest('base64url')
+  return `${body}.${sig}`
+}
+function verifyAdminToken(token) {
+  if (!token || typeof token !== 'string') return false
+  const [body, sig] = token.split('.')
+  if (!body || !sig) return false
+  const expected = crypto.createHmac('sha256', ADMIN_SECRET).update(body).digest('base64url')
+  if (sig !== expected) return false
+  try {
+    const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'))
+    if (!payload.exp || payload.exp < Date.now()) return false
+    return true
+  } catch { return false }
+}
+function getAdminTokenFromReq(req) {
+  const auth = req.headers['authorization'] || ''
+  const m = auth.match(/^Bearer\s+(.+)$/i)
+  if (m) return m[1]
+  // Fallback: cookie
+  const cookie = req.headers['cookie'] || ''
+  const cm = cookie.match(/(?:^|;\s*)admin_token=([^;]+)/)
+  return cm ? decodeURIComponent(cm[1]) : null
+}
+function requireAdmin(req, res) {
+  if (!ADMIN_PASSWORD) {
+    res.writeHead(503, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({ error: 'ADMIN_PASSWORD no está configurado en .env' }))
+    return false
+  }
+  const token = getAdminTokenFromReq(req)
+  if (!verifyAdminToken(token)) {
+    res.writeHead(401, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({ error: 'No autorizado' }))
+    return false
+  }
+  return true
+}
+// Helper para leer JSON del body
+function readJsonBody(req) {
+  return new Promise(resolve => {
+    let body = ''
+    req.on('data', c => body += c)
+    req.on('end', () => { try { resolve(JSON.parse(body || '{}')) } catch { resolve({}) } })
+  })
+}
+
 const httpServer = http.createServer(async (req, res) => {
   // CORS para abrir desde cualquier origen
   res.setHeader('Access-Control-Allow-Origin', '*')
@@ -11742,6 +11798,216 @@ Sin asteriscos ni markdown. Texto plano.` },
     })
     return
   }
+
+  // ══════════════════════════════════════════════════════════
+  //  PANEL DE ADMIN — solo accesible con ADMIN_PASSWORD
+  // ══════════════════════════════════════════════════════════
+
+  // GET /admin → sirve el dashboard
+  if (req.url === '/admin' || req.url === '/admin/') {
+    try {
+      const adminHtml = fsSync.readFileSync(path.join(__dirname, 'public', 'admin', 'index.html'), 'utf8')
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+      res.end(adminHtml)
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'text/plain' })
+      res.end('Admin UI no encontrado: ' + e.message)
+    }
+    return
+  }
+
+  // POST /api/admin/login {password} → devuelve token si es correcto
+  if (req.url === '/api/admin/login' && req.method === 'POST') {
+    const body = await readJsonBody(req)
+    if (!ADMIN_PASSWORD) {
+      res.writeHead(503, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: 'ADMIN_PASSWORD no configurado en el servidor' }))
+      return
+    }
+    if (body.password !== ADMIN_PASSWORD) {
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: 'Contraseña incorrecta' }))
+      return
+    }
+    const token = signAdminToken()
+    res.writeHead(200, {
+      'Content-Type': 'application/json',
+      'Set-Cookie': `admin_token=${encodeURIComponent(token)}; HttpOnly; Path=/; Max-Age=${Math.floor(ADMIN_TOKEN_TTL/1000)}; SameSite=Lax`,
+    })
+    res.end(JSON.stringify({ token, expiresIn: ADMIN_TOKEN_TTL }))
+    return
+  }
+
+  // GET /api/admin/me → verifica token
+  if (req.url === '/api/admin/me') {
+    if (!requireAdmin(req, res)) return
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({ ok: true }))
+    return
+  }
+
+  // GET /api/admin/stats → resumen general
+  if (req.url === '/api/admin/stats') {
+    if (!requireAdmin(req, res)) return
+    try {
+      const [totalMsgs, totalUsers, totalChats, last24h, hourly, daily, topUsers, topChats] = await Promise.all([
+        pgQuery(`SELECT COUNT(*)::int as c FROM tg_user_messages WHERE ts > NOW() - INTERVAL '30 days'`),
+        pgQuery(`SELECT COUNT(DISTINCT user_id)::int as c FROM tg_user_messages WHERE ts > NOW() - INTERVAL '30 days'`),
+        pgQuery(`SELECT COUNT(DISTINCT chat_id)::int as c FROM tg_user_messages WHERE ts > NOW() - INTERVAL '30 days'`),
+        pgQuery(`SELECT COUNT(*)::int as c FROM tg_user_messages WHERE ts > NOW() - INTERVAL '24 hours'`),
+        pgQuery(`SELECT EXTRACT(HOUR FROM ts AT TIME ZONE 'America/Bogota')::int as h, COUNT(*)::int as c FROM tg_user_messages WHERE ts > NOW() - INTERVAL '7 days' GROUP BY h ORDER BY h`),
+        pgQuery(`SELECT TO_CHAR(ts AT TIME ZONE 'America/Bogota', 'YYYY-MM-DD') as d, COUNT(*)::int as c FROM tg_user_messages WHERE ts > NOW() - INTERVAL '14 days' GROUP BY d ORDER BY d`),
+        pgQuery(`SELECT u.first_name as name, u.username, m.user_id, COUNT(m.id)::int as count FROM tg_user_messages m LEFT JOIN tg_users u ON u.user_id = m.user_id WHERE m.ts > NOW() - INTERVAL '30 days' GROUP BY u.first_name, u.username, m.user_id ORDER BY count DESC LIMIT 10`),
+        pgQuery(`SELECT chat_id, COUNT(*)::int as count FROM tg_user_messages WHERE ts > NOW() - INTERVAL '30 days' GROUP BY chat_id ORDER BY count DESC LIMIT 10`),
+      ])
+      const hours = {}; for (let i = 0; i < 24; i++) hours[i] = 0
+      ;(hourly?.rows || []).forEach(r => hours[Number(r.h)] = Number(r.c))
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({
+        totalMessages: totalMsgs?.rows?.[0]?.c || 0,
+        totalUsers: totalUsers?.rows?.[0]?.c || 0,
+        totalChats: totalChats?.rows?.[0]?.c || 0,
+        last24h: last24h?.rows?.[0]?.c || 0,
+        hourly: hours,
+        daily: daily?.rows || [],
+        topUsers: topUsers?.rows || [],
+        topChats: topChats?.rows || [],
+      }))
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: e.message }))
+    }
+    return
+  }
+
+  // GET /api/admin/chats?q=&limit= → lista de usuarios con búsqueda
+  if (req.url?.startsWith('/api/admin/chats')) {
+    if (!requireAdmin(req, res)) return
+    try {
+      const url = new URL(req.url, 'http://localhost')
+      const q = (url.searchParams.get('q') || '').slice(0, 100)
+      const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get('limit') || '50', 10)))
+      const params = []
+      let where = ''
+      if (q) {
+        params.push(`%${q.toLowerCase()}%`)
+        where = `WHERE LOWER(COALESCE(first_name,'') || ' ' || COALESCE(username,'')) LIKE $1`
+      }
+      const r = await pgQuery(
+        `SELECT user_id, first_name, username, last_seen, shit_test_level,
+                (SELECT COUNT(*)::int FROM tg_user_messages m WHERE m.user_id = u.user_id) as msg_count,
+                (SELECT COUNT(*)::int FROM tg_custom_facts f WHERE f.target_id = u.user_id) as facts_count
+         FROM tg_users u
+         ${where}
+         ORDER BY last_seen DESC NULLS LAST
+         LIMIT ${limit}`,
+        params
+      )
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ users: r?.rows || [] }))
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: e.message }))
+    }
+    return
+  }
+
+  // GET /api/admin/facts?q= → lista facts (todos o filtrados)
+  if (req.url?.startsWith('/api/admin/facts') && req.method === 'GET') {
+    if (!requireAdmin(req, res)) return
+    try {
+      const url = new URL(req.url, 'http://localhost')
+      const q = (url.searchParams.get('q') || '').slice(0, 100)
+      const params = []
+      let where = ''
+      if (q) {
+        params.push(`%${q.toLowerCase()}%`)
+        where = `WHERE LOWER(fact) LIKE $1 OR LOWER(COALESCE(target_username,'')) LIKE $1`
+      }
+      const r = await pgQuery(
+        `SELECT f.id, f.target_id, f.target_username, f.chat_id, f.fact, f.created_at,
+                u.first_name as target_name
+         FROM tg_custom_facts f
+         LEFT JOIN tg_users u ON u.user_id = f.target_id
+         ${where}
+         ORDER BY f.created_at DESC
+         LIMIT 200`,
+        params
+      )
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ facts: r?.rows || [] }))
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: e.message }))
+    }
+    return
+  }
+
+  // POST /api/admin/facts {fact, target_username?} → agregar fact (general o sobre user)
+  if (req.url === '/api/admin/facts' && req.method === 'POST') {
+    if (!requireAdmin(req, res)) return
+    try {
+      const body = await readJsonBody(req)
+      const fact = (body.fact || '').slice(0, 1000).trim()
+      const target_username = (body.target_username || '').slice(0, 50).trim() || null
+      if (!fact || fact.length < 3) {
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'Fact muy corto' }))
+        return
+      }
+      await pgQuery(
+        `INSERT INTO tg_custom_facts (target_id, target_username, chat_id, fact, created_by)
+         VALUES (NULL, $1, NULL, $2, $3)`,
+        [target_username, fact, ACHE_TG_ID || 0]
+      )
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: true }))
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: e.message }))
+    }
+    return
+  }
+
+  // DELETE /api/admin/facts/:id → borrar fact
+  if (req.url?.startsWith('/api/admin/facts/') && req.method === 'DELETE') {
+    if (!requireAdmin(req, res)) return
+    try {
+      const id = parseInt(req.url.replace('/api/admin/facts/', '').split('?')[0], 10)
+      if (!id) {
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'ID inválido' }))
+        return
+      }
+      await pgQuery(`DELETE FROM tg_custom_facts WHERE id = $1`, [id])
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: true }))
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: e.message }))
+    }
+    return
+  }
+
+  // GET /api/admin/logs?filter=&limit= → últimos logs del buffer
+  if (req.url?.startsWith('/api/admin/logs')) {
+    if (!requireAdmin(req, res)) return
+    try {
+      const url = new URL(req.url, 'http://localhost')
+      const filter = (url.searchParams.get('filter') || '').toLowerCase()
+      const limit = Math.min(500, Math.max(1, parseInt(url.searchParams.get('limit') || '200', 10)))
+      let lines = _logBuffer.slice(-500)
+      if (filter) lines = lines.filter(l => l.toLowerCase().includes(filter))
+      lines = lines.slice(-limit)
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ logs: lines }))
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: e.message }))
+    }
+    return
+  }
+
   res.writeHead(404)
   res.end('Not found')
 })
