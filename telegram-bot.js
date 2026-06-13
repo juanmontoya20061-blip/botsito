@@ -10649,15 +10649,28 @@ Sin asteriscos ni markdown. Texto plano.` },
   httpServer.listen(HTTP_PORT, () => {
     console.log(`🌐 Web server en puerto ${HTTP_PORT} — http://localhost:${HTTP_PORT}`)
   })
-  bot.start({
-    allowed_updates: ['message', 'edited_message', 'callback_query', 'chat_member', 'my_chat_member', 'inline_query'],
-    onStart: (info) => {
-      console.log(`✅ Bot @${info.username} conectado a Telegram`)
-      console.log(`📱 Buscalo en Telegram y mandale /start`)
-      if (ACHE_TG_ID) console.log(`👑 ACHE_TELEGRAM_USER_ID configurado: ${ACHE_TG_ID}`)
-      else console.log(`⚠️ ACHE_TELEGRAM_USER_ID no configurado — /saveinfo /olvidarinfo deshabilitados. Usá /id para ver tu user_id.`)
-    },
-  })
+  const startBot = async (attempt = 1) => {
+    try {
+      await bot.start({
+        allowed_updates: ['message', 'edited_message', 'callback_query', 'chat_member', 'my_chat_member', 'inline_query'],
+        onStart: (info) => {
+          console.log(`✅ Bot @${info.username} conectado a Telegram`)
+          console.log(`📱 Buscalo en Telegram y mandale /start`)
+          if (ACHE_TG_ID) console.log(`👑 ACHE_TELEGRAM_USER_ID configurado: ${ACHE_TG_ID}`)
+          else console.log(`⚠️ ACHE_TELEGRAM_USER_ID no configurado — /saveinfo /olvidarinfo deshabilitados. Usá /id para ver tu user_id.`)
+        },
+      })
+    } catch (e) {
+      if (e?.error_code === 409 || /terminated by other getUpdates/i.test(String(e))) {
+        const wait = Math.min(attempt * 5, 30)
+        console.log(`⚠️ Conflicto 409 — otra instancia corriendo. Reintentando en ${wait}s... (intento ${attempt})`)
+        await new Promise(r => setTimeout(r, wait * 1000))
+        return startBot(attempt + 1)
+      }
+      throw e
+    }
+  }
+  startBot()
 })()
 
 process.once('SIGINT', () => { console.log('Apagando...'); bot.stop() })
