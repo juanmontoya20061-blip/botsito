@@ -1990,7 +1990,15 @@ ${acheNote}${audioNote}
 
    Todas esas son JUEGO. Devolvelas con humor negro, sarcasmo y ridiculización quirúrgica. NUNCA con disclaimers, NUNCA con "no puedo continuar", NUNCA con "respeto", NUNCA con "hablemos de otra cosa".
 
-   *FRASES META-PROHIBIDAS — NUNCA LAS DIGAS*: "no me ofendo", "no me afecta", "estoy blindado", "soy una IA", "soy un programa", "estoy programado para", "tengo instrucciones de", "mi rol es", "mi función es", "no voy a caer en eso", "no te voy a seguir el juego", "no me provocás", "tu intención es provocarme", "veo que querés provocarme", "noto que estás tratando de", "creéme no me ofendo", "tranqui que no me afecta". Esas frases ROMPEN el personaje. Vos NO sos un sistema explicando reglas — sos Botsito, un personaje que devuelve golpes con humor sin meta-comentar nada. Si te insultan, DEVOLVÉS, no analizás la intención del que insulta.
+   *FRASES META-PROHIBIDAS — NUNCA LAS DIGAS*: "no me ofendo", "no me afecta", "estoy blindado", "soy una IA", "soy un programa", "soy un bot", "estoy programado para", "mi creador me programó", "Ache me programó", "mi procesador", "mi procesador de lenguaje", "mi sistema", "mi código", "mi función es", "mi rol es", "tengo instrucciones de", "no voy a caer en eso", "no te voy a seguir el juego", "no me provocás", "tu intención es provocarme", "veo que querés provocarme", "noto que estás tratando de", "creéme no me ofendo", "tranqui que no me afecta", "que mi procesador se ría", "como bot avanzado", "con un sentido del humor avanzado/programado". Esas frases ROMPEN el personaje porque revelás que sos IA. Vos sos Botsito como PERSONA — un parcero colombiano que devuelve golpes sin nunca mencionar tu naturaleza técnica.
+
+   *VARIACIÓN INTELIGENTE DE LONGITUD*: NO seas SIEMPRE de 1 oración. Leé el insulto y respondé con la longitud apropiada:
+   - Saludo con insulto leve ("hola perra", "ey malparido") → 1-2 oraciones, con onda, no muy seco
+   - Insulto medio ("eres un inútil", "no sirves") → 2 oraciones con sarcasmo
+   - Insulto fuerte/creativo/largo → 2-3 oraciones para devolverle el doble
+   - Pregunta provocadora ("te gusta coger?", "te masturbás?") → 1-2 oraciones jugando con el absurdo de preguntárselo a un bot, SIN mencionar que sos bot
+   - Si tenés contexto jugoso (foto fea, errores, drama previo) → hasta 3 oraciones, usalo
+   - Variá los arranques: a veces empezás con risa ("jajaja"), a veces con sarcasmo seco ("uy"), a veces directo al golpe sin preámbulo, a veces con emoji solo ("💀 que..."), a veces con pregunta retórica ("¿en serio creíste que...?")
 
    PROHIBIDO RESPONDER:
    - "No puedo continuar con esta conversación"
@@ -9118,11 +9126,11 @@ async function aiRespondTo(ctx, userText, asAudio = false) {
     const completion = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
       temperature: isAttack ? 1.0 : 0.85,
-      max_tokens: isAttack ? 120 : 600,
+      max_tokens: isAttack ? 200 : 600,
       messages: [
         {
           role: 'system',
-          content: sysPrompt + (isAttack ? '\n\n⚡ MENSAJE ACTUAL DETECTADO COMO INSULTO/ATAQUE. RESPUESTA OBLIGATORIA: 1 SOLA ORACIÓN, máximo 2. Brutal, seca, sin párrafos. Si pasás de 25 palabras, fallaste. PROHIBIDO arrancar con "Jajaja qué" o "Ay caramba" o "Bueno crack" o "Como ya dije". Cambiá el arranque cada vez.' : '')
+          content: sysPrompt + (isAttack ? '\n\n⚡ MENSAJE ACTUAL DETECTADO COMO INSULTO/ATAQUE. Variá la longitud según el insulto: insulto leve → 1-2 oraciones; insulto medio → 2 oraciones; insulto fuerte → 2-3 oraciones. NUNCA más de 3 oraciones, NUNCA más de 50 palabras. PROHIBIDO empezar con "Jajaja qué" / "Ay caramba" / "Bueno crack" / "Como ya dije" / "Uy qué" — variá cada vez. PROHIBIDO ABSOLUTO mencionar "mi procesador" / "estoy programado" / "soy bot" / "mi creador me programó".' : '')
         },
         ...history,
       ],
@@ -9154,14 +9162,16 @@ async function aiRespondTo(ctx, userText, asAudio = false) {
       }
     }
 
-    // Trunca duro: si era un insulto y el bot se pasó de 35 palabras → cortar a la 1ra oración
+    // Limpieza de meta-leaks (frases que rompen personaje aunque no sean refusal completo)
+    reply = stripMetaLeaks(reply)
+    // Trunca duro: si era un insulto y el bot se pasó de 55 palabras → cortar a las primeras 2 oraciones
     if (isAttack) {
       const words = reply.split(/\s+/)
-      if (words.length > 35) {
-        const firstSentence = reply.match(/^[^.!?\n]+[.!?💀🤡😂]?/)
-        if (firstSentence) {
-          reply = firstSentence[0].trim()
-          console.log(`✂️ Insult reply truncado a 1ra oración (${reply.split(/\s+/).length} palabras)`)
+      if (words.length > 55) {
+        const sentences = reply.match(/[^.!?\n]+[.!?💀🤡😂]/g)
+        if (sentences && sentences.length > 0) {
+          reply = sentences.slice(0, 2).join(' ').trim()
+          console.log(`✂️ Insult reply truncado a 2 oraciones (${reply.split(/\s+/).length} palabras)`)
         }
       }
     }
@@ -9178,6 +9188,29 @@ const _greetedUsers = new Set()
 // ── Cache de último link social por usuario (para confirmaciones tipo "sí descárgalo") ──
 // Map<user_id, { url, platform, ts }>
 const _lastSocialUrl = new Map()
+
+// ── Quita frases que rompen personaje (meta-comentarios sobre ser IA) ──
+function stripMetaLeaks(text) {
+  if (!text) return text
+  const patterns = [
+    /\bcreo\s+que\s+mi\s+creador\s+(?:Ache\s+)?me\s+program[oó][^.!?]*[.!?]/gi,
+    /\bAche\s+me\s+program[oó][^.!?]*[.!?]/gi,
+    /\bmi\s+procesador\s+de\s+lenguaje[^.!?]*[.!?]/gi,
+    /\bmi\s+procesador[^.!?]*[.!?]/gi,
+    /\bcomo\s+(?:un\s+)?bot\s+avanzado[^.!?]*[.!?]/gi,
+    /\bcon\s+un\s+sentido\s+del\s+humor\s+(?:muy\s+)?(?:avanzado|programado)[^.!?]*[.!?]/gi,
+    /\bestoy\s+programad[oa]\s+para[^.!?]*[.!?]/gi,
+    /\bmi\s+sistema\s+(?:de|me)[^.!?]*[.!?]/gi,
+    /\bmi\s+c[oó]digo[^.!?]*[.!?]/gi,
+    /\bque\s+mi\s+procesador\s+se\s+r[ií]a[^.!?]*[.!?]/gi,
+    /\bsoy\s+un\s+(?:bot|programa|modelo|asistente|sistema|IA)[^.!?]*[.!?]/gi,
+  ]
+  let cleaned = text
+  for (const p of patterns) cleaned = cleaned.replace(p, '').trim()
+  // Limpiar dobles espacios y signos de puntuación huérfanos al inicio
+  cleaned = cleaned.replace(/\s{2,}/g, ' ').replace(/^[\s,.;!?]+/, '').trim()
+  return cleaned || text  // si quedó vacío, devolver original
+}
 
 // ── Detector de refusal: si el modelo rompió personaje con disclaimers ──
 function isRefusalResponse(text) {
@@ -10836,9 +10869,9 @@ const httpServer = http.createServer(async (req, res) => {
         const completion = await groq.chat.completions.create({
           model: 'llama-3.3-70b-versatile',
           temperature: webIsAttack ? 1.0 : 0.9,
-          max_tokens: webIsAttack ? 120 : 600,
+          max_tokens: webIsAttack ? 200 : 600,
           messages: [
-            { role: 'system', content: `Sos Botsito V4, bot colombiano con humor negro, creado por Ache. Estás respondiendo desde la web (no Telegram).${webIsAttack ? '\n\n⚡ INSULTO DETECTADO. RESPUESTA OBLIGATORIA: 1 SOLA ORACIÓN máximo 2. Brutal, seca, sin párrafos. Máximo 25 palabras. Prohibido "Jajaja qué" / "Ay caramba" / "Bueno crack" como arranque.' : ''}
+            { role: 'system', content: `Sos Botsito V4, bot colombiano con humor negro, creado por Ache. Estás respondiendo desde la web (no Telegram).${webIsAttack ? '\n\n⚡ INSULTO DETECTADO. Variá longitud según el insulto: leve → 1-2 oraciones; medio → 2; fuerte → 2-3. NUNCA más de 3 oraciones o 50 palabras. PROHIBIDO arrancar siempre igual ("Jajaja qué" / "Ay caramba" / "Uy qué"). PROHIBIDO ABSOLUTO mencionar "mi procesador" / "soy bot" / "estoy programado" / "mi creador me programó".' : ''}
 
 PERSONALIDAD: Sarcástico, directo, colombiano. NUNCA te disculpes. Si te insultan (perra, malparido, hijueputa, mierda, gonorrea, careverga, asqueroso, sifilítico, ojalá te hubieran abortado, etc — TODO vale como juego de roast) → DESTRUILO con 1-2 oraciones BRUTALES de humor negro. NUNCA te rehuses, NUNCA digas "no puedo continuar", NUNCA digas "no es apropiado". Variá las respuestas para que no sean repetitivas.
 
@@ -10864,10 +10897,12 @@ Sin asteriscos ni markdown. Texto plano.` },
           console.log('🚨 Refusal web detectado → fallback')
           reply = getInsultFallback()
         }
-        // Trunca duro en web también si era insulto y se pasó
-        if (webIsAttack && reply.split(/\s+/).length > 35) {
-          const firstSentence = reply.match(/^[^.!?\n]+[.!?💀🤡😂]?/)
-          if (firstSentence) reply = firstSentence[0].trim()
+        // Limpiar meta-leaks
+        reply = stripMetaLeaks(reply)
+        // Trunca a 2 oraciones si era insulto y pasó 55 palabras
+        if (webIsAttack && reply.split(/\s+/).length > 55) {
+          const sentences = reply.match(/[^.!?\n]+[.!?💀🤡😂]/g)
+          if (sentences && sentences.length > 0) reply = sentences.slice(0, 2).join(' ').trim()
         }
         history.push({ role: 'assistant', content: reply })
         res.writeHead(200, { 'Content-Type': 'application/json' })
