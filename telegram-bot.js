@@ -9198,6 +9198,15 @@ bot.on('message:text', async (ctx) => {
   // Pasamos el texto AUGMENTED si hay quoted URL así detecta /descargar, /analizarperfil, etc
   const intent = detectIntent(augmentedText)
   if (intent) {
+    // Si es /descargar y el usuario pidió audio antes pero el mensaje actual no lo dice → agregar "audio"
+    if (intent.cmd === 'descargar') {
+      const last = _lastSocialUrl.get(ctx.from.id)
+      const argsHasAudio = /\b(?:audio|mp3|m[uú]sica|canci[oó]n|sonido)\b/i.test(intent.args)
+      if (last?.audio && !argsHasAudio) {
+        intent.args = intent.args + ' audio'
+        console.log(`🎵 Flag de audio recordado de mensaje previo`)
+      }
+    }
     console.log(`🎯 Intent detectado: /${intent.cmd} ${intent.args.slice(0,40)}`)
     // Si es comando peligroso → pedir confirmación primero (salvo Ache)
     if (DANGEROUS_COMMANDS.has(intent.cmd) && !isAche(ctx)) {
