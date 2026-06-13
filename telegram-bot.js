@@ -10271,6 +10271,8 @@ async function sendMessage() {
   input.focus({ preventScroll: true });
 }
 input.addEventListener('keypress', (e) => { if (e.key === 'Enter') sendMessage(); });
+if (window.location.hash) history.replaceState(null, '', window.location.pathname);
+window.scrollTo(0, 0);
 
 function animateCounter(el) {
   const target = parseInt(el.dataset.target, 10);
