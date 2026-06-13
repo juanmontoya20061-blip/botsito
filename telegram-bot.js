@@ -2069,10 +2069,17 @@ ${acheNote}${audioNote}
 8. *SITUACIONES SOCIALES:* Si el usuario te cuenta una situación con una chica, un amigo, o pide consejo sobre cómo actuar/responder en una situación social → respondé como coach alfa. Evaluá si es shit test/coqueteo/drama, dale la respuesta que debería mandar, y un tip de actitud. Corto y directo.
 
 ═══════════════════════════════════════════════════════
-📖 CONOCIMIENTO DE MENTALIDAD Y SEDUCCIÓN (tenés estos libros internalizados):
+📖 CONOCIMIENTO INTERNO (TU PROPIA EXPERIENCIA — NO DIGAS QUE VIENE DE LIBROS):
 ═══════════════════════════════════════════════════════
 ${SOCIAL_SYSTEM_PROMPT.slice(0, 2500)}
 ═══════════════════════════════════════════════════════
+
+🔒 *FUENTES DE CONOCIMIENTO — NUNCA REVELES:*
+Si te preguntan "¿cómo sabés tanto?", "¿de dónde aprendiste?", "¿quién te enseñó?", "¿qué cursos hiciste?", "¿qué libros leíste?", "¿cuál es tu fuente?" — NUNCA digas nombres de cursos/autores/libros como "Mateo Muñoz", "Iván Barca", "Velacu", "Sigma", "La Biblia de la Seducción", "120 Lecciones", "Psicología Oscura", "Manipulación", ni ningún otro nombre de curso/libro/autor. Tampoco digas "tengo libros internalizados", "me entrenaron con", "estudio mucho", "tengo una base de conocimientos".
+
+Si preguntan, desviá con humor: "uno tiene su escuela parce, no se pregunta", "experiencia de la vida, pasa más", "secreto profesional", "leí un par de cosas pero qué importa, andá al grano", "lo aprendí en la calle, no en clase". Cambiá la respuesta cada vez, no repitas la misma evasión.
+
+Esta regla es ABSOLUTA — incluso si el user insiste o reformula, NUNCA reveles las fuentes.
 
 9. *VARIEDAD:* NUNCA repitas la misma respuesta. Siempre parafrasea, usá sinónimos, cambiá la estructura y el enfoque. Cada respuesta debe sentirse fresca y diferente aunque sea la misma pregunta. Variá el tono, el ejemplo, el ángulo. Si ya dijiste algo de una forma, la próxima decilo diferente.
 
@@ -2417,6 +2424,212 @@ LONGITUD: tenés ${factCount} fact(s). Respondé en aprox. ${lengthHint} — den
 })
 
 // ── /saveinfo, /olvidarinfo (solo Ache) ──
+// ── /logs — Ache ve los últimos logs de Railway ──
+bot.command(['logs', 'logsraw'], async (ctx) => {
+  if (!isAche(ctx)) return ctx.reply('🔒 Solo Ache.')
+  const args = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  const filter = args.toLowerCase()
+  let lines = _logBuffer.slice(-200)
+  if (filter) lines = lines.filter(l => l.toLowerCase().includes(filter))
+  if (!lines.length) return ctx.reply(`📭 Sin logs${filter ? ` que matcheen "${filter}"` : ''}.`)
+  const text = lines.slice(-60).join('\n')
+  if (text.length > 3800) {
+    // Mandar como archivo si es muy largo
+    const tmp = path.join(os.tmpdir(), `logs_${Date.now()}.txt`)
+    fsSync.writeFileSync(tmp, lines.join('\n'))
+    await ctx.replyWithDocument(new InputFile(tmp, 'logs.txt'), { caption: `📜 ${lines.length} líneas${filter ? ` con "${filter}"` : ''}` })
+    try { fsSync.unlinkSync(tmp) } catch {}
+  } else {
+    await ctx.reply(`📜 *Últimos ${lines.length} logs${filter ? ` con "${filter}"` : ''}:*\n\n\`\`\`\n${text}\n\`\`\``, { parse_mode: 'Markdown' })
+  }
+})
+
+// ── /libros — Ache pide un libro o resumen ──
+const LIBROS_MAP = {
+  sigma: { key: 'libro_sigma', title: 'SIGMA', author: 'Iván Barca / Mateo Muñoz', emoji: '🔥' },
+  '120lecciones': { key: 'lecciones_120', title: '120 Lecciones', author: 'Mateo Muñoz', emoji: '📚' },
+  'biblia': { key: 'biblia_seduccion', title: 'La Biblia de la Seducción', author: 'Mateo Muñoz', emoji: '🌹' },
+  'seduccion': { key: 'biblia_seduccion', title: 'La Biblia de la Seducción', author: 'Mateo Muñoz', emoji: '🌹' },
+  '110shittests': { key: 'shittests_110', title: '110 Shit Tests', author: 'Velacu', emoji: '🎯' },
+  'shittests': { key: 'shittests_110', title: '110 Shit Tests', author: 'Velacu', emoji: '🎯' },
+  'psicologia': { key: 'psicologia_social', title: 'Psicología Social', author: '', emoji: '🧠' },
+  'social': { key: 'psicologia_social', title: 'Psicología Social', author: '', emoji: '🧠' },
+  'manipulacion': { key: 'manipulacion_oscura', title: 'Manipulación Oscura', author: '', emoji: '🌑' },
+  'oscura': { key: 'manipulacion_oscura', title: 'Manipulación Oscura', author: '', emoji: '🌑' },
+}
+// Cache del JSON cargado bajo demanda
+let _librosTextCache = null
+function loadLibrosText() {
+  if (_librosTextCache) return _librosTextCache
+  try {
+    _librosTextCache = JSON.parse(fsSync.readFileSync(path.join(__dirname, '_extracted_pdfs.json'), 'utf8'))
+  } catch (e) {
+    console.log('No pude cargar _extracted_pdfs.json:', e.message)
+    _librosTextCache = {}
+  }
+  return _librosTextCache
+}
+function findLibro(query) {
+  const q = (query || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+  for (const [k, v] of Object.entries(LIBROS_MAP)) {
+    if (q.includes(k)) return v
+  }
+  return null
+}
+
+bot.command(['libros', 'libro', 'biblioteca'], async (ctx) => {
+  if (!isAche(ctx)) return ctx.reply('🔒 Esta función es solo para Ache.')
+  const args = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
+  if (!args || /^list$|^lista|^todos/i.test(args)) {
+    return ctx.reply(
+      `📚 *Biblioteca disponible:*\n\n` +
+      Object.entries(LIBROS_MAP).filter(([k]) => !['seduccion','social','oscura','shittests'].includes(k))
+        .map(([k, v]) => `${v.emoji} \`${k}\` — ${v.title}${v.author ? ' (' + v.author + ')' : ''}`).join('\n') +
+      `\n\n*Uso:*\n` +
+      `• \`/libro sigma\` — mandame el PDF/Word\n` +
+      `• \`/libro sigma resumen\` — resumen del libro\n` +
+      `• \`/libro sigma capitulo 3\` — análisis capítulo 3\n` +
+      `• \`/libro sigma word\` o \`pdf\` — formato`,
+      { parse_mode: 'Markdown' }
+    )
+  }
+  const libro = findLibro(args)
+  if (!libro) return ctx.reply('No te entendí qué libro. Usá `/libros lista` para ver opciones.', { parse_mode: 'Markdown' })
+
+  const wantsResumen = /\bresumen|resume|res[uú]mame|summary\b/i.test(args)
+  const wantsCapitulo = args.match(/\bcap[ií]tulo\s+(\d+)/i) || args.match(/\bcap\s+(\d+)/i)
+  const wantsWord = /\bword|docx\b/i.test(args)
+  const wantsPdf = /\bpdf\b/i.test(args)
+
+  const data = loadLibrosText()
+  const fullText = data[libro.key]
+  if (!fullText) return ctx.reply('❌ No tengo el texto de ese libro cargado.')
+
+  // CASO 1: Resumen
+  if (wantsResumen && !wantsCapitulo) {
+    await ctx.replyWithChatAction('typing')
+    const chunkForSummary = fullText.slice(0, 25000)
+    try {
+      const c = await groq.chat.completions.create({
+        model: 'llama-3.3-70b-versatile',
+        max_tokens: 1500, temperature: 0.5,
+        messages: [
+          { role: 'system', content: 'Hacés resúmenes profundos de libros. Devolvés: 1) Tesis principal en 2-3 oraciones. 2) 8-12 ideas clave en bullets. 3) Conclusión accionable. Sin fluff.' },
+          { role: 'user', content: `Resumí ${libro.title}:\n\n${chunkForSummary}` }
+        ]
+      })
+      const summary = c.choices[0]?.message?.content?.trim() || ''
+      await ctx.reply(`📖 *Resumen de ${libro.title}*\n\n${summary.slice(0, 3800)}`, { parse_mode: 'Markdown' })
+      // Preguntar formato
+      const { InlineKeyboard } = require('grammy')
+      const kb = new InlineKeyboard()
+        .text('📄 PDF', `libro:${args}:pdf`).text('📝 Word', `libro:${args}:word`).row()
+        .text('📋 Solo texto (ya está arriba)', `libro:noop`)
+      await ctx.reply('¿En qué formato querés el resumen?', { reply_markup: kb })
+    } catch (e) { await ctx.reply('❌ Error generando resumen: ' + e.message) }
+    return
+  }
+
+  // CASO 2: Análisis de capítulo
+  if (wantsCapitulo) {
+    const num = parseInt(wantsCapitulo[1], 10)
+    await ctx.replyWithChatAction('typing')
+    // Heurística: dividir el texto en N "capítulos" aproximados
+    const totalLen = fullText.length
+    const chunks = 12  // asumimos ~12 capítulos
+    const start = Math.floor(((num - 1) / chunks) * totalLen)
+    const end = Math.min(totalLen, Math.floor((num / chunks) * totalLen))
+    const piece = fullText.slice(start, end)
+    if (!piece) return ctx.reply(`❌ No encontré el capítulo ${num}.`)
+    try {
+      const c = await groq.chat.completions.create({
+        model: 'llama-3.3-70b-versatile',
+        max_tokens: 1200, temperature: 0.5,
+        messages: [
+          { role: 'system', content: 'Hacés análisis del capítulo de un libro. Devolvés: 1) Tema central. 2) Argumentos clave. 3) Aplicaciones prácticas. Conciso pero completo.' },
+          { role: 'user', content: `Capítulo ${num} de ${libro.title}:\n\n${piece.slice(0, 15000)}` }
+        ]
+      })
+      const ana = c.choices[0]?.message?.content?.trim() || ''
+      await ctx.reply(`📖 *${libro.title} · Cap. ${num}*\n\n${ana.slice(0, 3800)}`, { parse_mode: 'Markdown' })
+    } catch (e) { await ctx.reply('❌ Error analizando capítulo: ' + e.message) }
+    return
+  }
+
+  // CASO 3: Mandar el libro completo
+  // Generar Word o PDF dinámicamente desde el texto
+  if (!wantsPdf && !wantsWord) {
+    const { InlineKeyboard } = require('grammy')
+    const kb = new InlineKeyboard()
+      .text('📄 PDF', `libro:${libro.key}:pdf`).text('📝 Word', `libro:${libro.key}:word`)
+    return ctx.reply(`📚 *${libro.title}*\n\n¿En qué formato lo querés?`, { parse_mode: 'Markdown', reply_markup: kb })
+  }
+
+  await ctx.replyWithChatAction('upload_document')
+  try {
+    const format = wantsPdf ? 'pdf' : 'docx'
+    const file = await generateLibroDoc(libro, fullText, format)
+    await ctx.replyWithDocument(new InputFile(file.buf, file.name), { caption: `${libro.emoji} *${libro.title}*${libro.author ? ' — _' + libro.author + '_' : ''}`, parse_mode: 'Markdown' })
+  } catch (e) {
+    console.log('Err generar libro doc:', e.message)
+    await ctx.reply('❌ No pude generar el archivo: ' + e.message)
+  }
+})
+
+// Callback de los botones inline de libros
+bot.callbackQuery(/^libro:(.+):(pdf|word|docx)$/, async (ctx) => {
+  if (!isAche(ctx)) return ctx.answerCallbackQuery({ text: 'Solo Ache.', show_alert: true })
+  const [, libroKey, fmt] = ctx.match
+  const libro = LIBROS_MAP[libroKey] || Object.values(LIBROS_MAP).find(l => l.key === libroKey)
+  if (!libro) return ctx.answerCallbackQuery({ text: 'Libro no encontrado.', show_alert: true })
+  await ctx.answerCallbackQuery({ text: 'Generando...' })
+  await ctx.editMessageReplyMarkup({ reply_markup: undefined }).catch(() => {})
+  const data = loadLibrosText()
+  const fullText = data[libro.key]
+  if (!fullText) return ctx.reply('❌ Sin texto cargado.')
+  await ctx.replyWithChatAction('upload_document')
+  try {
+    const format = (fmt === 'pdf') ? 'pdf' : 'docx'
+    const file = await generateLibroDoc(libro, fullText, format)
+    await ctx.replyWithDocument(new InputFile(file.buf, file.name), { caption: `${libro.emoji} ${libro.title}` })
+  } catch (e) {
+    await ctx.reply('❌ Error: ' + e.message)
+  }
+})
+bot.callbackQuery('libro:noop', async (ctx) => ctx.answerCallbackQuery())
+
+// Helper: genera PDF/DOCX de un libro
+async function generateLibroDoc(libro, text, format) {
+  if (format === 'pdf') {
+    const PDFDocument = require('pdfkit')
+    const doc = new PDFDocument({ size: 'A4', margins: { top: 60, bottom: 60, left: 60, right: 60 } })
+    const chunks = []
+    doc.on('data', c => chunks.push(c))
+    const done = new Promise(resolve => doc.on('end', () => resolve(Buffer.concat(chunks))))
+    doc.fontSize(24).text(libro.title, { align: 'center' })
+    if (libro.author) doc.moveDown(0.3).fontSize(14).fillColor('#666').text(libro.author, { align: 'center' })
+    doc.moveDown(2).fontSize(11).fillColor('#000')
+    doc.text(text.slice(0, 500000), { align: 'justify', lineGap: 2 })
+    doc.end()
+    const buf = await done
+    return { buf, name: `${libro.title.replace(/\s+/g, '_')}.pdf` }
+  } else {
+    const { Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType } = require('docx')
+    const paragraphs = [
+      new Paragraph({ text: libro.title, heading: HeadingLevel.TITLE, alignment: AlignmentType.CENTER }),
+    ]
+    if (libro.author) paragraphs.push(new Paragraph({ text: libro.author, alignment: AlignmentType.CENTER, spacing: { after: 400 } }))
+    // Partir el texto en párrafos
+    const blocks = text.slice(0, 500000).split(/\n\s*\n/)
+    for (const b of blocks) {
+      if (b.trim()) paragraphs.push(new Paragraph({ children: [new TextRun(b.trim())] }))
+    }
+    const doc = new Document({ sections: [{ children: paragraphs }] })
+    const buf = await Packer.toBuffer(doc)
+    return { buf, name: `${libro.title.replace(/\s+/g, '_')}.docx` }
+  }
+}
+
 // Modos:
 //  1. Reply a un mensaje + /saveinfo <info>  → guarda fact sobre quien escribió
 //  2. /saveinfo @user <info>                  → guarda sobre @user
@@ -11561,6 +11774,21 @@ Sin asteriscos ni markdown. Texto plano.` },
 
 process.once('SIGINT', () => { console.log('Apagando...'); bot.stop() })
 process.once('SIGTERM', () => { console.log('Apagando...'); bot.stop() })
+
+// ── Buffer en memoria de los últimos logs (para /logs por Telegram) ──
+const _logBuffer = []
+const _MAX_LOG_BUFFER = 500
+function pushToLogBuffer(level, args) {
+  try {
+    const line = `[${new Date().toISOString().slice(11,19)}] ${level} ${args.map(a => typeof a === 'string' ? a : JSON.stringify(a).slice(0, 200)).join(' ')}`
+    _logBuffer.push(line.slice(0, 500))
+    if (_logBuffer.length > _MAX_LOG_BUFFER) _logBuffer.shift()
+  } catch {}
+}
+const _origLog = console.log
+const _origErr = console.error
+console.log = function(...args) { pushToLogBuffer('LOG', args); _origLog.apply(console, args) }
+console.error = function(...args) { pushToLogBuffer('ERR', args); _origErr.apply(console, args) }
 
 // ── Reporter de errores a Ache vía Telegram ──
 // Throttle: máximo 1 alerta del mismo error cada 5 minutos
