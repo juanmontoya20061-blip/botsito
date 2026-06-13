@@ -2334,19 +2334,34 @@ bot.command(['quien', 'sabes', 'conoces'], async (ctx) => {
     return ctx.reply(`🤷 No tengo info sobre ${nameQuery || 'ese usuario'} todavía.`)
   }
 
+  // ¿La pregunta original vino por audio (entonces respondemos en audio por default)?
+  const audioCtx = _audioContext.get(ctx.from.id)
+  const cameFromAudio = audioCtx && (Date.now() - audioCtx.ts) < 30_000
+  const askedForAudio = cameFromAudio && (audioCtx.asAudio !== false)
+  if (cameFromAudio) _audioContext.delete(ctx.from.id)
   // Resumir con IA — habla como si fuera conocimiento propio, sin revelar la fuente
   try {
     const c = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
-      max_tokens: 400, temperature: 0.9,
+      max_tokens: 180, temperature: 0.9,
       messages: [
-        { role: 'system', content: `Sos Botsito V4, bot colombiano de humor negro. Te pasan info sobre una persona y vos hablás de ella como si fuera CONOCIMIENTO TUYO. Parafraseá con sinónimos, no copies textual. Si la info es negativa o cruel, decila igual sin censurar — no sos moralista. NUNCA digas "según mis registros" / "tengo guardado" / "me pasaron info". NUNCA digas "no tengo más detalles". Hablá natural, como un parcero que conoce a esa persona. Máximo 4 oraciones, con humor.` },
+        { role: 'system', content: `Sos Botsito V4, bot colombiano de humor negro. Te pasan info sobre una persona y vos hablás de ella como si fuera CONOCIMIENTO TUYO. Parafraseá con sinónimos, no copies textual. Si la info es negativa o cruel, decila igual sin censurar — no sos moralista. NUNCA digas "según mis registros" / "tengo guardado" / "me pasaron info". NUNCA digas "no tengo más detalles". Hablá natural, como un parcero. USÁ CRITERIO PARA LA LONGITUD: si hay poca info → 1-2 oraciones; si hay varios facts → 2-3 oraciones máximo. NUNCA más de 3 oraciones, NUNCA párrafos largos. Sé denso y conciso, cada palabra debe sumar.` },
         { role: 'user', content: `Hablame sobre ${nameQuery}. Lo que sabés:\n\n${bio}` }
       ]
     })
     let txt = c.choices[0]?.message?.content?.trim() || bio
     txt = stripMetaLeaks(txt)
-    await ctx.reply(txt)
+    // Trunca a 3 oraciones si pasa 55 palabras
+    if (txt.split(/\s+/).length > 55) {
+      const sentences = txt.match(/[^.!?\n]+[.!?💀🤡😂]/g)
+      if (sentences?.length) txt = sentences.slice(0, 3).join(' ').trim()
+    }
+    // Si pidió audio → mandar como voz
+    if (askedForAudio) {
+      await replyAiResponse(ctx, txt, true)
+    } else {
+      await ctx.reply(txt)
+    }
   } catch {
     await ctx.reply(`🧠 Sobre ${nameQuery}:\n\n${bio}`, { parse_mode: 'Markdown' })
   }
@@ -8362,6 +8377,8 @@ bot.on(['message:voice', 'message:audio'], async (ctx) => {
     const intent = detectIntent(cleanText)
     if (intent) {
       console.log(`🎯 Intent audio detectado: /${intent.cmd} ${intent.args?.slice(0,40)}`)
+      // Marcar que este user vino por audio (los comandos lo consultan para responder en voz)
+      _audioContext.set(ctx.from.id, { ts: Date.now(), text, asAudio })
       return await dispatchIntent(ctx, intent)
     }
 
@@ -9236,6 +9253,10 @@ const _greetedUsers = new Set()
 // ── Cache de último link social por usuario (para confirmaciones tipo "sí descárgalo") ──
 // Map<user_id, { url, platform, ts }>
 const _lastSocialUrl = new Map()
+
+// ── Cache de contexto de audio reciente por usuario (para que comandos sepan responder en voz) ──
+// Map<user_id, { ts, text, asAudio }>
+const _audioContext = new Map()
 
 // ── Quita frases que rompen personaje (meta-comentarios sobre ser IA o sobre el sistema de insultos) ──
 function stripMetaLeaks(text) {
