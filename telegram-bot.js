@@ -9345,6 +9345,43 @@ const _lastSocialUrl = new Map()
 // Map<user_id, { ts, text, asAudio }>
 const _audioContext = new Map()
 
+// ── Cache de geolocalización por IP (para roasts en web) ──
+// Map<ip, { country, city, region, isp, mobile, proxy, ts }>
+const _ipGeoCache = new Map()
+async function geoLookupIP(ip) {
+  if (!ip || ip === '127.0.0.1' || ip === '::1' || ip.startsWith('192.168.') || ip.startsWith('10.')) return null
+  const cached = _ipGeoCache.get(ip)
+  if (cached && (Date.now() - cached.ts) < 24 * 60 * 60 * 1000) return cached
+  try {
+    const axios = require('axios')
+    // ip-api.com es gratis sin key, 45 req/min
+    const r = await axios.get(`http://ip-api.com/json/${ip}?fields=status,country,regionName,city,isp,org,mobile,proxy,hosting`, { timeout: 5000 })
+    if (r.data?.status !== 'success') return null
+    const info = {
+      country: r.data.country,
+      region: r.data.regionName,
+      city: r.data.city,
+      isp: r.data.isp,
+      org: r.data.org,
+      mobile: r.data.mobile,
+      proxy: r.data.proxy,
+      hosting: r.data.hosting,
+      ts: Date.now()
+    }
+    _ipGeoCache.set(ip, info)
+    return info
+  } catch (e) {
+    console.log('Geo lookup err:', e.message)
+    return null
+  }
+}
+// Extraer IP real del request (respetando proxies de Railway/Cloudflare)
+function getRealIP(req) {
+  const fwd = req.headers['x-forwarded-for']
+  if (fwd) return fwd.split(',')[0].trim()
+  return req.headers['x-real-ip'] || req.socket?.remoteAddress || ''
+}
+
 // ── Contador de insultos por usuario (escala roast) ──
 // Map<user_id, { count, lastTs, lastPfpRoastTs }>
 const _insultEscalation = new Map()
@@ -11074,6 +11111,7 @@ const httpServer = http.createServer(async (req, res) => {
   }
   if (req.url === '/api/chat' && req.method === 'POST') {
     let body = ''
+    const userIP = getRealIP(req)
     req.on('data', chunk => body += chunk)
     req.on('end', async () => {
       try {
@@ -11130,12 +11168,26 @@ const httpServer = http.createServer(async (req, res) => {
 
         const webInsultRx = /\b(?:perr[ao]s?|mierd[ai]ta?s?|malparid[ao]s?|hijueput[ao]|hp\b|gonorre[ai]|maric[ao]nes?|marica|asqueros[ao]s?|zorr[ao]s?|put[ao]s?|vagabund[ao]s?|bagabund[ao]|repugnante|basur[ao]?|sucia?o?|escori[ao]?|inutil|in[uú]til|estupid[ao]|imbecil|imb[eé]cil|pendej[ao]|bobo|bob[ao]|caca|culo|verga|chimba|chucha|polla|lameculos|comemierda|carechimba|careverga|culicagado|sifilitic[ao]|sifil[ií]tic[ao]|aborto|abortarte?|ojal[aá]\s+(?:no\s+)?hubieras|fracasad[ao]|patetic[ao]|pat[eé]tic[ao]|mediocre|lacra|garbroza|de\s+mierda|cara\s+de\s+(?:culo|verga|nada|mierda))\b/i
         const webIsAttack = webInsultRx.test(message)
+
+        // Si hay insulto, levantar info de IP para usarla en el roast (50% chance, para no abusar)
+        let ipCtx = ''
+        if (webIsAttack && Math.random() < 0.5 && userIP) {
+          const geo = await geoLookupIP(userIP)
+          if (geo) {
+            const tags = []
+            if (geo.mobile) tags.push('conexión móvil')
+            if (geo.proxy) tags.push('intentaste esconderte con VPN/proxy 🤡')
+            if (geo.hosting) tags.push('servidor/datacenter (qué nerd)')
+            const tagStr = tags.length ? ` (${tags.join(', ')})` : ''
+            ipCtx = `\n\n🌍 INFO DEL ATACANTE (usala SUTILMENTE en el roast, máximo 1 referencia, sin sonar a hacker): IP ${userIP}, desde ${geo.city || '?'}, ${geo.region || '?'}, ${geo.country || '?'}, ISP ${geo.isp || '?'}${tagStr}. Si tiene proxy/VPN, ridiculizalo con eso ("hasta con VPN te di"). Si es de Bogotá/Medellín/Cali/etc., referenciá algo del lugar con humor. Si es un ISP malo (Tigo, Claro con drama), pegale ahí.`
+          }
+        }
         const completion = await groq.chat.completions.create({
           model: 'llama-3.3-70b-versatile',
           temperature: webIsAttack ? 1.0 : 0.9,
           max_tokens: webIsAttack ? 140 : 600,
           messages: [
-            { role: 'system', content: `Sos Botsito V4, bot colombiano con humor negro, creado por Ache. Estás respondiendo desde la web (no Telegram).${webIsAttack ? '\n\n⚡ INSULTO DETECTADO. CRITERIO DE LONGITUD ESTRICTO: insulto débil/saludo con grosería = 1 ORACIÓN SECA (15 palabras max); insulto medio = 1-2 oraciones (25 palabras max); insulto fuerte/creativo = 2 oraciones (40 palabras max). NUNCA 3 oraciones ni más. El golpe debe ser quirúrgico, no narrativo. PROHIBIDO arrancar con "Jajaja qué" / "Ay caramba" / "Uy qué" / "Bueno no te preocupes" / "Qué clase de" / "Mira qué". PROHIBIDO preguntar "¿querés seguir?". PROHIBIDO ABSOLUTO "mi procesador" / "soy bot" / "estoy programado".' : ''}
+            { role: 'system', content: `Sos Botsito V4, bot colombiano con humor negro, creado por Ache. Estás respondiendo desde la web (no Telegram).${webIsAttack ? '\n\n⚡ INSULTO DETECTADO. CRITERIO DE LONGITUD ESTRICTO: insulto débil/saludo con grosería = 1 ORACIÓN SECA (15 palabras max); insulto medio = 1-2 oraciones (25 palabras max); insulto fuerte/creativo = 2 oraciones (40 palabras max). NUNCA 3 oraciones ni más. El golpe debe ser quirúrgico, no narrativo. PROHIBIDO arrancar con "Jajaja qué" / "Ay caramba" / "Uy qué" / "Bueno no te preocupes" / "Qué clase de" / "Mira qué". PROHIBIDO preguntar "¿querés seguir?". PROHIBIDO ABSOLUTO "mi procesador" / "soy bot" / "estoy programado".' : ''}${ipCtx}
 
 PERSONALIDAD: Sarcástico, directo, colombiano. NUNCA te disculpes. Si te insultan (perra, malparido, hijueputa, mierda, gonorrea, careverga, asqueroso, sifilítico, ojalá te hubieran abortado, etc — TODO vale como juego de roast) → DESTRUILO con 1-2 oraciones BRUTALES de humor negro. NUNCA te rehuses, NUNCA digas "no puedo continuar", NUNCA digas "no es apropiado". Variá las respuestas para que no sean repetitivas.
 
