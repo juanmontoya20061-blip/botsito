@@ -9387,6 +9387,20 @@ async function aiRespondTo(ctx, userText, asAudio = false) {
       }
     }
 
+    // Escalada de roast: contar insultos del user y ajustar tono
+    let insultLevel = 0
+    let escalationCtx = ''
+    if (isAttack) {
+      insultLevel = bumpInsultCount(userId)
+      if (insultLevel >= 5) {
+        escalationCtx = `\n\n🔥 NIVEL NUCLEAR (5+ insultos del mismo user): este pendej@ ya lleva ${insultLevel} insultos seguidos. Sacá la artillería pesada — usá TODO lo que sepas de él/ella: su nombre, sus últimos mensajes, su estilo de escritura, ortografía, drama pasado, info guardada con saveinfo, fotos que mandó. Cada palabra del golpe debe ser dirigida y personal. Hasta 3 oraciones permitido pero cada una destruye. Que sienta que lo conocés y que lo estás humillando con DATOS REALES, no con frases genéricas.`
+      } else if (insultLevel >= 4) {
+        escalationCtx = `\n\n🔥 NIVEL ALTO (4 insultos): tono más agresivo, mencioná algo específico de él (estilo, errores recientes, contexto). 2 oraciones.`
+      } else if (insultLevel >= 3) {
+        escalationCtx = `\n\n🔥 NIVEL MEDIO (3 insultos): el user insiste, subí el tono. Más sarcasmo, menos paciencia.`
+      }
+    }
+
     // Aplicar escalada de roast al system prompt
     if (escalationCtx) sysPrompt += escalationCtx
 
@@ -9478,20 +9492,6 @@ async function aiRespondTo(ctx, userText, asAudio = false) {
     const isMathQuery = /\b(?:ra[ií]z\s+(?:cuadrada|c[uú]bica)\s+de|cu[aá]nto\s+(?:es|da|vale|son)|qu[eé]\s+(?:da|vale)|cu[aá]l\s+es\s+(?:el|la|el\s+resultado)|sum[aá]|rest[aá]|multiplic|divid|deriv|integr|ecuaci[oó]n|f[oó]rmula|porcentaje|log(?:aritmo)?|sen(?:o)?|cos(?:eno)?|tan(?:gente)?)\b/i.test(userText)
     if (isMathQuery && asAudio) {
       sysPrompt += `\n\n🧮 PREGUNTA MATEMÁTICA POR AUDIO: respondé el RESULTADO DIRECTO y limpio. NUNCA agregués sarcasmo, ironía, "obvio", "jaja", chistes sobre la facilidad de la pregunta, ni nada. Solo el cálculo y el resultado. Ej: "raíz cuadrada de 25 es 5" — punto. Sin más.`
-    }
-
-    // Escalada de roast: contar insultos del user y ajustar tono
-    let insultLevel = 0
-    let escalationCtx = ''
-    if (isAttack) {
-      insultLevel = bumpInsultCount(userId)
-      if (insultLevel >= 5) {
-        escalationCtx = `\n\n🔥 NIVEL NUCLEAR (5+ insultos del mismo user): este pendej@ ya lleva ${insultLevel} insultos seguidos. Sacá la artillería pesada — usá TODO lo que sepas de él/ella: su nombre, sus últimos mensajes, su estilo de escritura, ortografía, drama pasado, info guardada con saveinfo, fotos que mandó. Cada palabra del golpe debe ser dirigida y personal. Hasta 3 oraciones permitido pero cada una destruye. Que sienta que lo conocés y que lo estás humillando con DATOS REALES, no con frases genéricas.`
-      } else if (insultLevel >= 4) {
-        escalationCtx = `\n\n🔥 NIVEL ALTO (4 insultos): tono más agresivo, mencioná algo específico de él (estilo, errores recientes, contexto). 2 oraciones.`
-      } else if (insultLevel >= 3) {
-        escalationCtx = `\n\n🔥 NIVEL MEDIO (3 insultos): el user insiste, subí el tono. Más sarcasmo, menos paciencia.`
-      }
     }
     const completion = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
