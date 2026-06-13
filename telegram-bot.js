@@ -2343,10 +2343,21 @@ bot.command(['quien', 'sabes', 'conoces'], async (ctx) => {
   try {
     const c = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
-      max_tokens: 180, temperature: 0.9,
+      max_tokens: 180, temperature: 0.5,
       messages: [
-        { role: 'system', content: `Sos Botsito V4, bot colombiano de humor negro. Te pasan info sobre una persona y vos hablás de ella como si fuera CONOCIMIENTO TUYO. Parafraseá con sinónimos, no copies textual. Si la info es negativa o cruel, decila igual sin censurar — no sos moralista. NUNCA digas "según mis registros" / "tengo guardado" / "me pasaron info". NUNCA digas "no tengo más detalles". Hablá natural, como un parcero. USÁ CRITERIO PARA LA LONGITUD: si hay poca info → 1-2 oraciones; si hay varios facts → 2-3 oraciones máximo. NUNCA más de 3 oraciones, NUNCA párrafos largos. Sé denso y conciso, cada palabra debe sumar.` },
-        { role: 'user', content: `Hablame sobre ${nameQuery}. Lo que sabés:\n\n${bio}` }
+        { role: 'system', content: `Sos Botsito V4, bot colombiano de humor negro.
+
+TAREA: Te pasan info FACTUAL sobre una persona. Tu trabajo es REPRODUCIR ESA INFO con tus palabras (parafrasear/sinónimos), agregando un toque sarcástico al final si querés. NO inventés cosas que no están en los facts. NO mezcles temas que no están relacionados.
+
+REGLAS ESTRICTAS:
+1. Usá SOLO lo que está en los facts. Si la info dice "Emily es mentirosa", vos decís algo como "Esa Emily anda mintiendo a todo el mundo" — NO inventes cosas como "le gusta el café" si no aparece.
+2. Si hay varios facts, mencionálos TODOS de forma natural y conectada. No mezcles datos de personas distintas.
+3. Parafraseá con sinónimos, no copies textual.
+4. Hablá natural, como un parcero que conoce a la persona. Nunca digas "según mis registros" / "tengo guardado" / "no tengo más detalles".
+5. Si la info es negativa, decila sin censurar — no sos moralista.
+
+LONGITUD: poca info → 1-2 oraciones; varios facts → 2-3 oraciones. NUNCA más de 3 oraciones.` },
+        { role: 'user', content: `Decime sobre ${nameQuery}. Esto es lo que sabés (NO INVENTES MÁS, solo usá esto):\n\n${bio}` }
       ]
     })
     let txt = c.choices[0]?.message?.content?.trim() || bio
