@@ -11409,17 +11409,23 @@ Calificá y dale la versión alfa con criterio de longitud.`
         const webInsultRx = /\b(?:perr[ao]s?|mierd[ai]ta?s?|malparid[ao]s?|hijueput[ao]|hp\b|gonorre[ai]|maric[ao]nes?|marica|asqueros[ao]s?|zorr[ao]s?|put[ao]s?|vagabund[ao]s?|bagabund[ao]|repugnante|basur[ao]?|sucia?o?|escori[ao]?|inutil|in[uú]til|estupid[ao]|imbecil|imb[eé]cil|pendej[ao]|bobo|bob[ao]|caca|culo|verga|chimba|chucha|polla|lameculos|comemierda|carechimba|careverga|culicagado|sifilitic[ao]|sifil[ií]tic[ao]|aborto|abortarte?|ojal[aá]\s+(?:no\s+)?hubieras|fracasad[ao]|patetic[ao]|pat[eé]tic[ao]|mediocre|lacra|garbroza|de\s+mierda|cara\s+de\s+(?:culo|verga|nada|mierda))\b/i
         const webIsAttack = webInsultRx.test(message)
 
-        // Si hay insulto, levantar info de IP para usarla en el roast (50% chance, para no abusar)
+        // Si hay insulto, levantar info de IP para usarla en el roast (80% chance)
         let ipCtx = ''
-        if (webIsAttack && Math.random() < 0.5 && userIP) {
-          const geo = await geoLookupIP(userIP)
-          if (geo) {
-            const tags = []
-            if (geo.mobile) tags.push('conexión móvil')
-            if (geo.proxy) tags.push('intentaste esconderte con VPN/proxy 🤡')
-            if (geo.hosting) tags.push('servidor/datacenter (qué nerd)')
-            const tagStr = tags.length ? ` (${tags.join(', ')})` : ''
-            ipCtx = `\n\n🌍 INFO DEL ATACANTE (usala SUTILMENTE en el roast, máximo 1 referencia, sin sonar a hacker): IP ${userIP}, desde ${geo.city || '?'}, ${geo.region || '?'}, ${geo.country || '?'}, ISP ${geo.isp || '?'}${tagStr}. Si tiene proxy/VPN, ridiculizalo con eso ("hasta con VPN te di"). Si es de Bogotá/Medellín/Cali/etc., referenciá algo del lugar con humor. Si es un ISP malo (Tigo, Claro con drama), pegale ahí.`
+        if (webIsAttack) {
+          console.log(`🌍 Insulto detectado en web. IP raw: "${userIP}"`)
+          if (userIP && Math.random() < 0.8) {
+            const geo = await geoLookupIP(userIP)
+            if (geo) {
+              console.log(`🌍 Geo encontrado: ${geo.city}, ${geo.country}, ISP: ${geo.isp}, proxy: ${geo.proxy}, mobile: ${geo.mobile}`)
+              const tags = []
+              if (geo.mobile) tags.push('está en MÓVIL (datos)')
+              if (geo.proxy) tags.push('USA VPN/PROXY (intentando esconderse) 🤡')
+              if (geo.hosting) tags.push('desde un servidor/datacenter (nerd 🤓)')
+              const tagStr = tags.length ? `\n• EXTRAS: ${tags.join(', ')}` : ''
+              ipCtx = `\n\n⚡ DATOS DEL ATACANTE QUE DEBÉS USAR EN EL ROAST (OBLIGATORIO si están presentes):\n• Ciudad: ${geo.city || '?'}\n• Región: ${geo.region || '?'}\n• País: ${geo.country || '?'}\n• ISP: ${geo.isp || '?'}${tagStr}\n\nMETÉ UNA referencia geográfica/ISP/VPN en tu respuesta. Ejemplos del tono:\n- Si Bogotá: "qué sorpresa que insulte un rolo desde su buseta de TransMi"\n- Si Medellín: "paisa con orgullo herido, qué clásico"\n- Si Cali: "salsa y ardor, dos cosas que se te dan pésimo"\n- Si Tigo/Claro: "el WiFi de Tigo se te cae mientras insultás, justicia divina"\n- Si VPN: "hasta con VPN te di, qué nivel de cobardía digital"\n- Si móvil: "gastando datos para insultar bots, qué prioridades"\nNO digas la IP entera, solo usá ciudad/ISP/contexto. Hacelo SONAR NATURAL, no doxxer.`
+            } else {
+              console.log(`🌍 Geo no encontrado para IP ${userIP} (probable IP privada/local)`)
+            }
           }
         }
         const completion = await groq.chat.completions.create({
