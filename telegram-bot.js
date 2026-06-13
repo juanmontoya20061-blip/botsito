@@ -2609,7 +2609,7 @@ async function generateLibroDoc(libro, text, format) {
     doc.fontSize(24).text(libro.title, { align: 'center' })
     if (libro.author) doc.moveDown(0.3).fontSize(14).fillColor('#666').text(libro.author, { align: 'center' })
     doc.moveDown(2).fontSize(11).fillColor('#000')
-    doc.text(text.slice(0, 500000), { align: 'justify', lineGap: 2 })
+    doc.text(text, { align: 'justify', lineGap: 2 })
     doc.end()
     const buf = await done
     return { buf, name: `${libro.title.replace(/\s+/g, '_')}.pdf` }
@@ -2620,7 +2620,7 @@ async function generateLibroDoc(libro, text, format) {
     ]
     if (libro.author) paragraphs.push(new Paragraph({ text: libro.author, alignment: AlignmentType.CENTER, spacing: { after: 400 } }))
     // Partir el texto en párrafos
-    const blocks = text.slice(0, 500000).split(/\n\s*\n/)
+    const blocks = text.split(/\n\s*\n/)
     for (const b of blocks) {
       if (b.trim()) paragraphs.push(new Paragraph({ children: [new TextRun(b.trim())] }))
     }
