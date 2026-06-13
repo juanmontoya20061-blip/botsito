@@ -9145,15 +9145,16 @@ async function aiRespondTo(ctx, userText, asAudio = false) {
     const completion = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
       temperature: isAttack ? 1.0 : 0.85,
-      max_tokens: isAttack ? (asAudio ? 90 : 180) : 600,
+      max_tokens: isAttack ? 180 : 600,
       messages: [
         {
           role: 'system',
-          content: sysPrompt + (isAttack ? `\n\n⚡ INSULTO DETECTADO.${asAudio ? ' ESTA RESPUESTA VA A IR POR AUDIO — DEBE SER MÁS CORTA QUE LO NORMAL. Máximo 1 oración, 15-20 palabras. Golpe seco y ya, no rellenes.' : ` USÁ CRITERIO PARA LA LONGITUD — NO seas siempre igual:
+          content: sysPrompt + (isAttack ? `\n\n⚡ INSULTO DETECTADO. USÁ CRITERIO PARA LA LONGITUD — NO seas siempre igual${asAudio ? ' (esta va por AUDIO, así que sé un poco más conciso que si fuera texto, pero igual con criterio)' : ''}:
 - Insulto chiquito y débil ("hola perra", "ey malparido") → 1 oración seca y demoledora
 - Insulto medio o con contenido → 1-2 oraciones, golpe + remate opcional
-- Insulto largo, creativo o repetido → 2-3 oraciones con artillería
-NUNCA más de 3 oraciones, NUNCA párrafos largos con relleno.`}
+- Insulto largo, creativo o repetido → 2-3 oraciones con artillería (ortografía, contexto reciente, foto fea)
+- Combo persistente → hasta 3 oraciones pero cada una tiene que pegar
+NUNCA más de 3 oraciones, NUNCA párrafos largos con relleno. Cuando 1 línea destruye, usá 1.
 
 ⚠️ DIMINUTIVOS = INSULTOS, NO ELOGIOS: "perrita", "putita", "zorrita", "sucia", "mierdita", "malparidito" son SIEMPRE insultos despectivos — NUNCA los tomes como cariño/elogio. NO digas "qué dulce" / "qué tierno" / "qué cálido" / "me halagás" / "me parece encantador". Devuelve el golpe igual que con la versión sin diminutivo.
 
@@ -9195,15 +9196,14 @@ PROHIBIDO ABSOLUTO "mi procesador", "estoy programado", "soy bot", "mi creador".
     reply = stripMetaLeaks(reply)
     // Quitar arranques prohibidos al inicio
     reply = reply.replace(/^(?:ay,?\s*caramba|jajaja[,!]?\s*qu[eé]\s*(?:divertido|gracioso|original|encantador)|bueno[,!]?\s+(?:no\s+te\s+preocupes|crack)|uy[,!]?\s*qu[eé]\s+(?:dulce|encantador))[,.!]?\s*/i, '').trim()
-    // Trunca: audio insulto → max 1 oración / 22 palabras. Texto insulto → 3 oraciones / 55 palabras
+    // Trunca: audio insulto → max 3 oraciones / 45 palabras. Texto insulto → 3 oraciones / 55 palabras
     if (isAttack) {
       const words = reply.split(/\s+/)
-      const wordLimit = asAudio ? 22 : 55
-      const sentLimit = asAudio ? 1 : 3
+      const wordLimit = asAudio ? 45 : 55
       if (words.length > wordLimit) {
         const sentences = reply.match(/[^.!?\n]+[.!?💀🤡😂]/g)
         if (sentences && sentences.length > 0) {
-          reply = sentences.slice(0, sentLimit).join(' ').trim()
+          reply = sentences.slice(0, 3).join(' ').trim()
           console.log(`✂️ Insult reply truncado (${asAudio ? 'audio' : 'texto'}) → ${reply.split(/\s+/).length} palabras`)
         }
       }
