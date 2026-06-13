@@ -10507,8 +10507,15 @@ const WEB_PAGE = `<!DOCTYPE html>
           <span>respondiendo · IA Groq</span>
         </div>
       </div>
+      <div style="background: rgba(255,180,40,0.08); border: 1px solid rgba(255,180,40,0.3); border-radius: 10px; padding: 10px 14px; margin: 0 16px 12px; display: flex; gap: 10px; align-items: flex-start; font-size: 0.85em;">
+        <span style="font-size: 1.1em; line-height: 1;">⚠️</span>
+        <div style="flex:1; color: #bbb; line-height: 1.4;">
+          Acá podés <strong style="color:#fff;">conversar libremente</strong>. Los comandos (descargas, juegos, etc.) solo funcionan en
+          <a href="https://t.me/Botsito_V4_Ache_bot" style="color: #00d4aa; text-decoration: none;">Telegram →</a>
+        </div>
+      </div>
       <div class="chat-box" id="chatBox">
-        <div class="msg bot">Hola. Escribime lo que quieras. Si querés un shit test pedímelo ("dame un shitest").</div>
+        <div class="msg bot">Hola, ¿qué tal? Contame en qué andás.</div>
       </div>
       <div style="display:none; padding:0 16px 8px;">
         <span id="shitestStatus" style="color:#e74c3c; font-size:0.78em;"></span>
