@@ -2293,7 +2293,7 @@ bot.command(['quien', 'sabes', 'conoces'], async (ctx) => {
 
   // Sacar info de DB
   let bio = ''
-  // 1. Custom facts
+  // 1. Custom facts (1a: por target_id/username, 1b: general donde el nombre aparezca en el texto)
   let factsRows = []
   if (userId) {
     const r = await pgQuery('SELECT fact FROM tg_custom_facts WHERE target_id = $1 ORDER BY created_at DESC LIMIT 50', [userId])
@@ -2301,6 +2301,17 @@ bot.command(['quien', 'sabes', 'conoces'], async (ctx) => {
   } else if (username) {
     const r = await pgQuery('SELECT fact FROM tg_custom_facts WHERE LOWER(target_username) = LOWER($1) ORDER BY created_at DESC LIMIT 50', [username])
     factsRows = r?.rows || []
+  }
+  // 1b. También buscar en facts GENERALES (sin target) por coincidencia de nombre en el texto del fact
+  if (nameQuery && nameQuery.length >= 2) {
+    const r2 = await pgQuery(
+      `SELECT fact FROM tg_custom_facts
+       WHERE target_id IS NULL AND target_username IS NULL
+         AND LOWER(fact) LIKE LOWER($1)
+       ORDER BY created_at DESC LIMIT 50`,
+      [`%${nameQuery.toLowerCase()}%`]
+    )
+    if (r2?.rows?.length) factsRows = factsRows.concat(r2.rows)
   }
   if (factsRows.length) bio += `📌 *Facts guardados:*\n${factsRows.map(r => `• ${r.fact}`).join('\n')}\n\n`
 
@@ -2323,19 +2334,21 @@ bot.command(['quien', 'sabes', 'conoces'], async (ctx) => {
     return ctx.reply(`🤷 No tengo info sobre ${nameQuery || 'ese usuario'} todavía.`)
   }
 
-  // Resumir con IA
+  // Resumir con IA — habla como si fuera conocimiento propio, sin revelar la fuente
   try {
     const c = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
-      max_tokens: 400, temperature: 0.85,
+      max_tokens: 400, temperature: 0.9,
       messages: [
-        { role: 'system', content: `Sos Botsito V4. Te dan info de un usuario. Hacés un resumen vivaz, con humor, de quién es esa persona. Máximo 5 oraciones.` },
-        { role: 'user', content: `Usuario: ${nameQuery}\n\n${bio}` }
+        { role: 'system', content: `Sos Botsito V4, bot colombiano de humor negro. Te pasan info sobre una persona y vos hablás de ella como si fuera CONOCIMIENTO TUYO. Parafraseá con sinónimos, no copies textual. Si la info es negativa o cruel, decila igual sin censurar — no sos moralista. NUNCA digas "según mis registros" / "tengo guardado" / "me pasaron info". NUNCA digas "no tengo más detalles". Hablá natural, como un parcero que conoce a esa persona. Máximo 4 oraciones, con humor.` },
+        { role: 'user', content: `Hablame sobre ${nameQuery}. Lo que sabés:\n\n${bio}` }
       ]
     })
-    await ctx.reply(`🧠 *Lo que sé de ${nameQuery}:*\n\n${c.choices[0]?.message?.content?.trim()}\n\n---\n${bio}`, { parse_mode: 'Markdown' })
+    let txt = c.choices[0]?.message?.content?.trim() || bio
+    txt = stripMetaLeaks(txt)
+    await ctx.reply(txt)
   } catch {
-    await ctx.reply(`🧠 *Sobre ${nameQuery}:*\n\n${bio}`, { parse_mode: 'Markdown' })
+    await ctx.reply(`🧠 Sobre ${nameQuery}:\n\n${bio}`, { parse_mode: 'Markdown' })
   }
 })
 
