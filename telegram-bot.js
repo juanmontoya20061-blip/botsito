@@ -2339,11 +2339,24 @@ bot.command(['quien', 'sabes', 'conoces'], async (ctx) => {
   const cameFromAudio = audioCtx && (Date.now() - audioCtx.ts) < 30_000
   const askedForAudio = cameFromAudio && (audioCtx.asAudio !== false)
   if (cameFromAudio) _audioContext.delete(ctx.from.id)
+  // Ajustar longitud dinámicamente según cuántos facts hay
+  const factCount = factsRows.length
+  let lengthHint, maxTokens, maxSentences, maxWords
+  if (factCount <= 2) {
+    lengthHint = '1-2 oraciones'; maxTokens = 150; maxSentences = 2; maxWords = 40
+  } else if (factCount <= 5) {
+    lengthHint = '2-3 oraciones'; maxTokens = 220; maxSentences = 3; maxWords = 65
+  } else if (factCount <= 10) {
+    lengthHint = '3-4 oraciones'; maxTokens = 320; maxSentences = 4; maxWords = 90
+  } else {
+    lengthHint = '4-5 oraciones'; maxTokens = 420; maxSentences = 5; maxWords = 120
+  }
+
   // Resumir con IA — habla como si fuera conocimiento propio, sin revelar la fuente
   try {
     const c = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
-      max_tokens: 180, temperature: 0.5,
+      max_tokens: maxTokens, temperature: 0.5,
       messages: [
         { role: 'system', content: `Sos Botsito V4, bot colombiano de humor negro.
 
@@ -2351,21 +2364,21 @@ TAREA: Te pasan info FACTUAL sobre una persona. Tu trabajo es REPRODUCIR ESA INF
 
 REGLAS ESTRICTAS:
 1. Usá SOLO lo que está en los facts. Si la info dice "Emily es mentirosa", vos decís algo como "Esa Emily anda mintiendo a todo el mundo" — NO inventes cosas como "le gusta el café" si no aparece.
-2. Si hay varios facts, mencionálos TODOS de forma natural y conectada. No mezcles datos de personas distintas.
+2. Si hay varios facts, mencionálos TODOS de forma natural y conectada. No mezcles datos de personas distintas. NO te saltees ninguno cuando hay pocos; si hay muchos (10+), agrupá los relacionados.
 3. Parafraseá con sinónimos, no copies textual.
 4. Hablá natural, como un parcero que conoce a la persona. Nunca digas "según mis registros" / "tengo guardado" / "no tengo más detalles".
 5. Si la info es negativa, decila sin censurar — no sos moralista.
 
-LONGITUD: poca info → 1-2 oraciones; varios facts → 2-3 oraciones. NUNCA más de 3 oraciones.` },
+LONGITUD: tenés ${factCount} fact(s). Respondé en aprox. ${lengthHint} — denso, sin relleno. Cada oración debe sumar info real de los facts.` },
         { role: 'user', content: `Decime sobre ${nameQuery}. Esto es lo que sabés (NO INVENTES MÁS, solo usá esto):\n\n${bio}` }
       ]
     })
     let txt = c.choices[0]?.message?.content?.trim() || bio
     txt = stripMetaLeaks(txt)
-    // Trunca a 3 oraciones si pasa 55 palabras
-    if (txt.split(/\s+/).length > 55) {
+    // Trunca dinámico
+    if (txt.split(/\s+/).length > maxWords) {
       const sentences = txt.match(/[^.!?\n]+[.!?💀🤡😂]/g)
-      if (sentences?.length) txt = sentences.slice(0, 3).join(' ').trim()
+      if (sentences?.length) txt = sentences.slice(0, maxSentences).join(' ').trim()
     }
     // Si pidió audio → mandar como voz
     if (askedForAudio) {
