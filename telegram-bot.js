@@ -10508,9 +10508,12 @@ const WEB_PAGE = `<!DOCTYPE html>
         </div>
       </div>
       <div class="chat-box" id="chatBox">
-        <div class="msg bot">Hola. Probá algo de la lista de abajo, o escribime lo que quieras.</div>
+        <div class="msg bot">Hola. Escribime lo que quieras, o probá el shit test 🎯</div>
       </div>
-      <!-- no suggested chips -->
+      <div style="display:flex; gap:8px; padding:0 16px 8px; align-items:center;">
+        <button onclick="startShitest()" style="background: linear-gradient(135deg, #e74c3c, #c0392b); color:#fff; border:none; padding:8px 14px; border-radius:8px; cursor:pointer; font-size:0.85em; font-weight:600;">🎯 Probar Shit Test</button>
+        <span id="shitestStatus" style="color:#888; font-size:0.78em;"></span>
+      </div>
       <div class="demo-input">
         <input type="text" id="chatInput" placeholder="Escribí algo..." autocomplete="off">
         <button id="sendBtn" onclick="sendMessage()">Enviar</button>
@@ -10634,6 +10637,13 @@ const WEB_PAGE = `<!DOCTYPE html>
       <div class="section-tag">Catálogo completo</div>
       <h2>370+ comandos, todos accesibles</h2>
       <p>Buscá por palabra clave o filtrá por categoría.</p>
+    </div>
+    <div class="reveal" style="background: rgba(255,180,40,0.08); border: 1px solid rgba(255,180,40,0.3); border-radius: 12px; padding: 16px 20px; margin-bottom: 20px; display: flex; gap: 12px; align-items: flex-start;">
+      <div style="font-size: 1.5em; line-height: 1;">⚠️</div>
+      <div style="flex: 1;">
+        <strong style="color: #ffb428; display: block; margin-bottom: 4px;">Los comandos solo funcionan en Telegram</strong>
+        <p style="color: #bbb; font-size: 0.92em; margin: 0;">Acá en la web podés <strong>conversar libremente</strong> con la IA, pedirle consejos, resolver matemáticas, contarle dramas, charlar de cualquier cosa. Pero para ejecutar comandos (descargar música, imágenes, juegos, shit tests interactivos, etc.) tenés que ir a <a href="https://t.me/Botsito_V4_Ache_bot" style="color: #00d4aa; text-decoration: none;">Telegram →</a></p>
+      </div>
     </div>
     <div class="cmd-card reveal">
       <input type="text" class="cmd-search" id="cmdSearch" placeholder="Buscar comando..." oninput="renderCommands()">
@@ -10817,6 +10827,8 @@ function appendMsg(text, role, isError = false) {
   return d;
 }
 
+let activeShitest = null; // { scenario, ideal }
+
 async function sendMessage() {
   const text = input.value.trim();
   if (!text) return;
@@ -10826,15 +10838,34 @@ async function sendMessage() {
   const typing = appendMsg('', 'bot');
   typing.innerHTML = '<div class="typing"><span></span><span></span><span></span></div>';
   try {
-    const r = await fetch('/api/chat', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: text, session: sessionId })
-    });
-    const data = await r.json();
-    typing.remove();
-    if (data.reply) appendMsg(data.reply, 'bot');
-    else appendMsg(data.error || 'Sin respuesta', 'bot', true);
+    // Si hay un shitest activo, calificá la respuesta en vez de chat normal
+    if (activeShitest) {
+      const r = await fetch('/api/shitest/grade', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scenario: activeShitest.scenario, response: text, ideal: activeShitest.ideal })
+      });
+      const data = await r.json();
+      typing.remove();
+      if (data.score !== undefined) {
+        const msg = data.emoji + ' NOTA: ' + data.score + '/10' + (data.tipo ? '  ·  ' + data.tipo : '') + '\\n\\n' + (data.analisis || '') + '\\n\\n💎 Respuesta alfa ideal:\\n' + (data.alfa || '');
+        appendMsg(msg, 'bot');
+        activeShitest = null;
+        document.getElementById('shitestStatus').textContent = '';
+      } else {
+        appendMsg(data.error || 'Error calificando', 'bot', true);
+      }
+    } else {
+      const r = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: text, session: sessionId })
+      });
+      const data = await r.json();
+      typing.remove();
+      if (data.reply) appendMsg(data.reply, 'bot');
+      else appendMsg(data.error || 'Sin respuesta', 'bot', true);
+    }
   } catch (e) {
     typing.remove();
     appendMsg('Error de conexión.', 'bot', true);
@@ -10842,6 +10873,27 @@ async function sendMessage() {
   sendBtn.disabled = false;
   input.focus({ preventScroll: true });
 }
+
+async function startShitest() {
+  if (activeShitest) {
+    appendMsg('Ya tenés un shit test activo, respondelo o cancelalo escribiendo "cancelar".', 'bot');
+    return;
+  }
+  try {
+    const r = await fetch('/api/shitest/start', { method: 'POST' });
+    const data = await r.json();
+    if (!data.scenario) {
+      appendMsg('No pude cargar un shit test, probá de nuevo.', 'bot', true);
+      return;
+    }
+    activeShitest = { scenario: data.scenario, ideal: data.ideal || [] };
+    document.getElementById('shitestStatus').textContent = '🎯 SHIT TEST ACTIVO — respondé en el chat para que te califique';
+    appendMsg('🎯 SHIT TEST · Nivel ' + (data.difficulty || '?') + '/5\\n\\nElla te dice:\\n' + data.scenario + '\\n\\n¿Qué le respondés? Tu próximo mensaje será calificado 1-10.', 'bot');
+  } catch (e) {
+    appendMsg('Error cargando el shit test.', 'bot', true);
+  }
+}
+
 input.addEventListener('keypress', (e) => { if (e.key === 'Enter') sendMessage(); });
 if (window.location.hash) history.replaceState(null, '', window.location.pathname);
 window.scrollTo(0, 0);
@@ -11129,6 +11181,80 @@ const httpServer = http.createServer(async (req, res) => {
       commands: '230+',
       telegram: 'https://t.me/Botsito_V4_Ache_bot',
     }))
+    return
+  }
+  // ── /api/shitest/start — devuelve un escenario random ──
+  if (req.url === '/api/shitest/start' && req.method === 'POST') {
+    try {
+      const allScenarios = [...SHIT_TEST_SCENARIOS, ..._pdfScenariosCache]
+      const candidates = allScenarios.filter(s => s.difficulty <= 3)
+      const pick = candidates[Math.floor(Math.random() * candidates.length)]
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({
+        scenario: pick.scenario,
+        difficulty: pick.difficulty,
+        category: pick.category,
+        ideal: pick.ideal_examples || pick.responses?.slice(0,3) || [],
+      }))
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: e.message }))
+    }
+    return
+  }
+  // ── /api/shitest/grade — califica respuesta + genera versión alfa ──
+  if (req.url === '/api/shitest/grade' && req.method === 'POST') {
+    let body = ''
+    req.on('data', c => body += c)
+    req.on('end', async () => {
+      try {
+        const data = JSON.parse(body)
+        const scenario = (data.scenario || '').slice(0, 500)
+        const response = (data.response || '').slice(0, 500)
+        const ideal = data.ideal || []
+        if (!scenario || !response) {
+          res.writeHead(400, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ error: 'scenario + response requeridos' }))
+          return
+        }
+        const sysPrompt = `Sos coach de seducción Sigma/Alfa. Calificás respuestas a shit tests y generás la mejor versión.
+
+FORMATO DE RESPUESTA (estricto):
+NOTA: X/10
+TIPO: 🔥 frame fuerte | 😏 jugado | 🤝 valida demasiado | 💀 te caíste | 👑 maestro | 😐 neutro
+ANÁLISIS: 1-2 oraciones MAX
+RESPUESTA ALFA: <mensaje listo para mandar, 1-2 oraciones MAX, dominante, humor negro, sin justificar>
+
+Sin introducciones.`
+        const userPrompt = `SHIT TEST (lo que ella dijo): "${scenario}"
+
+RESPUESTA DEL USUARIO: "${response}"
+
+${ideal.length ? `EJEMPLOS IDEALES (de referencia): ${ideal.slice(0,3).map(x => `"${x}"`).join(', ')}` : ''}
+
+Calificá y dale una versión mejor.`
+        const c = await groq.chat.completions.create({
+          model: 'llama-3.3-70b-versatile',
+          max_tokens: 300, temperature: 0.85,
+          messages: [
+            { role: 'system', content: sysPrompt },
+            { role: 'user', content: userPrompt }
+          ]
+        })
+        const raw = c.choices[0]?.message?.content?.trim() || ''
+        const score = parseInt(raw.match(/NOTA:\s*(\d+)/i)?.[1] || '0', 10)
+        const tipo = (raw.match(/TIPO:\s*(.+)/i)?.[1] || '').trim().slice(0, 80)
+        const analisis = (raw.match(/AN[AÁ]LISIS:\s*([\s\S]+?)(?=\nRESPUESTA|$)/i)?.[1] || '').trim().slice(0, 400)
+        let alfa = (raw.match(/RESPUESTA ALFA:\s*([\s\S]+)$/i)?.[1] || raw).trim()
+        alfa = alfa.replace(/^["'""'']+|["'""'']+$/g, '').trim()
+        const emoji = score >= 9 ? '👑' : score >= 7 ? '🔥' : score >= 5 ? '😐' : score >= 3 ? '😬' : '💀'
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ score, tipo, analisis, alfa, emoji }))
+      } catch (e) {
+        res.writeHead(500, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: e.message }))
+      }
+    })
     return
   }
   if (req.url === '/api/chat' && req.method === 'POST') {
