@@ -9938,7 +9938,7 @@ const WEB_PAGE = `<!DOCTYPE html>
       <div class="chat-box" id="chatBox">
         <div class="msg bot">Hola. Probá algo de la lista de abajo, o escribime lo que quieras.</div>
       </div>
-      <div class="suggested" id="suggestedChips"></div>
+      <!-- no suggested chips -->
       <div class="demo-input">
         <input type="text" id="chatInput" placeholder="Escribí algo..." autocomplete="off">
         <button id="sendBtn" onclick="sendMessage()">Enviar</button>
@@ -10239,7 +10239,9 @@ function appendMsg(text, role, isError = false) {
   d.className = 'msg ' + role + (isError ? ' error' : '');
   d.textContent = text;
   chatBox.appendChild(d);
+  const prev = window.scrollY;
   chatBox.scrollTop = chatBox.scrollHeight;
+  window.scrollTo(0, prev);
   return d;
 }
 
@@ -10268,32 +10270,7 @@ async function sendMessage() {
   sendBtn.disabled = false;
   input.focus({ preventScroll: true });
 }
-function sendSuggested(t) { input.value = t; sendMessage(); }
 input.addEventListener('keypress', (e) => { if (e.key === 'Enter') sendMessage(); });
-
-// Chips sugeridos variados — nunca repite el mismo set
-const CHIP_POOL = [
-  'Contame un chiste pesado', 'Dame un dato curioso', 'Que podes hacer?',
-  'Que es un shit test?', 'Cuanto cuesta el premium?', 'Recomendame una peli',
-  'Cual es la capital de Mongolia?', 'Haceme un roast', 'Dame una pildora sigma',
-  'Tecnica de psicologia oscura', 'Dame una trivia',
-  'Que es la friendzone?', 'Quien te creo?',
-  'Como funciona el modo natural?', 'Decime algo que no sepa',
-];
-function renderChips() {
-  const el = document.getElementById('suggestedChips');
-  if (!el) return;
-  const shuffled = [...CHIP_POOL].sort(() => Math.random() - 0.5).slice(0, 5);
-  el.innerHTML = '';
-  shuffled.forEach(c => {
-    const btn = document.createElement('button');
-    btn.className = 'suggested-chip';
-    btn.textContent = c;
-    btn.onclick = () => sendSuggested(c);
-    el.appendChild(btn);
-  });
-}
-renderChips();
 
 function animateCounter(el) {
   const target = parseInt(el.dataset.target, 10);
