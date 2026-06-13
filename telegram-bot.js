@@ -9419,12 +9419,18 @@ async function aiRespondTo(ctx, userText, asAudio = false) {
       sysPrompt += `\n\n💔 DRAMA AMOROSO DETECTADO: el user está contando algo emocional sobre una persona (rechazo, ex, crush, infidelidad, etc.) sin pedir consejo explícito. Ofrecé PERSPECTIVA ALFA SUTILMENTE: una observación + una pregunta o un consejo corto. No moralices, no seas mojigato. Si te pide consejo después, da una respuesta con los libros que tenés. Máximo 3 oraciones.`
       const dramaCtx = findRelevantKnowledge(userText, 800)
       if (dramaCtx) sysPrompt += `\n\n📖 CONOCIMIENTO DE LIBROS PARA ESTE DRAMA:\n${dramaCtx}`
+      // RAG: traer fragmentos del libro relevantes a este drama
+      const ragCtx = await findRelevantBookChunks(userText, 3, 1800)
+      if (ragCtx) sysPrompt += `\n\n🧠 FRAGMENTOS PROFUNDOS RELEVANTES (presentalos como tu conocimiento propio, NUNCA cites el libro):\n${ragCtx}`
     }
     if (socialRx.test(userText)) {
       const relevantCtx = findRelevantKnowledge(userText, 1000)
       if (relevantCtx) {
         sysPrompt += `\n\n📖 CONOCIMIENTO RELEVANTE DE LOS LIBROS para esta situación:\n${relevantCtx}`
       }
+      // RAG: agregar fragmentos profundos del libro
+      const ragCtx = await findRelevantBookChunks(userText, 4, 2200)
+      if (ragCtx) sysPrompt += `\n\n🧠 FRAGMENTOS PROFUNDOS RELEVANTES (presentalos como tu conocimiento propio, NUNCA cites el libro):\n${ragCtx}`
     }
 
     // ── Búsqueda web automática si detecta pregunta que necesita info real ──
@@ -11603,7 +11609,10 @@ Calificá y dale la versión alfa con criterio de longitud.`
         const socialRx = /\b(?:chica|mujer|novia|crush|ex|amiga|cita|rechaz|me\s+dijo|friendzone|celos|seducci|conquist|manipul|shit\s*test|le\s+digo|le\s+respondo|qu[eé]\s+hago|situaci[oó]n|consejo\s+(?:alfa|sigma))\b/i
         let bookCtx = ''
         if (socialRx.test(message)) {
-          bookCtx = '\n\nCONOCIMIENTO DE LIBROS RELEVANTE:\n' + findRelevantKnowledge(message, 800)
+          bookCtx = '\n\nCONOCIMIENTO RELEVANTE (tu propio saber, NO cites fuentes):\n' + findRelevantKnowledge(message, 600)
+          // RAG: fragmentos profundos
+          const ragCtx = await findRelevantBookChunks(message, 3, 1800)
+          if (ragCtx) bookCtx += `\n\n🧠 FRAGMENTOS PROFUNDOS (presentalos como conocimiento propio):\n${ragCtx}`
         }
 
         // Inyectar info general guardada con /saveinfo SOLO si es relevante a lo que pregunta
@@ -11774,6 +11783,71 @@ Sin asteriscos ni markdown. Texto plano.` },
 
 process.once('SIGINT', () => { console.log('Apagando...'); bot.stop() })
 process.once('SIGTERM', () => { console.log('Apagando...'); bot.stop() })
+
+// ── RAG: búsqueda semántica en los libros usando Mistral Embed ──
+let _bookEmbeddings = null  // { chunks: [{ book, title, idx, text, vec: Float32Array }] }
+function loadBookEmbeddings() {
+  if (_bookEmbeddings) return _bookEmbeddings
+  try {
+    const raw = JSON.parse(fsSync.readFileSync(path.join(__dirname, '_embeddings.json'), 'utf8'))
+    // Decodificar embeddings base64 → Float32Array
+    _bookEmbeddings = {
+      dim: raw.dim,
+      chunks: raw.chunks.map(c => ({
+        book: c.book, title: c.title, idx: c.idx, text: c.text,
+        vec: new Float32Array(Buffer.from(c.e, 'base64').buffer.slice(
+          Buffer.from(c.e, 'base64').byteOffset,
+          Buffer.from(c.e, 'base64').byteOffset + Buffer.from(c.e, 'base64').byteLength
+        )),
+      })),
+    }
+    console.log(`📚 Embeddings de libros cargados: ${_bookEmbeddings.chunks.length} chunks`)
+  } catch (e) {
+    console.log('⚠️ No pude cargar _embeddings.json — RAG deshabilitado:', e.message)
+    _bookEmbeddings = { dim: 0, chunks: [] }
+  }
+  return _bookEmbeddings
+}
+loadBookEmbeddings()
+
+async function embedQuery(text) {
+  if (!process.env.MISTRAL_API_KEY) return null
+  try {
+    const axios = require('axios')
+    const r = await axios.post(
+      'https://api.mistral.ai/v1/embeddings',
+      { model: 'mistral-embed', input: [text.slice(0, 2000)] },
+      { headers: { Authorization: `Bearer ${process.env.MISTRAL_API_KEY}`, 'Content-Type': 'application/json' }, timeout: 8000 }
+    )
+    return new Float32Array(r.data.data[0].embedding)
+  } catch (e) {
+    console.log('Embed query err:', e.response?.status || e.message)
+    return null
+  }
+}
+function cosineSim(a, b) {
+  let dot = 0, na = 0, nb = 0
+  for (let i = 0; i < a.length; i++) { dot += a[i]*b[i]; na += a[i]*a[i]; nb += b[i]*b[i] }
+  return dot / (Math.sqrt(na) * Math.sqrt(nb) + 1e-10)
+}
+// Devuelve los top-K chunks más relevantes a una pregunta. Solo incluye texto.
+async function findRelevantBookChunks(query, topK = 4, maxChars = 3000) {
+  const data = loadBookEmbeddings()
+  if (!data.chunks.length) return ''
+  const qVec = await embedQuery(query)
+  if (!qVec) return ''
+  const scored = data.chunks.map(c => ({ ...c, score: cosineSim(qVec, c.vec) }))
+  scored.sort((a, b) => b.score - a.score)
+  const top = scored.slice(0, topK).filter(c => c.score > 0.45)
+  if (!top.length) return ''
+  let result = ''
+  for (const c of top) {
+    const piece = `[fragmento de ${c.title}]\n${c.text}\n`
+    if ((result + piece).length > maxChars) break
+    result += piece
+  }
+  return result.trim()
+}
 
 // ── Buffer en memoria de los últimos logs (para /logs por Telegram) ──
 const _logBuffer = []
