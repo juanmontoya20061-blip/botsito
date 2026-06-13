@@ -10834,6 +10834,7 @@ function appendMsg(text, role, isError = false) {
 }
 
 let activeShitest = null; // { scenario, ideal }
+let shitestLevel = parseInt(localStorage.getItem('botsito_st_level') || '1', 10);
 
 async function sendMessage() {
   const text = input.value.trim();
@@ -10868,12 +10869,24 @@ async function sendMessage() {
       const r = await fetch('/api/shitest/grade', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ scenario: activeShitest.scenario, response: text, ideal: activeShitest.ideal })
+        body: JSON.stringify({ scenario: activeShitest.scenario, response: text, ideal: activeShitest.ideal, level: shitestLevel })
       });
       const data = await r.json();
       typing.remove();
       if (data.score !== undefined) {
-        const msg = data.emoji + ' NOTA: ' + data.score + '/10' + (data.tipo ? '  ·  ' + data.tipo : '') + '\\n\\n' + (data.analisis || '') + '\\n\\n💎 Respuesta alfa ideal:\\n' + (data.alfa || '');
+        let levelLine = '';
+        if (data.levelChange === 'up') {
+          levelLine = '\\n\\n📈 Subiste al nivel ' + data.newLevel + '/5';
+          shitestLevel = data.newLevel;
+          localStorage.setItem('botsito_st_level', shitestLevel);
+        } else if (data.levelChange === 'down') {
+          levelLine = '\\n\\n📉 Bajaste al nivel ' + data.newLevel + '/5';
+          shitestLevel = data.newLevel;
+          localStorage.setItem('botsito_st_level', shitestLevel);
+        } else {
+          levelLine = '\\n\\n🎯 Seguís en nivel ' + data.newLevel + '/5';
+        }
+        const msg = data.emoji + ' NOTA: ' + data.score + '/10' + (data.tipo ? '  ·  ' + data.tipo : '') + '\\n\\n' + (data.analisis || '') + '\\n\\n💎 Respuesta alfa ideal:\\n' + (data.alfa || '') + levelLine;
         appendMsg(msg, 'bot');
         activeShitest = null;
         document.getElementById('shitestStatus').textContent = '';
@@ -10908,7 +10921,11 @@ async function startShitest() {
   const typing = appendMsg('', 'bot');
   typing.innerHTML = '<div class="typing"><span></span><span></span><span></span></div>';
   try {
-    const r = await fetch('/api/shitest/start', { method: 'POST' });
+    const r = await fetch('/api/shitest/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ level: shitestLevel })
+    });
     const data = await r.json();
     typing.remove();
     if (!data.scenario) {
@@ -11215,23 +11232,30 @@ const httpServer = http.createServer(async (req, res) => {
     }))
     return
   }
-  // ── /api/shitest/start — devuelve un escenario random ──
+  // ── /api/shitest/start — devuelve un escenario según nivel del jugador ──
   if (req.url === '/api/shitest/start' && req.method === 'POST') {
-    try {
-      const allScenarios = [...SHIT_TEST_SCENARIOS, ..._pdfScenariosCache]
-      const candidates = allScenarios.filter(s => s.difficulty <= 3)
-      const pick = candidates[Math.floor(Math.random() * candidates.length)]
-      res.writeHead(200, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({
-        scenario: pick.scenario,
-        difficulty: pick.difficulty,
-        category: pick.category,
-        ideal: pick.ideal_examples || pick.responses?.slice(0,3) || [],
-      }))
-    } catch (e) {
-      res.writeHead(500, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ error: e.message }))
-    }
+    let body = ''
+    req.on('data', c => body += c)
+    req.on('end', () => {
+      try {
+        const data = body ? JSON.parse(body) : {}
+        const level = Math.max(1, Math.min(5, parseInt(data.level || 1, 10)))
+        const allScenarios = [...SHIT_TEST_SCENARIOS, ..._pdfScenariosCache]
+        const candidates = allScenarios.filter(s => s.difficulty === level || (level <= 2 && s.category === 'pdf'))
+        const pool = candidates.length ? candidates : allScenarios
+        const pick = pool[Math.floor(Math.random() * pool.length)]
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({
+          scenario: pick.scenario,
+          difficulty: pick.difficulty,
+          category: pick.category,
+          ideal: pick.ideal_examples || pick.responses?.slice(0,3) || [],
+        }))
+      } catch (e) {
+        res.writeHead(500, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: e.message }))
+      }
+    })
     return
   }
   // ── /api/shitest/grade — califica respuesta + genera versión alfa ──
@@ -11244,27 +11268,51 @@ const httpServer = http.createServer(async (req, res) => {
         const scenario = (data.scenario || '').slice(0, 500)
         const response = (data.response || '').slice(0, 500)
         const ideal = data.ideal || []
+        const currentLevel = Math.max(1, Math.min(5, parseInt(data.level || 1, 10)))
         if (!scenario || !response) {
           res.writeHead(400, { 'Content-Type': 'application/json' })
           res.end(JSON.stringify({ error: 'scenario + response requeridos' }))
           return
         }
-        const sysPrompt = `Sos coach de seducción Sigma/Alfa. Calificás respuestas a shit tests y generás la mejor versión.
 
-FORMATO DE RESPUESTA (estricto):
+        // Buscar conocimiento de los libros relevante a este shit test
+        const bookCtx = findRelevantKnowledge(scenario + ' ' + response, 800)
+
+        const sysPrompt = `Sos coach de seducción Sigma/Alfa basado en libros reales (Velacu 100 Shit Tests, Sigma de Iván Barca, La Biblia del Seductor, Psicología Oscura).
+
+Tu trabajo: CALIFICÁS la respuesta del user y generás la versión perfecta.
+
+CRITERIOS DE CALIFICACIÓN:
+- Frame mantenido (no se cayó en la prueba)
+- Humor / inteligencia / push-pull
+- Confianza y naturalidad
+- Sigma/Alfa actitud (no buscar aprobación)
+- NO validar a la chica, NO justificarse
+
+RESPUESTA ALFA QUE GENERÁS — USÁ CRITERIO PARA LA LONGITUD:
+- Shit test simple ("eres muy bajito", "ay qué tonto") → respuesta de 1 ORACIÓN seca y demoledora (la mejor respuesta a un shit test corto a veces es 4 palabras)
+- Shit test con drama o pregunta provocadora → 1-2 oraciones
+- Shit test largo o complejo con varios ataques → 2 oraciones máximo
+- NUNCA más de 2 oraciones, NUNCA párrafos. La respuesta alfa debe ser CORTA y CHIRRIANTE, no narrativa.
+
+ESTILO: dominante, narcisista justo, humor negro cabrón, amplificación + ridiculización + absurdo + push-pull. NUNCA validar, NUNCA explicar, NUNCA justificar.
+
+${bookCtx ? `\n📖 PRINCIPIOS DE LOS LIBROS APLICABLES A ESTE CASO:\n${bookCtx.slice(0, 600)}\n` : ''}
+
+FORMATO ESTRICTO (sin desviarte):
 NOTA: X/10
 TIPO: 🔥 frame fuerte | 😏 jugado | 🤝 valida demasiado | 💀 te caíste | 👑 maestro | 😐 neutro
-ANÁLISIS: 1-2 oraciones MAX
-RESPUESTA ALFA: <mensaje listo para mandar, 1-2 oraciones MAX, dominante, humor negro, sin justificar>
+ANÁLISIS: 1 oración MAX explicando la nota, con referencia al principio sigma que aplicó o falló
+RESPUESTA ALFA: <mensaje listo, longitud según criterio de arriba>
 
 Sin introducciones.`
         const userPrompt = `SHIT TEST (lo que ella dijo): "${scenario}"
 
 RESPUESTA DEL USUARIO: "${response}"
 
-${ideal.length ? `EJEMPLOS IDEALES (de referencia): ${ideal.slice(0,3).map(x => `"${x}"`).join(', ')}` : ''}
+${ideal.length ? `EJEMPLOS IDEALES (referencia, no copiar): ${ideal.slice(0,3).map(x => `"${x}"`).join(', ')}` : ''}
 
-Calificá y dale una versión mejor.`
+Calificá y dale la versión alfa con criterio de longitud.`
         const c = await groq.chat.completions.create({
           model: 'llama-3.3-70b-versatile',
           max_tokens: 300, temperature: 0.85,
@@ -11280,8 +11328,20 @@ Calificá y dale una versión mejor.`
         let alfa = (raw.match(/RESPUESTA ALFA:\s*([\s\S]+)$/i)?.[1] || raw).trim()
         alfa = alfa.replace(/^["'""'']+|["'""'']+$/g, '').trim()
         const emoji = score >= 9 ? '👑' : score >= 7 ? '🔥' : score >= 5 ? '😐' : score >= 3 ? '😬' : '💀'
+
+        // Lógica de nivel adaptativo (igual que Telegram)
+        let newLevel = currentLevel
+        let levelChange = 'same'
+        if (score >= 8 && currentLevel < 5) {
+          newLevel = currentLevel + 1
+          levelChange = 'up'
+        } else if (score <= 3 && currentLevel > 1) {
+          newLevel = currentLevel - 1
+          levelChange = 'down'
+        }
+
         res.writeHead(200, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ score, tipo, analisis, alfa, emoji }))
+        res.end(JSON.stringify({ score, tipo, analisis, alfa, emoji, newLevel, levelChange, oldLevel: currentLevel }))
       } catch (e) {
         res.writeHead(500, { 'Content-Type': 'application/json' })
         res.end(JSON.stringify({ error: e.message }))
