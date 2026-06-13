@@ -10866,6 +10866,18 @@ const httpServer = http.createServer(async (req, res) => {
           bookCtx = '\n\nCONOCIMIENTO DE LIBROS RELEVANTE:\n' + findRelevantKnowledge(message, 800)
         }
 
+        // Inyectar info general guardada con /saveinfo (sin target específico)
+        let savedFactsCtx = ''
+        try {
+          const factsR = await pgQuery(
+            `SELECT fact FROM tg_custom_facts WHERE target_id IS NULL AND target_username IS NULL ORDER BY created_at DESC LIMIT 50`
+          )
+          if (factsR?.rows?.length) {
+            const facts = factsR.rows.map(r => `• ${r.fact}`).join('\n').slice(0, 2000)
+            savedFactsCtx = `\n\n📌 INFO GENERAL GUARDADA POR ACHE (úsala como contexto si es relevante a lo que pregunta el user):\n${facts}`
+          }
+        } catch (e) { /* sin DB, ignorar */ }
+
         // Búsqueda web automática si necesita info real
         const needsWebRx = /\b(?:cu[aá](?:l|nto|ndo)|qu[eé]\s+(?:es|son|fue|significa|diferencia)|c[oó]mo\s+(?:se\s+)?(?:calcula|resuelve|hace|funciona|saca|obtiene|deriva|integra|factoriza)|(?:deriv|integr|ecuaci[oó]n|l[ií]mite|matriz|determinante|factorial|logaritmo|senh?|cos|tan|sen|sqrt|ra[ií]z|funci[oó]n|variable|polinomio|teorema|f[oó]rmula|trigonometr|geometr|[aá]lgebra|c[aá]lculo|estad[ií]stica|probabilidad|combinatoria|vectori?|laplace|fourier|taylor|euler|gauss|newton|leibniz)\w*|(?:precio|cotizaci[oó]n|vale|cuesta|d[oó]lar|bitcoin|btc|eth|euro)\b|(?:qui[eé]n\s+(?:es|fue|invent[oó]|descubri[oó]|cre[oó])|d[oó]nde\s+(?:queda|est[aá]|naci[oó])|cu[aá]ntos?\s+(?:habitantes|a[ñn]os|km|metros|litros|gramos))|(?:historia\s+de|biograf[ií]a|definici[oó]n|explicar?|que\s+paso\s+(?:en|con)|resumen\s+de)|(?:capital\s+de|presidente\s+de|poblaci[oó]n\s+de|moneda\s+de|idioma\s+de))/i
         let webCtx = ''
@@ -10904,7 +10916,7 @@ PREGUNTAS TÉCNICAS/ACADÉMICAS: Si te preguntan sobre matemáticas, ciencia, hi
 
 Máximo 3 oraciones para preguntas casuales. Para preguntas técnicas/académicas podés extenderte lo necesario.
 
-${SOCIAL_SYSTEM_PROMPT.slice(0, 1500)}${bookCtx}${webCtx}
+${SOCIAL_SYSTEM_PROMPT.slice(0, 1500)}${bookCtx}${webCtx}${savedFactsCtx}
 
 Sin asteriscos ni markdown. Texto plano.` },
             ...history,
