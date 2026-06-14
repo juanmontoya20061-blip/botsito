@@ -9752,21 +9752,29 @@ function filterRelevantFacts(userText, rows) {
   return scored.filter(s => s.score > 0).sort((a,b) => b.score - a.score).slice(0, 20).map(s => s.row)
 }
 
-// ── Trunca texto por palabras/oraciones SIN cortar palabras a la mitad ──
+// ── Trunca texto por oraciones COMPLETAS (NUNCA corta a la mitad de palabra ni oración) ──
 function truncateByWords(text, maxWords, maxSentences = 3) {
   if (!text) return text
-  // Intentar partir en oraciones (incluyendo las que terminan en signo Y las que no)
-  const sentences = text.split(/(?<=[.!?💀🤡😂])\s+/).filter(s => s.trim())
-  // Tomar las primeras N oraciones
-  let result = sentences.slice(0, maxSentences).join(' ').trim()
-  // Si todavía pasa de maxWords, cortar por palabras (sin partir palabras)
-  const words = result.split(/\s+/)
-  if (words.length > maxWords) {
-    result = words.slice(0, maxWords).join(' ').trim()
-    // Si no termina en signo, agregar puntos suspensivos o un punto
-    if (!/[.!?💀🤡😂]$/.test(result)) result += '.'
+  // Partir en oraciones (las que terminan en signo o emoji)
+  const sentences = text.split(/(?<=[.!?💀🤡😂🤡])\s+/).filter(s => s.trim())
+  // Si no hay oraciones detectables (todo un bloque), devolver el original tal cual
+  if (sentences.length <= 1) return text.trim()
+
+  // Tomar oraciones completas hasta acercarnos a maxWords, respetando maxSentences
+  const hardCap = Math.floor(maxWords * 1.4)  // permitir 40% extra para no cortar la última oración
+  let result = ''
+  let wordCount = 0
+  let kept = 0
+  for (const s of sentences) {
+    const sentWords = s.split(/\s+/).length
+    // Si agregar esta oración nos lleva muy por encima del cap, paramos
+    if (result && (wordCount + sentWords > hardCap || kept >= maxSentences)) break
+    result = result ? result + ' ' + s : s
+    wordCount += sentWords
+    kept++
+    if (wordCount >= maxWords) break  // ya tenemos suficiente, terminamos en esta oración completa
   }
-  return result
+  return result.trim() || text  // fallback: devolver original si nada cabe
 }
 
 // ── Quita frases que rompen personaje (meta-comentarios sobre ser IA o sobre el sistema de insultos) ──
@@ -12308,16 +12316,26 @@ Calificá y dale la versión alfa con criterio de longitud.`
           max_tokens: webIsAttack ? attackMaxTokens : 600,
           messages: [
             { role: 'system', content: `Sos Botsito V4, bot colombiano con humor negro, creado por Ache. Estás respondiendo desde la web (no Telegram).${webIsAttack ? `\n\n⚡ INSULTO DETECTADO. REGLA CLAVE: RESPUESTA RECÍPROCA en longitud al insulto. Mirá cuántas palabras tiene el insulto del user y respondé proporcionalmente:
-- Insulto de 1-3 palabras ("perra", "hola perra de mierda") → MAX 15 PALABRAS, 1 oración seca. Devolvele del mismo tamaño que él te tiró.
-- Insulto de 4-10 palabras → 1-2 oraciones, max 25 palabras
-- Insulto largo, creativo o con varias frases → 2 oraciones max, 40 palabras
-- NUNCA 3 oraciones, NUNCA más de 40 palabras en NINGÚN caso
+- Insulto de 1-3 palabras ("perra", "hola perra de mierda") → MAX 18 PALABRAS, 1 oración SECA Y COMPLETA. Devolvele del mismo tamaño.
+- Insulto de 4-10 palabras → 1-2 oraciones, max 30 palabras
+- Insulto largo, creativo o con varias frases → 2 oraciones, max 45 palabras
+- NUNCA 3 oraciones, NUNCA más de 45 palabras
 
-EJEMPLOS:
-- User: "perra" → Bot: "esos son tus mejores 5 letras del día? 💀" ← CORTO, recíproco
-- User: "hola hijueputa" → Bot: "hola tú, fracaso ambulante 🤡" ← CORTO
-- User: "ojalá te hubieran abortado perra de mierda asquerosa" → Bot: "tu mamá sí lo intentó, no le salió" ← CORTO también, no porque sea largo el insulto vos te explayás
-- Si tenés ${ipCtx ? 'dato de ubicación abajo' : 'nada extra'} metelo en MAX 3 PALABRAS extra al final, no narrativo
+⚠️ REGLA ABSOLUTA — SIEMPRE TERMINÁ LA ORACIÓN COMPLETA:
+Si vas a usar un dato extra (ciudad, ISP, VPN del atacante), construí la frase ENTERA antes de empezar a escribirla. NUNCA dejes una frase a medias.
+
+✅ EJEMPLOS BUENOS (frase completa con dato):
+- User: "perra" → Bot: "esos son tus mejores 5 letras del día? 💀"
+- User: "hola hijueputa" → Bot: "hola tú, fracaso ambulante de Cali con WiFi de Tigo 🤡"
+- User: "ojalá te hubieran abortado" → Bot: "tu mamá lo intentó, no le salió, ya andate"
+- User: "eres una mierda" → Bot: "increíble la basura que sos, Urabá te queda grande para tanta carencia"
+
+❌ EJEMPLOS MAL (frase cortada/incompleta):
+- "Increíble la mierda que seas, Urabá" ← cortado sin completar la idea
+- "Sos un fracasado de Bogotá con" ← sin terminar
+- "Hasta con VPN te di, qué" ← cortado
+
+REGLA DE ORO: si no te alcanza espacio para frase ENTERA con el dato, NO USES el dato. Mejor frase corta sin dato que frase larga cortada. La frase TIENE que cerrar con sentido completo.
 
 PROHIBIDO arrancar con "Jajaja qué" / "Ay caramba" / "Uy qué" / "Bueno no te preocupes" / "Qué clase de" / "Mira qué".
 PROHIBIDO preguntar "¿querés seguir?". PROHIBIDO ABSOLUTO "mi procesador" / "soy bot" / "estoy programado".` : ''}${ipCtx}
@@ -12350,12 +12368,13 @@ Sin asteriscos ni markdown. Texto plano.` },
         reply = stripMetaLeaks(reply)
         // Quitar arranques prohibidos
         reply = reply.replace(/^(?:ay,?\s*caramba|jajaja[,!]?\s*qu[eé]\s*(?:divertido|gracioso|original|encantador)|bueno[,!]?\s+(?:no\s+te\s+preocupes|crack)|uy[,!]?\s*qu[eé]\s+(?:dulce|encantador))[,.!]?\s*/i, '').trim()
-        // Trunca recíproco a longitud del insulto (sin cortar a la mitad de palabras)
+        // Trunca recíproco a longitud del insulto (preserva oraciones completas)
         if (webIsAttack) {
           const wordsReply = reply.split(/\s+/).length
-          const cap = insultWordCount <= 3 ? 15 : (insultWordCount <= 10 ? 25 : 40)
+          // Caps más generosos para que la frase con dato de ubicación pueda terminar bien
+          const cap = insultWordCount <= 3 ? 22 : (insultWordCount <= 10 ? 35 : 50)
           if (wordsReply > cap) {
-            const keep = insultWordCount <= 3 ? 1 : 2
+            const keep = insultWordCount <= 3 ? 2 : 3
             reply = truncateByWords(reply, cap, keep)
           }
         }
