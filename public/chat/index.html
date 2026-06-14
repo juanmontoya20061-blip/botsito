@@ -422,6 +422,54 @@
 
   .err-toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--danger); color: white; padding: 10px 18px; border-radius: 10px; font-size: 0.88em; box-shadow: 0 4px 20px rgba(231,76,60,0.4); z-index: 1000; }
 
+  /* Shitest active banner */
+  .shitest-banner {
+    background: linear-gradient(135deg, rgba(231,76,60,0.15), rgba(168,85,247,0.15));
+    border: 1px solid rgba(231,76,60,0.4);
+    border-radius: 12px;
+    padding: 10px 14px;
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.85em;
+  }
+  .shitest-banner .pulse {
+    width: 8px;
+    height: 8px;
+    background: var(--danger);
+    border-radius: 50%;
+    animation: pulse 1.2s infinite;
+    flex-shrink: 0;
+  }
+  .shitest-banner .text { flex: 1; }
+  .shitest-banner button {
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    padding: 4px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.78em;
+  }
+  .shitest-banner button:hover { color: var(--danger); border-color: var(--danger); }
+
+  /* Shitest result card */
+  .shitest-result {
+    background: linear-gradient(135deg, rgba(93,124,255,0.08), rgba(168,85,247,0.08));
+    border: 1px solid var(--accent);
+    border-radius: 14px;
+    padding: 14px;
+    margin-top: 8px;
+  }
+  .shitest-result .header { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  .shitest-result .score { font-size: 1.6em; font-weight: 700; }
+  .shitest-result .tipo { font-size: 0.85em; color: var(--text-dim); }
+  .shitest-result .analisis { font-size: 0.9em; margin-bottom: 10px; color: var(--text); }
+  .shitest-result .alfa-label { font-size: 0.78em; color: var(--accent); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px; }
+  .shitest-result .alfa-text { font-size: 0.95em; padding: 10px 12px; background: var(--bg); border-radius: 10px; border-left: 3px solid var(--accent); }
+  .shitest-result .level-line { margin-top: 10px; font-size: 0.85em; color: var(--text-dim); }
+
   /* ─── Mobile ─── */
   @media (max-width: 768px) {
     .sidebar { position: fixed; left: 0; top: 0; bottom: 0; z-index: 100; transform: translateX(-100%); box-shadow: 8px 0 32px rgba(0,0,0,0.5); }
@@ -588,6 +636,10 @@ function extractSocialUrl(text) {
   return m ? m[0] : null;
 }
 
+// ──── Shitest request detection ────
+const SHITEST_START_RX = /^\s*(?:\/?shit\s*tests?|shi+t?[\s_-]*tests?|dame\s+(?:un\s+)?(?:shit\s*test|shitests?|prueba\s+social|test\s+social)|hazme\s+(?:un\s+)?(?:shit\s*test|shitests?)|lanza(?:me)?\s+(?:un\s+)?(?:shit\s*test|shitests?)|tira(?:me)?\s+(?:un\s+)?(?:shit\s*test|shitests?)|p[oó]nme\s+(?:un\s+)?(?:shit\s*test|shitests?)|quiero\s+(?:un\s+)?(?:shit\s*test|shitests?|probar(?:me)?\s+(?:con\s+)?(?:un\s+)?shit\s*test)|pruebame|probar(?:me)?\s+(?:con\s+)?(?:un\s+)?shit\s*test|necesito\s+(?:un\s+)?shit\s*test|empieza\s+(?:un\s+)?shit\s*test)\b/i;
+const SHITEST_CANCEL_RX = /^\s*(?:cancelar|cancel|salir|skip|saltar|stop|ya\s+no|no\s+m[aá]s)\s*\.?\s*$/i;
+
 // ──── Download Card ────
 function DownloadCard({ url }) {
   const [busy, setBusy] = useState(false);
@@ -647,6 +699,11 @@ function App() {
   const [pendingImage, setPendingImage] = useState(null);    // { dataUrl, name }
   const [recording, setRecording] = useState(false);
   const [recordingTime, setRecordingTime] = useState(0);
+  const [activeShitest, setActiveShitest] = useState(null);  // { scenario, ideal, difficulty }
+  const [shitestLevel, setShitestLevel] = useState(() => {
+    const saved = parseInt(localStorage.getItem('botsito_st_level') || '1', 10);
+    return Math.max(1, Math.min(5, saved));
+  });
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -701,9 +758,104 @@ function App() {
     } catch (e) { /* ignore */ }
   }
 
+  // ── Shitest: arrancar uno ──
+  async function startShitest() {
+    if (activeShitest) return;
+    setSending(true);
+    setErr('');
+    try {
+      const r = await fetch('/api/shitest/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Session-Id': SESSION_ID },
+        body: JSON.stringify({ level: shitestLevel }),
+      });
+      const data = await r.json();
+      if (!data.scenario) throw new Error(data.error || 'No pude cargar el shitest');
+      setActiveShitest({ scenario: data.scenario, ideal: data.ideal || [], difficulty: data.difficulty });
+      setMessages(prev => [...prev, {
+        id: Date.now(),
+        role: 'assistant',
+        content: `🎯 SHIT TEST · Nivel ${data.difficulty || shitestLevel}/5\n\nElla te dice:\n"${data.scenario}"\n\n¿Qué le respondés?`,
+      }]);
+    } catch (e) {
+      setErr(e.message || 'Error iniciando el shitest');
+    } finally {
+      setSending(false);
+    }
+  }
+
+  // ── Shitest: calificar respuesta ──
+  async function gradeShitest(responseText) {
+    setSending(true);
+    setErr('');
+    // Mostrar la respuesta del user como mensaje normal
+    setMessages(prev => [...prev, { id: Date.now(), role: 'user', content: responseText }]);
+    try {
+      const r = await fetch('/api/shitest/grade', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Session-Id': SESSION_ID },
+        body: JSON.stringify({
+          scenario: activeShitest.scenario,
+          response: responseText,
+          ideal: activeShitest.ideal,
+          level: shitestLevel,
+        }),
+      });
+      const data = await r.json();
+      if (data.score === undefined) throw new Error(data.error || 'Error calificando');
+
+      let levelLine = '';
+      if (data.levelChange === 'up') {
+        levelLine = `📈 Subiste al nivel ${data.newLevel}/5`;
+        setShitestLevel(data.newLevel);
+        localStorage.setItem('botsito_st_level', data.newLevel);
+      } else if (data.levelChange === 'down') {
+        levelLine = `📉 Bajaste al nivel ${data.newLevel}/5`;
+        setShitestLevel(data.newLevel);
+        localStorage.setItem('botsito_st_level', data.newLevel);
+      } else {
+        levelLine = `🎯 Seguís en nivel ${data.newLevel}/5`;
+      }
+
+      setMessages(prev => [...prev, {
+        id: Date.now() + 1,
+        role: 'assistant',
+        content: '',
+        metadata: { kind: 'shitest_result', score: data.score, tipo: data.tipo, analisis: data.analisis, alfa: data.alfa, emoji: data.emoji, levelLine },
+      }]);
+      setActiveShitest(null);
+    } catch (e) {
+      setErr(e.message || 'Error calificando');
+    } finally {
+      setSending(false);
+    }
+  }
+
   async function handleSend(text, opts = {}) {
     const messageText = (text || input).trim();
     if ((!messageText && !pendingImage) || sending) return;
+
+    // ── Detectar pedido de shitest ──
+    if (!activeShitest && !pendingImage && SHITEST_START_RX.test(messageText)) {
+      setInput('');
+      setMessages(prev => [...prev, { id: Date.now(), role: 'user', content: messageText }]);
+      await startShitest();
+      return;
+    }
+
+    // ── Si hay shitest activo, manejarlo ──
+    if (activeShitest) {
+      if (SHITEST_CANCEL_RX.test(messageText)) {
+        setActiveShitest(null);
+        setInput('');
+        setMessages(prev => [...prev, { id: Date.now(), role: 'user', content: messageText }, { id: Date.now()+1, role: 'assistant', content: '✋ Shit test cancelado.' }]);
+        return;
+      }
+      setInput('');
+      await gradeShitest(messageText);
+      return;
+    }
+
     setInput('');
     const imgToSend = pendingImage;
     setPendingImage(null);
@@ -924,6 +1076,7 @@ function App() {
               {messages.map((m, i) => {
                 const meta = m.metadata && typeof m.metadata === 'string' ? (() => { try { return JSON.parse(m.metadata); } catch { return null; } })() : m.metadata;
                 const socialUrl = m.role === 'user' ? extractSocialUrl(m.content) : null;
+                const isShitestResult = meta?.kind === 'shitest_result';
                 return (
                   <div key={m.id || i} className={`msg-row ${m.role}`}>
                     {m.role === 'assistant' && (
@@ -932,7 +1085,24 @@ function App() {
                       </div>
                     )}
                     <div className="msg-content">
-                      {m.content && <div className="msg-bubble">{m.content}</div>}
+                      {isShitestResult ? (
+                        <div className="shitest-result">
+                          <div className="header">
+                            <span className="score">{meta.emoji} {meta.score}/10</span>
+                            {meta.tipo && <span className="tipo">· {meta.tipo}</span>}
+                          </div>
+                          {meta.analisis && <div className="analisis">{meta.analisis}</div>}
+                          {meta.alfa && (
+                            <>
+                              <div className="alfa-label">💎 Respuesta alfa ideal</div>
+                              <div className="alfa-text">{meta.alfa}</div>
+                            </>
+                          )}
+                          {meta.levelLine && <div className="level-line">{meta.levelLine}</div>}
+                        </div>
+                      ) : (
+                        m.content && <div className="msg-bubble">{m.content}</div>
+                      )}
                       {meta?.dataUrl && <img className="msg-image" src={meta.dataUrl} alt="" onClick={() => window.open(meta.dataUrl, '_blank')} />}
                       {meta?.audioUrl && <audio controls src={meta.audioUrl} style={{marginTop: 6, maxWidth: 280, display: 'block'}} />}
                       {socialUrl && <DownloadCard url={socialUrl} />}
@@ -955,6 +1125,14 @@ function App() {
 
         <div className="input-area">
           <div className="input-wrap">
+            {activeShitest && (
+              <div className="shitest-banner">
+                <div className="pulse"></div>
+                <div className="text">🎯 SHIT TEST activo nivel {activeShitest.difficulty || shitestLevel}/5 · respondé cómo le hablarías a ella</div>
+                <button onClick={() => { setActiveShitest(null); }}>Cancelar</button>
+              </div>
+            )}
+
             {recording && (
               <div className="recording-overlay">
                 <div className="dot"></div>
