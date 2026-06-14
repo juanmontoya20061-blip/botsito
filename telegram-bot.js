@@ -11563,6 +11563,24 @@ const httpServer = http.createServer(async (req, res) => {
     res.end(WEB_PAGE)
     return
   }
+  // Servir archivos estáticos desde public/ (avatar, etc.)
+  if (req.method === 'GET' && /^\/[\w\-]+\.(png|jpg|jpeg|gif|webp|svg|ico|mp3|wav|ogg)$/.test(req.url || '')) {
+    try {
+      const filename = req.url.replace(/^\//, '').replace(/\.\./g, '')
+      const filepath = path.join(__dirname, 'public', filename)
+      if (!filepath.startsWith(path.join(__dirname, 'public'))) {
+        res.writeHead(403); res.end('Forbidden'); return
+      }
+      const buf = fsSync.readFileSync(filepath)
+      const ext = filename.split('.').pop().toLowerCase()
+      const mime = { png:'image/png', jpg:'image/jpeg', jpeg:'image/jpeg', gif:'image/gif', webp:'image/webp', svg:'image/svg+xml', ico:'image/x-icon', mp3:'audio/mpeg', wav:'audio/wav', ogg:'audio/ogg' }[ext] || 'application/octet-stream'
+      res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'public, max-age=86400' })
+      res.end(buf)
+    } catch (e) {
+      res.writeHead(404); res.end('Not found')
+    }
+    return
+  }
   if (req.url === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify({ status: 'ok', uptime: process.uptime(), bot: 'Botsito V4 Telegram' }))
@@ -12204,6 +12222,9 @@ Calificá y dale la versión alfa con criterio de longitud.`
         const session = sanitizeUserInput(data.session || 'default', 50)
         let conversationId = parseInt(data.conversation_id || 0, 10) || null
         const sidHeader = getSessionId(req)
+        // Si el user mandó audio, o explícitamente pide audio, respondemos en audio también
+        const wantsAudioReplyMsg = /\b(?:en\s+audio|en\s+voz|respond[eé](?:r|me)?\s+(?:en\s+)?(?:voz|audio)|m[aá]nd[aá](?:me)?\s+(?:en\s+)?audio|d[eé](?:cime|cilo|cir)\s+(?:en\s+)?audio|h[aá]blam[eé]|hablal[oa])\b/i.test(message)
+        const respondAsAudio = data.audio_response === true || wantsAudioReplyMsg
         if (!message) {
           res.writeHead(400, { 'Content-Type': 'application/json' })
           res.end(JSON.stringify({ error: 'Mensaje vacío' }))
@@ -12358,7 +12379,11 @@ PERSONALIDAD: Sarcástico, directo, colombiano. NUNCA te disculpes. Si te insult
 
 PROHIBIDO ROMPER PERSONAJE: NUNCA digas "no me ofendo", "estoy blindado", "soy una IA", "estoy programado", "veo que querés provocarme", "no voy a caer en eso". Esas frases son meta-comentarios que destruyen el rol. Vos NO explicás reglas — DEVOLVÉS golpes con humor. Si te insultan, contraatacás directo sin analizar la intención.
 
-⚠️ REGLA CRÍTICA — ESTÁS EN LA WEB, NO EN TELEGRAM. Acá SOLO podés: conversar, responder preguntas, resolver matemáticas/ciencia/historia, dar consejos, analizar situaciones sociales, chistes, datos curiosos, buscar info en internet. NUNCA prometas descargar archivos, enviar audios, generar imágenes, stickers, ni NADA que requiera enviar un archivo. NO podés descargar NADA desde la web. Si te piden descargar algo, música, video, TikTok, audio, imagen → respondé INMEDIATAMENTE: "Eso no lo puedo hacer desde la web, solo en Telegram → @Botsito_V4_Ache_bot". No digas "mandame el enlace", no digas "estoy descargando", no digas "un momento". SOLO decí que vayan a Telegram. Si preguntan sobre situaciones sociales, consejos alfa o shit tests, respondé con conocimiento de los libros que tenés internalizados.
+⚠️ REGLA CRÍTICA — ESTÁS EN LA WEB. Podés: conversar, resolver matemáticas/ciencia/historia, dar consejos, analizar situaciones, chistes, audio, fotos, mandar/descargar TikTok-YT-IG.
+
+Si te piden descargar un TikTok/YouTube/Instagram → solo decí algo corto tipo "Dale, abajo te aparece el botón para descargar" — el sistema ya muestra automáticamente una tarjeta con botones de Video/Audio cuando detecta el link, NO necesitás explicar más. NUNCA digas "no puedo desde la web" ni "solo en Telegram".
+
+🤫 NUNCA MENCIONES COMANDOS: jamás escribas "/chiste", "/play", "/imagen", "/voz", "/descargar", "/shitest", "/seduccion", "/sigma", "/fact", "/frase" ni ningún otro comando con slash. NUNCA digas "usá /comando" ni "podés probar /algo". El usuario NO necesita saber que existen comandos. Vos respondés naturalmente — si te piden un chiste, mandás el chiste directo; si te piden una situación social, respondés con consejo; si quieren shit test, le tirás uno sin decir el nombre del comando.
 
 REGLA CLAVE: NUNCA repitas la misma respuesta. Siempre parafrasea, usa sinónimos, cambia la estructura. Cada respuesta debe sentirse fresca y diferente aunque sea la misma pregunta.
 
@@ -12417,8 +12442,22 @@ Sin asteriscos ni markdown. Texto plano.` },
           } catch (e) { console.log('DB persist reply err:', e.message) }
         }
 
+        // Generar audio TTS si el user pidió respuesta en audio o mandó audio
+        let audioDataUrl = null
+        if (respondAsAudio && reply && reply.length < 800) {
+          try {
+            const gtts = require('gtts')
+            const tts = new gtts(reply.slice(0, 500), 'es')
+            const tmpFile = path.join(os.tmpdir(), `web_tts_${Date.now()}.mp3`)
+            await new Promise((resolve, reject) => tts.save(tmpFile, (err) => err ? reject(err) : resolve()))
+            const audioBuf = fsSync.readFileSync(tmpFile)
+            audioDataUrl = 'data:audio/mpeg;base64,' + audioBuf.toString('base64')
+            try { fsSync.unlinkSync(tmpFile) } catch {}
+          } catch (e) { console.log('TTS web err:', e.message) }
+        }
+
         res.writeHead(200, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ reply, conversation_id: conversationId }))
+        res.end(JSON.stringify({ reply, conversation_id: conversationId, audio: audioDataUrl }))
       } catch (e) {
         console.log('Web chat err:', e.message)
         res.writeHead(500, { 'Content-Type': 'application/json' })

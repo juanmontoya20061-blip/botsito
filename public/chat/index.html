@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#0a0a0f">
 <title>Botsito V4</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='80' font-size='80'>🤖</text></svg>">
+<link rel="icon" href="/avatar.png">
 <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
 <script crossorigin src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
@@ -181,7 +181,8 @@
     color: white;
   }
   .msg-avatar.user { background: var(--panel2); }
-  .msg-avatar.bot { background: linear-gradient(135deg, var(--accent), var(--accent2)); }
+  .msg-avatar.bot { background: linear-gradient(135deg, var(--accent), var(--accent2)); overflow: hidden; padding: 0; }
+  .msg-avatar.bot img { width: 100%; height: 100%; object-fit: cover; }
   .msg-content { flex: 1; min-width: 0; }
   .msg-content .role { font-weight: 600; font-size: 0.82em; color: var(--text-dim); margin-bottom: 4px; }
   .msg-content .text { white-space: pre-wrap; word-wrap: break-word; font-size: 0.95em; }
@@ -190,9 +191,9 @@
   /* Welcome / empty state */
   .welcome { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; padding: 32px; text-align: center; }
   .welcome .logo {
-    width: 72px;
-    height: 72px;
-    border-radius: 18px;
+    width: 96px;
+    height: 96px;
+    border-radius: 24px;
     background: linear-gradient(135deg, var(--accent), var(--accent2), var(--accent3));
     display: flex;
     align-items: center;
@@ -200,7 +201,12 @@
     font-size: 2em;
     margin-bottom: 20px;
     box-shadow: 0 8px 32px rgba(93,124,255,0.3);
+    overflow: hidden;
+    padding: 0;
   }
+  .welcome .logo img { width: 100%; height: 100%; object-fit: cover; }
+  .topbar-avatar { width: 28px; height: 28px; border-radius: 8px; overflow: hidden; flex-shrink: 0; }
+  .topbar-avatar img { width: 100%; height: 100%; object-fit: cover; }
   .welcome h1 { font-size: 1.8em; margin-bottom: 8px; }
   .welcome p { color: var(--text-dim); max-width: 480px; margin-bottom: 28px; }
   .quick-prompts { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; max-width: 600px; width: 100%; }
@@ -666,7 +672,7 @@ function App() {
     } catch (e) { /* ignore */ }
   }
 
-  async function handleSend(text) {
+  async function handleSend(text, opts = {}) {
     const messageText = (text || input).trim();
     if ((!messageText && !pendingImage) || sending) return;
     setInput('');
@@ -696,7 +702,7 @@ function App() {
     }
 
     // ── Caso 2: texto normal → /api/chat ──
-    setMessages(prev => [...prev, { id: Date.now(), role: 'user', content: messageText }]);
+    setMessages(prev => [...prev, { id: Date.now(), role: 'user', content: messageText, metadata: opts.userAudio ? { audioUrl: opts.userAudio } : undefined }]);
     try {
       const r = await api('/api/chat', {
         method: 'POST',
@@ -704,11 +710,20 @@ function App() {
           message: messageText,
           conversation_id: activeId,
           session: 'web-' + SESSION_ID.slice(0, 8),
+          audio_response: opts.audioResponse === true,
         }),
       });
       if (r.conversation_id && r.conversation_id !== activeId) await refreshConvs(r.conversation_id);
       else setConversations(prev => prev.map(c => c.id === activeId ? { ...c, updated_at: new Date().toISOString() } : c).sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at)));
-      setMessages(prev => [...prev, { id: Date.now() + 1, role: 'assistant', content: r.reply }]);
+      const botMsg = { id: Date.now() + 1, role: 'assistant', content: r.reply, metadata: r.audio ? { audioUrl: r.audio } : undefined };
+      setMessages(prev => [...prev, botMsg]);
+      // Auto-play audio response
+      if (r.audio) {
+        setTimeout(() => {
+          const audio = new Audio(r.audio);
+          audio.play().catch(() => {});
+        }, 200);
+      }
     } catch (e) {
       setErr(e.message || 'Error de conexión');
     } finally {
@@ -788,10 +803,10 @@ function App() {
         setSending(false);
         return;
       }
-      // 2) Mandar como mensaje normal
+      // 2) Mandar como mensaje normal con la URL del audio + pedir respuesta en audio
       setInput('');
       setSending(false);
-      await handleSend(trans.transcription);
+      await handleSend(trans.transcription, { audioResponse: true, userAudio: dataUrl });
     } catch (e) {
       setErr(e.message || 'Error con el audio');
       setSending(false);
@@ -856,15 +871,16 @@ function App() {
       <main className="main">
         <div className="topbar">
           <button className="hamburger" onClick={() => setSidebarOpen(true)}>☰</button>
+          <div className="topbar-avatar"><img src="/avatar.png" alt="Botsito" onError={(e) => { e.target.style.display = 'none'; }} /></div>
           <div className="conv-title">{activeConv?.title || 'Botsito V4'}</div>
         </div>
 
         <div className="messages">
           {messages.length === 0 && !sending ? (
             <div className="welcome">
-              <div className="logo">🤖</div>
+              <div className="logo"><img src="/avatar.png" alt="Botsito" onError={(e) => { e.target.parentElement.innerHTML = '🤖'; }} /></div>
               <h1>Hola, soy Botsito</h1>
-              <p>Bot colombiano con humor negro, conocimiento de mentalidad y RAG sobre 6 libros. Preguntame cualquier cosa, mandame fotos, audios o links de TikTok/YT/IG.</p>
+              <p>Preguntame lo que quieras, mandame fotos, audios o links de TikTok/YT/IG.</p>
               <div className="quick-prompts">
                 {QUICK_PROMPTS.map((p, i) => (
                   <button key={i} className="quick-prompt" onClick={() => handleSend(p.text)}>
@@ -881,11 +897,14 @@ function App() {
                 const socialUrl = m.role === 'user' ? extractSocialUrl(m.content) : null;
                 return (
                   <div key={m.id || i} className="msg-row">
-                    <div className={`msg-avatar ${m.role}`}>{m.role === 'user' ? '👤' : '🤖'}</div>
+                    <div className={`msg-avatar ${m.role}`}>
+                      {m.role === 'user' ? '👤' : <img src="/avatar.png" alt="" onError={(e) => { e.target.parentElement.innerHTML = '🤖'; }} />}
+                    </div>
                     <div className="msg-content">
                       <div className="role">{m.role === 'user' ? 'Vos' : 'Botsito'}</div>
                       <div className="text">{m.content}</div>
                       {meta?.dataUrl && <img className="msg-image" src={meta.dataUrl} alt="" onClick={() => window.open(meta.dataUrl, '_blank')} />}
+                      {meta?.audioUrl && <audio controls src={meta.audioUrl} style={{marginTop: 8, maxWidth: 320}} />}
                       {socialUrl && <DownloadCard url={socialUrl} />}
                     </div>
                   </div>
@@ -893,7 +912,7 @@ function App() {
               })}
               {sending && (
                 <div className="msg-row">
-                  <div className="msg-avatar bot">🤖</div>
+                  <div className="msg-avatar bot"><img src="/avatar.png" alt="" onError={(e) => { e.target.parentElement.innerHTML = '🤖'; }} /></div>
                   <div className="msg-content">
                     <div className="role">Botsito</div>
                     <div className="typing-dots"><span></span><span></span><span></span></div>
