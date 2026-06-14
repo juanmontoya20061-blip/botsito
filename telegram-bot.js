@@ -12097,8 +12097,22 @@ Formato: <parte1> ||| <parte2>`
           } catch (e) { console.log('img reply persist err:', e.message) }
         }
 
+        // TTS si se pidió audio (modo voz con cámara) — así el bot "habla" de lo que ve
+        let imgAudio = null
+        if (data.audio_response === true && cleanReply) {
+          try {
+            const gtts = require('gtts')
+            const speakText = cleanReply.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 900) || cleanReply.slice(0, 900)
+            const tts = new gtts(speakText, 'es')
+            const tmpFile = path.join(os.tmpdir(), `img_tts_${Date.now()}.mp3`)
+            await new Promise((resolve, reject) => tts.save(tmpFile, (err) => err ? reject(err) : resolve()))
+            imgAudio = 'data:audio/mpeg;base64,' + fsSync.readFileSync(tmpFile).toString('base64')
+            try { fsSync.unlinkSync(tmpFile) } catch {}
+          } catch (e) { console.log('img TTS err:', e.message) }
+        }
+
         res.writeHead(200, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ reply: cleanReply, conversation_id: conversationId }))
+        res.end(JSON.stringify({ reply: cleanReply, conversation_id: conversationId, audio: imgAudio }))
       } catch (e) {
         console.log('Image endpoint err:', e.message)
         res.writeHead(500, { 'Content-Type': 'application/json' })
