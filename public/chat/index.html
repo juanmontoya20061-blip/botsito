@@ -422,6 +422,46 @@
 
   .err-toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--danger); color: white; padding: 10px 18px; border-radius: 10px; font-size: 0.88em; box-shadow: 0 4px 20px rgba(231,76,60,0.4); z-index: 1000; }
 
+  /* ─── Voice mode overlay ─── */
+  .voice-overlay {
+    position: fixed; inset: 0; z-index: 2000;
+    background: radial-gradient(circle at 50% 35%, #1a1030 0%, #0a0510 60%, #000 100%);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 28px; padding: 24px;
+  }
+  .voice-cam {
+    position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+    object-fit: cover; opacity: 0.25; z-index: -1;
+  }
+  .voice-orb {
+    width: 180px; height: 180px; border-radius: 50%;
+    background: linear-gradient(135deg, var(--accent), var(--accent2), var(--accent3));
+    display: flex; align-items: center; justify-content: center;
+    position: relative; overflow: hidden;
+    box-shadow: 0 0 60px rgba(93,124,255,0.5);
+    transition: transform 0.2s;
+  }
+  .voice-orb img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+  .voice-orb.listening { animation: orbPulse 1.4s ease-in-out infinite; }
+  .voice-orb.speaking { animation: orbSpeak 0.5s ease-in-out infinite; }
+  .voice-orb.thinking { animation: orbSpin 1.2s linear infinite; }
+  @keyframes orbPulse { 0%,100% { transform: scale(1); box-shadow: 0 0 50px rgba(93,124,255,0.4); } 50% { transform: scale(1.12); box-shadow: 0 0 90px rgba(168,85,247,0.7); } }
+  @keyframes orbSpeak { 0%,100% { transform: scale(1.05); } 25% { transform: scale(1.15); } 50% { transform: scale(1.0); } 75% { transform: scale(1.12); } }
+  @keyframes orbSpin { 0% { transform: rotate(0deg) scale(1); } 100% { transform: rotate(360deg) scale(1); } }
+  .voice-status { font-size: 1.1em; color: var(--text); text-align: center; min-height: 28px; font-weight: 500; }
+  .voice-caption { font-size: 0.88em; color: var(--text-dim); text-align: center; max-width: 600px; min-height: 20px; padding: 0 20px; }
+  .voice-controls { display: flex; gap: 18px; align-items: center; }
+  .voice-btn {
+    width: 60px; height: 60px; border-radius: 50%; border: none; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--panel2); color: var(--text); transition: all 0.15s;
+  }
+  .voice-btn:hover { transform: scale(1.08); }
+  .voice-btn.active { background: var(--accent); color: white; }
+  .voice-btn.hangup { background: var(--danger); color: white; width: 68px; height: 68px; }
+  .voice-btn.muted { background: var(--danger); color: white; }
+  .voice-hint { font-size: 0.78em; color: var(--text-dim); }
+
   /* Shitest active banner */
   .shitest-banner {
     background: linear-gradient(135deg, rgba(231,76,60,0.15), rgba(168,85,247,0.15));
@@ -712,6 +752,243 @@ function DownloadCard({ url }) {
   );
 }
 
+// ──── Voice Mode (conversación por voz en tiempo real) ────
+function VoiceMode({ onTurn, onClose }) {
+  const [state, setState] = useState('idle');       // idle | listening | thinking | speaking
+  const [caption, setCaption] = useState('');
+  const [camOn, setCamOn] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const streamRef = useRef(null);
+  const camStreamRef = useRef(null);
+  const recorderRef = useRef(null);
+  const audioCtxRef = useRef(null);
+  const videoRef = useRef(null);
+  const canvasRef = useRef(null);
+  const silenceTimerRef = useRef(null);
+  const activeRef = useRef(true);
+  const mutedRef = useRef(false);
+  const stateRef = useRef('idle');
+  const setSt = (s) => { stateRef.current = s; setState(s); };
+
+  useEffect(() => { mutedRef.current = muted; }, [muted]);
+
+  useEffect(() => {
+    activeRef.current = true;
+    startListening();
+    return () => {
+      activeRef.current = false;
+      cleanup();
+    };
+    // eslint-disable-next-line
+  }, []);
+
+  function cleanup() {
+    try { recorderRef.current?.state !== 'inactive' && recorderRef.current?.stop(); } catch {}
+    try { streamRef.current?.getTracks().forEach(t => t.stop()); } catch {}
+    try { camStreamRef.current?.getTracks().forEach(t => t.stop()); } catch {}
+    try { audioCtxRef.current?.close(); } catch {}
+    try { window.speechSynthesis?.cancel(); } catch {}
+    clearTimeout(silenceTimerRef.current);
+  }
+
+  // ── Capturar frame de la cámara ──
+  function captureFrame() {
+    if (!camOn || !videoRef.current || !canvasRef.current) return null;
+    try {
+      const v = videoRef.current, c = canvasRef.current;
+      if (!v.videoWidth) return null;
+      c.width = 640; c.height = Math.round(640 * v.videoHeight / v.videoWidth);
+      c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+      return c.toDataURL('image/jpeg', 0.7);
+    } catch { return null; }
+  }
+
+  // ── Escuchar con detección de silencio ──
+  async function startListening() {
+    if (!activeRef.current || mutedRef.current) return;
+    try {
+      if (!streamRef.current) {
+        streamRef.current = await navigator.mediaDevices.getUserMedia({ audio: true });
+      }
+      const stream = streamRef.current;
+      const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
+      const rec = new MediaRecorder(stream, { mimeType: mime });
+      const chunks = [];
+      rec.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
+      rec.onstop = async () => {
+        if (!activeRef.current) return;
+        const blob = new Blob(chunks, { type: mime });
+        if (blob.size < 2000) { // muy corto, reintentar escuchar
+          if (activeRef.current && !mutedRef.current) startListening();
+          return;
+        }
+        await processTurn(blob, mime);
+      };
+      recorderRef.current = rec;
+      rec.start();
+      setSt('listening');
+      setCaption('Te escucho…');
+      monitorSilence(stream, rec);
+    } catch (e) {
+      setCaption('No pude acceder al micrófono');
+      setSt('idle');
+    }
+  }
+
+  // Detección de silencio: para de grabar tras ~1.6s sin voz
+  function monitorSilence(stream, rec) {
+    try {
+      const ctx = audioCtxRef.current || new (window.AudioContext || window.webkitAudioContext)();
+      audioCtxRef.current = ctx;
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      source.connect(analyser);
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      let spoke = false;
+      let lastLoud = Date.now();
+      const tick = () => {
+        if (!activeRef.current || rec.state === 'inactive') return;
+        analyser.getByteFrequencyData(data);
+        const avg = data.reduce((a, b) => a + b, 0) / data.length;
+        if (avg > 12) { lastLoud = Date.now(); spoke = true; }
+        const silentFor = Date.now() - lastLoud;
+        // Si habló y lleva 1.6s callado → cortar. Timeout máximo 15s.
+        if ((spoke && silentFor > 1600) || (Date.now() - lastLoud > 15000)) {
+          try { source.disconnect(); } catch {}
+          if (rec.state !== 'inactive') rec.stop();
+          return;
+        }
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    } catch {
+      // Sin análisis: cortar a los 6s fijos
+      setTimeout(() => { if (rec.state !== 'inactive') rec.stop(); }, 6000);
+    }
+  }
+
+  async function processTurn(blob, mime) {
+    if (!activeRef.current) return;
+    setSt('thinking');
+    setCaption('Pensando…');
+    try {
+      const audioDataUrl = await blobToDataUrl(blob);
+      const frame = captureFrame();
+      const result = await onTurn(audioDataUrl, mime, frame);
+      if (!activeRef.current) return;
+      if (result?.transcription) setCaption('Vos: ' + result.transcription);
+      const reply = result?.reply || '';
+      if (reply) speak(reply);
+      else { setCaption('No te entendí, repetí'); resumeAfterDelay(); }
+    } catch (e) {
+      setCaption('Error: ' + (e.message || 'algo falló'));
+      resumeAfterDelay();
+    }
+  }
+
+  // ── Hablar con SpeechSynthesis (TTS del navegador, instantáneo) ──
+  function speak(text) {
+    setSt('speaking');
+    setCaption(text);
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'es-ES';
+      u.rate = 1.05;
+      u.pitch = 1.0;
+      const voices = window.speechSynthesis.getVoices();
+      const esVoice = voices.find(v => /es[-_]/i.test(v.lang) && /male|hombre|jorge|diego|carlos/i.test(v.name)) || voices.find(v => /es[-_]/i.test(v.lang));
+      if (esVoice) u.voice = esVoice;
+      u.onend = () => { if (activeRef.current && !mutedRef.current) startListening(); else setSt('idle'); };
+      u.onerror = () => resumeAfterDelay();
+      window.speechSynthesis.speak(u);
+    } catch {
+      resumeAfterDelay();
+    }
+  }
+
+  function resumeAfterDelay() {
+    setTimeout(() => { if (activeRef.current && !mutedRef.current) startListening(); else setSt('idle'); }, 1200);
+  }
+
+  function blobToDataUrl(blob) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result);
+      r.onerror = reject;
+      r.readAsDataURL(blob);
+    });
+  }
+
+  // ── Toggle cámara ──
+  async function toggleCam() {
+    if (camOn) {
+      try { camStreamRef.current?.getTracks().forEach(t => t.stop()); } catch {}
+      camStreamRef.current = null;
+      setCamOn(false);
+    } else {
+      try {
+        const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
+        camStreamRef.current = s;
+        setCamOn(true);
+        setTimeout(() => { if (videoRef.current) videoRef.current.srcObject = s; }, 100);
+      } catch (e) {
+        setCaption('No pude activar la cámara');
+      }
+    }
+  }
+
+  function toggleMute() {
+    const next = !muted;
+    setMuted(next);
+    mutedRef.current = next;
+    if (next) {
+      try { recorderRef.current?.state !== 'inactive' && recorderRef.current?.stop(); } catch {}
+      window.speechSynthesis?.cancel();
+      setSt('idle');
+      setCaption('Pausado (micrófono apagado)');
+    } else {
+      startListening();
+    }
+  }
+
+  const statusText = {
+    idle: muted ? 'Pausado' : 'Esperando…',
+    listening: 'Escuchando…',
+    thinking: 'Pensando…',
+    speaking: 'Hablando…',
+  }[state];
+
+  return (
+    <div className="voice-overlay">
+      {camOn && <video ref={videoRef} className="voice-cam" autoPlay playsInline muted />}
+      <canvas ref={canvasRef} style={{display:'none'}} />
+      <div className={`voice-orb ${state}`}>
+        <img src="/avatar.png" alt="" onError={(e) => { e.target.parentElement.innerHTML = '🦊'; }} />
+      </div>
+      <div className="voice-status">{statusText}</div>
+      <div className="voice-caption">{caption}</div>
+      <div className="voice-controls">
+        <button className={`voice-btn ${camOn ? 'active' : ''}`} onClick={toggleCam} title="Cámara">
+          {camOn
+            ? <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+            : <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M16 16v1a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2m5.66 0H14a2 2 0 0 1 2 2v3.34l1 1L23 7v10"/><line x1="1" y1="1" x2="23" y2="23"/></svg>}
+        </button>
+        <button className="voice-btn hangup" onClick={onClose} title="Salir">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91" transform="rotate(135 12 12)"/></svg>
+        </button>
+        <button className={`voice-btn ${muted ? 'muted' : ''}`} onClick={toggleMute} title="Mute">
+          {muted
+            ? <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="1" y1="1" x2="23" y2="23"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/></svg>
+            : <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>}
+        </button>
+      </div>
+      <div className="voice-hint">Hablá normal · el bot te responde con voz · la cámara le deja verte</div>
+    </div>
+  );
+}
+
 // ──── Main app ────
 function App() {
   const [conversations, setConversations] = useState([]);
@@ -726,6 +1003,8 @@ function App() {
   const [recordingTime, setRecordingTime] = useState(0);
   const [activeShitest, setActiveShitest] = useState(null);  // { scenario, ideal, difficulty }
   const [quickPrompts, setQuickPrompts] = useState(() => pickQuickPrompts(4));
+  const [voiceMode, setVoiceMode] = useState(false);
+  const activeIdRef = useRef(null);
   const lastImageRef = useRef(null);  // dataUrl de la última imagen, para follow-ups ("transcribila", "analizala")
   const lastFileRef = useRef(null);   // { filename, text } del último archivo, para follow-ups ("resumilo")
   const [shitestLevel, setShitestLevel] = useState(() => {
@@ -769,6 +1048,41 @@ function App() {
   }, [err]);
 
   const activeConv = useMemo(() => conversations.find(c => c.id === activeId), [conversations, activeId]);
+  useEffect(() => { activeIdRef.current = activeId; }, [activeId]);
+
+  // ── Turno de voz: transcribe → (imagen si cámara | chat) → devuelve {transcription, reply} ──
+  // Comparte conversation_id y persiste en la misma memoria del chat
+  async function handleVoiceTurn(audioDataUrl, mime, frameDataUrl) {
+    // 1) Transcribir
+    const trans = await api('/api/audio', { method: 'POST', body: JSON.stringify({ audio: audioDataUrl, mime }) });
+    const transcription = (trans.transcription || '').trim();
+    if (!transcription) return { transcription: '', reply: '' };
+
+    const convId = activeIdRef.current;
+    let reply = '', newConvId = convId;
+
+    if (frameDataUrl) {
+      // Con cámara → vision entiende la imagen + la pregunta
+      const r = await api('/api/image', { method: 'POST', body: JSON.stringify({ image: frameDataUrl, caption: transcription, conversation_id: convId }) });
+      reply = r.reply || ''; newConvId = r.conversation_id || convId;
+    } else {
+      const r = await api('/api/chat', { method: 'POST', body: JSON.stringify({ message: transcription, conversation_id: convId, session: 'web-' + SESSION_ID.slice(0,8) }) });
+      reply = r.reply || ''; newConvId = r.conversation_id || convId;
+    }
+
+    // Sincronizar conversación + reflejar mensajes en el chat visible
+    if (newConvId && newConvId !== activeIdRef.current) {
+      activeIdRef.current = newConvId;
+      setActiveId(newConvId);
+      refreshConvs(newConvId);
+    }
+    setMessages(prev => [
+      ...prev,
+      { id: Date.now(), role: 'user', content: transcription, metadata: { voice: true } },
+      { id: Date.now() + 1, role: 'assistant', content: reply },
+    ]);
+    return { transcription, reply };
+  }
 
   async function handleNewChat() {
     setActiveId(null);
@@ -1267,20 +1581,26 @@ function App() {
                 disabled={recording}
               />
               {!input.trim() && !pendingImage && !recording ? (
-                <button className="icon-btn" onClick={startRecording} disabled={sending} title="Grabar audio">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
-                </button>
+                <>
+                  <button className="icon-btn" onClick={startRecording} disabled={sending} title="Grabar audio">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+                  </button>
+                  <button className="icon-btn" onClick={() => setVoiceMode(true)} disabled={sending} title="Modo voz (conversación en tiempo real)" style={{background:'linear-gradient(135deg,var(--accent),var(--accent2))', color:'white'}}>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 10v3M6 6v11M10 3v18M14 8v7M18 5v13M22 10v3"/></svg>
+                  </button>
+                </>
               ) : (
                 <button className="send-btn" onClick={() => handleSend()} disabled={(!input.trim() && !pendingImage) || sending || recording}>
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
                 </button>
               )}
             </div>
-            <div className="input-hint">Enter envía · 📎 imagen · 🎤 audio · pegá link de TikTok/YT/IG para descargar</div>
+            <div className="input-hint">Enter envía · 📎 archivo · 🎤 audio · 🎙️ modo voz · pegá link para descargar</div>
           </div>
         </div>
       </main>
 
+      {voiceMode && <VoiceMode onTurn={handleVoiceTurn} onClose={() => setVoiceMode(false)} />}
       {err && <div className="err-toast">{err}</div>}
     </div>
   );
