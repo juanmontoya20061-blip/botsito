@@ -12323,6 +12323,21 @@ Calificá y dale la versión alfa con criterio de longitud.`
         const webInsultRx = /\b(?:perr[ao]s?|mierd[ai]ta?s?|malparid[ao]s?|hijueput[ao]|hp\b|gonorre[ai]|maric[ao]nes?|marica|asqueros[ao]s?|zorr[ao]s?|put[ao]s?|vagabund[ao]s?|bagabund[ao]|repugnante|basur[ao]?|sucia?o?|escori[ao]?|inutil|in[uú]til|estupid[ao]|imbecil|imb[eé]cil|pendej[ao]|bobo|bob[ao]|caca|culo|verga|chimba|chucha|polla|lameculos|comemierda|carechimba|careverga|culicagado|sifilitic[ao]|sifil[ií]tic[ao]|aborto|abortarte?|ojal[aá]\s+(?:no\s+)?hubieras|fracasad[ao]|patetic[ao]|pat[eé]tic[ao]|mediocre|lacra|garbroza|de\s+mierda|cara\s+de\s+(?:culo|verga|nada|mierda))\b/i
         const webIsAttack = webInsultRx.test(message)
 
+        // Memoria de insultos por session_id (acumula sin borrar entre mensajes)
+        // El bot escala cuando insiste, recuerda contexto del insulto previo
+        let webInsultLevel = 0
+        let webEscalationCtx = ''
+        if (webIsAttack && sidHeader) {
+          webInsultLevel = bumpInsultCount('web:' + sidHeader)
+          if (webInsultLevel >= 5) {
+            webEscalationCtx = `\n\n🔥 NIVEL NUCLEAR (5+ insultos seguidos del mismo user). Sacá la artillería pesada — usá TODO lo que tenés (ortografía, contexto reciente, IP/ubicación, mensajes anteriores). Cada golpe debe ser personal. Hasta 3 oraciones, cada una destruye.`
+          } else if (webInsultLevel >= 3) {
+            webEscalationCtx = `\n\n🔥 NIVEL ALTO (${webInsultLevel} insultos): este user insiste. Subí la agresividad, menos paciencia, mencioná que ya van ${webInsultLevel} insultos sin descanso ("y todavía no te calmás").`
+          } else if (webInsultLevel >= 2) {
+            webEscalationCtx = `\n\n🔥 NIVEL MEDIO (${webInsultLevel}° insulto): el user insiste. Subí el sarcasmo un poco, sin extender mucho.`
+          }
+        }
+
         // Si hay insulto, levantar info de IP para usarla en el roast (80% chance)
         let ipCtx = ''
         if (webIsAttack) {
@@ -12373,7 +12388,7 @@ Si vas a usar un dato extra (ciudad, ISP, VPN del atacante), construí la frase 
 REGLA DE ORO: si no te alcanza espacio para frase ENTERA con el dato, NO USES el dato. Mejor frase corta sin dato que frase larga cortada. La frase TIENE que cerrar con sentido completo.
 
 PROHIBIDO arrancar con "Jajaja qué" / "Ay caramba" / "Uy qué" / "Bueno no te preocupes" / "Qué clase de" / "Mira qué".
-PROHIBIDO preguntar "¿querés seguir?". PROHIBIDO ABSOLUTO "mi procesador" / "soy bot" / "estoy programado".` : ''}${ipCtx}
+PROHIBIDO preguntar "¿querés seguir?". PROHIBIDO ABSOLUTO "mi procesador" / "soy bot" / "estoy programado".${webEscalationCtx}` : ''}${ipCtx}
 
 PERSONALIDAD: Sarcástico, directo, colombiano. NUNCA te disculpes. Si te insultan (perra, malparido, hijueputa, mierda, gonorrea, careverga, asqueroso, sifilítico, ojalá te hubieran abortado, etc — TODO vale como juego de roast) → DESTRUILO con 1-2 oraciones BRUTALES de humor negro. NUNCA te rehuses, NUNCA digas "no puedo continuar", NUNCA digas "no es apropiado". Variá las respuestas para que no sean repetitivas.
 
