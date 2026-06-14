@@ -726,6 +726,8 @@ function App() {
   const [recordingTime, setRecordingTime] = useState(0);
   const [activeShitest, setActiveShitest] = useState(null);  // { scenario, ideal, difficulty }
   const [quickPrompts, setQuickPrompts] = useState(() => pickQuickPrompts(4));
+  const lastImageRef = useRef(null);  // dataUrl de la última imagen, para follow-ups ("transcribila", "analizala")
+  const lastFileRef = useRef(null);   // { filename, text } del último archivo, para follow-ups ("resumilo")
   const [shitestLevel, setShitestLevel] = useState(() => {
     const saved = parseInt(localStorage.getItem('botsito_st_level') || '1', 10);
     return Math.max(1, Math.min(5, saved));
@@ -887,11 +889,32 @@ function App() {
     setInput('');
     const imgToSend = pendingImage;
     setPendingImage(null);
+
+    // ── Follow-up sobre la última imagen ("transcribila", "analizala", "resolvelo", etc) ──
+    // Si NO hay imagen nueva pero hay una reciente y el mensaje es una acción → reenviar a /api/image
+    const imgFollowupRx = /\b(?:transcrib[íi]?(?:la|lo|me)?|analiz[áa]?(?:la|lo|me)?|resolv[ée]?(?:lo|la|me)?|resuelv[ea]|le[ée]?(?:la|lo)?|qu[eé]\s+dice|qu[eé]\s+es|extrae|saca\s+el\s+texto|busca|tradu(?:c[íi]|ce)(?:la|lo)?|describ[íi]?(?:la|lo)?|opin[áa])\b/i;
+    if (!imgToSend && lastImageRef.current && messageText && imgFollowupRx.test(messageText) && messageText.split(/\s+/).length <= 12) {
+      setMessages(prev => [...prev, { id: Date.now(), role: 'user', content: messageText }]);
+      setSending(true); setErr('');
+      try {
+        const r = await api('/api/image', {
+          method: 'POST',
+          body: JSON.stringify({ image: lastImageRef.current, caption: messageText, conversation_id: activeId }),
+        });
+        if (r.conversation_id && r.conversation_id !== activeId) await refreshConvs(r.conversation_id);
+        setMessages(prev => [...prev, { id: Date.now() + 1, role: 'assistant', content: r.reply }]);
+      } catch (e) {
+        setErr(e.message || 'Error con la imagen');
+      } finally { setSending(false); }
+      return;
+    }
+
     setSending(true);
     setErr('');
 
     // ── Caso 1: hay imagen pendiente → /api/image ──
     if (imgToSend) {
+      lastImageRef.current = imgToSend.dataUrl;  // guardar para follow-ups
       setMessages(prev => [...prev, { id: Date.now(), role: 'user', content: messageText || '[imagen]', metadata: { kind: 'image', dataUrl: imgToSend.dataUrl } }]);
       try {
         const r = await api('/api/image', {
@@ -927,6 +950,7 @@ function App() {
           conversation_id: activeId,
           session: 'web-' + SESSION_ID.slice(0, 8),
           audio_response: opts.audioResponse === true,
+          file_context: lastFileRef.current ? { filename: lastFileRef.current.filename, text: lastFileRef.current.text } : undefined,
         }),
       });
       if (r.conversation_id && r.conversation_id !== activeId) await refreshConvs(r.conversation_id);
@@ -958,13 +982,44 @@ function App() {
   function onImageSelect(e) {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!file.type.startsWith('image/')) { setErr('Solo imágenes'); return; }
-    if (file.size > 8 * 1024 * 1024) { setErr('Imagen muy grande (max 8MB)'); return; }
-    const reader = new FileReader();
-    reader.onload = () => setPendingImage({ dataUrl: reader.result, name: file.name });
-    reader.onerror = () => setErr('No pude leer la imagen');
-    reader.readAsDataURL(file);
-    e.target.value = ''; // permite re-seleccionar misma imagen
+    e.target.value = ''; // permite re-seleccionar mismo archivo
+    // Si es imagen → flujo de imagen (preview + vision)
+    if (file.type.startsWith('image/')) {
+      if (file.size > 8 * 1024 * 1024) { setErr('Imagen muy grande (max 8MB)'); return; }
+      const reader = new FileReader();
+      reader.onload = () => setPendingImage({ dataUrl: reader.result, name: file.name });
+      reader.onerror = () => setErr('No pude leer la imagen');
+      reader.readAsDataURL(file);
+      return;
+    }
+    // Si es documento → subir a /api/file
+    if (file.size > 15 * 1024 * 1024) { setErr('Archivo muy grande (max 15MB)'); return; }
+    uploadFile(file);
+  }
+
+  async function uploadFile(file) {
+    setSending(true);
+    setErr('');
+    setMessages(prev => [...prev, { id: Date.now(), role: 'user', content: '', metadata: { kind: 'file', filename: file.name } }]);
+    try {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(r.result);
+        r.onerror = reject;
+        r.readAsDataURL(file);
+      });
+      const r = await api('/api/file', {
+        method: 'POST',
+        body: JSON.stringify({ file: dataUrl, filename: file.name, conversation_id: activeId }),
+      });
+      if (r.error) { setErr(r.error); setSending(false); return; }
+      if (r.conversation_id && r.conversation_id !== activeId) await refreshConvs(r.conversation_id);
+      // Guardar texto del archivo para follow-ups ("resumilo", "que dice", etc)
+      if (r.fileText) lastFileRef.current = { filename: file.name, text: r.fileText };
+      setMessages(prev => [...prev, { id: Date.now() + 1, role: 'assistant', content: r.reply }]);
+    } catch (e) {
+      setErr(e.message || 'Error con el archivo');
+    } finally { setSending(false); }
   }
 
   // ── Manejo de audio ──
@@ -1103,7 +1158,7 @@ function App() {
             <div className="welcome">
               <div className="logo"><img src="/avatar.png" alt="Botsito" onError={(e) => { e.target.parentElement.innerHTML = '🤖'; }} /></div>
               <h1>Hola, soy Botsito</h1>
-              <p>Preguntame lo que quieras, mandame fotos, audios o links de TikTok/YT/IG.</p>
+              <p>Preguntame lo que quieras, mandame fotos, audios, archivos (PDF, Excel, etc) o links de TikTok/YT/IG.</p>
               <div className="quick-prompts">
                 {quickPrompts.map((p, i) => (
                   <button key={i} className="quick-prompt" onClick={() => handleSend(p.text)}>
@@ -1144,6 +1199,12 @@ function App() {
                         </div>
                       ) : (
                         m.content && <div className="msg-bubble">{m.content}</div>
+                      )}
+                      {meta?.kind === 'file' && (
+                        <div className="msg-bubble" style={{display:'flex', alignItems:'center', gap:8}}>
+                          <span style={{fontSize:'1.3em'}}>📄</span>
+                          <span style={{overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap'}}>{meta.filename}</span>
+                        </div>
                       )}
                       {meta?.dataUrl && <img className="msg-image" src={meta.dataUrl} alt="" onClick={() => window.open(meta.dataUrl, '_blank')} />}
                       {meta?.audioUrl && <audio controls src={meta.audioUrl} style={{marginTop: 6, maxWidth: 280, display: 'block'}} />}
@@ -1192,8 +1253,8 @@ function App() {
             )}
 
             <div className="input-row">
-              <input ref={fileInputRef} type="file" accept="image/*" style={{display:'none'}} onChange={onImageSelect} />
-              <button className="icon-btn" onClick={() => fileInputRef.current?.click()} disabled={sending || recording} title="Subir imagen">
+              <input ref={fileInputRef} type="file" accept="image/*,.pdf,.txt,.md,.csv,.xlsx,.xls,.json,.doc,.docx,.js,.ts,.py,.java,.html,.css,.xml,.sql,.log,.yaml,.yml" style={{display:'none'}} onChange={onImageSelect} />
+              <button className="icon-btn" onClick={() => fileInputRef.current?.click()} disabled={sending || recording} title="Subir imagen o archivo">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
               </button>
               <textarea

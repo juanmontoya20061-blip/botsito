@@ -11853,6 +11853,120 @@ const httpServer = http.createServer(async (req, res) => {
   //  MEDIA API — imagen, audio, download
   // ══════════════════════════════════════════════════════════
 
+  // POST /api/file — recibe documento (pdf/txt/csv/xlsx/code), extrae texto, bot pregunta qué hacer
+  if (req.url === '/api/file' && req.method === 'POST') {
+    const ip = getRealIP(req)
+    const rl = checkRateLimit(ip, 10, 5)
+    if (!rl.allowed) {
+      res.writeHead(429, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: `Demasiados archivos. Esperá ${rl.retryAfter}s.` }))
+      return
+    }
+    let body = ''
+    req.on('data', c => body += c)
+    req.on('end', async () => {
+      try {
+        const data = JSON.parse(body)
+        const sidHeader = getSessionId(req)
+        const fileBase64 = data.file
+        const filename = sanitizeUserInput(data.filename || 'archivo', 120)
+        let conversationId = parseInt(data.conversation_id || 0, 10) || null
+        if (!fileBase64 || typeof fileBase64 !== 'string') {
+          res.writeHead(400, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ error: 'file (base64) requerido' }))
+          return
+        }
+        const b64 = fileBase64.replace(/^data:[^,]+,/, '')
+        const buf = Buffer.from(b64, 'base64')
+        if (buf.length > 15 * 1024 * 1024) {
+          res.writeHead(413, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ error: 'Archivo muy grande (max 15MB)' }))
+          return
+        }
+
+        // Extraer texto según extensión
+        const ext = (filename.split('.').pop() || '').toLowerCase()
+        let extractedText = ''
+        try {
+          if (ext === 'pdf') {
+            const pdfParse = require('pdf-parse')
+            const parsed = await pdfParse(buf)
+            extractedText = parsed.text || ''
+          } else if (ext === 'xlsx' || ext === 'xls' || ext === 'csv') {
+            const XLSX = require('xlsx')
+            const wb = XLSX.read(buf, { type: 'buffer' })
+            extractedText = wb.SheetNames.map(n => `[Hoja: ${n}]\n` + XLSX.utils.sheet_to_csv(wb.Sheets[n])).join('\n\n')
+          } else if (/^(txt|md|json|js|ts|py|java|c|cpp|cs|html|css|xml|sql|sh|log|yaml|yml|ini|conf)$/.test(ext)) {
+            extractedText = buf.toString('utf8')
+          } else {
+            // Intentar como texto plano
+            extractedText = buf.toString('utf8').replace(/[\x00-\x08\x0E-\x1F]/g, '')
+            if (!/[a-zA-Z0-9áéíóúñ]/.test(extractedText.slice(0, 200))) {
+              extractedText = ''
+            }
+          }
+        } catch (e) {
+          console.log('File extract err:', e.message)
+        }
+
+        if (!extractedText || extractedText.trim().length < 5) {
+          res.writeHead(200, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ reply: `Recibí "${filename}" pero no pude leer su contenido (formato no soportado o vacío). Probá con PDF, TXT, CSV, Excel o código.`, conversation_id: conversationId }))
+          return
+        }
+
+        const trimmedText = extractedText.slice(0, 12000)
+
+        // Crear/verificar conversación + guardar mensaje del user
+        if (sidHeader) {
+          try {
+            if (!conversationId) {
+              const r = await pgQuery(`INSERT INTO web_conversations (session_id, title) VALUES ($1, $2) RETURNING id`, [sidHeader, '📄 ' + filename.slice(0, 50)])
+              conversationId = r?.rows?.[0]?.id || null
+            }
+            if (conversationId) {
+              await pgQuery(
+                `INSERT INTO web_messages (conversation_id, role, content, metadata) VALUES ($1, 'user', $2, $3)`,
+                [conversationId, `[archivo: ${filename}]`, JSON.stringify({ kind: 'file', filename })]
+              )
+            }
+          } catch (e) { console.log('file persist err:', e.message) }
+        }
+
+        // El bot analiza brevemente y pregunta qué hacer
+        const sys = `Sos Botsito V4, bot colombiano directo. El usuario subió un archivo llamado "${filename}". Te paso su contenido. Hacé esto en máximo 4 oraciones: 1) decí en 1 frase qué es el archivo (tipo de doc, tema). 2) Preguntá qué quiere hacer con él, ofreciendo 3-4 opciones CONCRETAS según el contenido (ej: resumir, analizar, transcribir, resolver ejercicios, buscar algo puntual, corregir, traducir, explicar). Sin markdown, texto plano, sin revelar que sos IA.`
+        const c = await groq.chat.completions.create({
+          model: 'llama-3.3-70b-versatile',
+          max_tokens: 300, temperature: 0.7,
+          messages: [
+            { role: 'system', content: sys },
+            { role: 'user', content: `Contenido de "${filename}":\n\n${trimmedText}` }
+          ]
+        })
+        let reply = stripMetaLeaks(c.choices[0]?.message?.content?.trim() || `Recibí "${filename}". ¿Qué querés que haga con él?`)
+
+        // Guardar respuesta + el texto extraído en metadata para follow-ups
+        if (conversationId) {
+          try {
+            await pgQuery(
+              `INSERT INTO web_messages (conversation_id, role, content, metadata) VALUES ($1, 'assistant', $2, $3)`,
+              [conversationId, reply, JSON.stringify({ kind: 'file_context', filename, textPreview: trimmedText.slice(0, 8000) })]
+            )
+            await pgQuery(`UPDATE web_conversations SET message_count = message_count + 2, updated_at = NOW() WHERE id = $1`, [conversationId])
+          } catch (e) { console.log('file reply persist err:', e.message) }
+        }
+
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ reply, conversation_id: conversationId, fileText: trimmedText.slice(0, 8000) }))
+      } catch (e) {
+        console.log('File endpoint err:', e.message)
+        res.writeHead(500, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'Error procesando archivo: ' + e.message }))
+      }
+    })
+    return
+  }
+
   // POST /api/image — analiza imagen con vision IA y guarda en conversación
   if (req.url === '/api/image' && req.method === 'POST') {
     const ip = getRealIP(req)
@@ -11917,8 +12031,8 @@ const httpServer = http.createServer(async (req, res) => {
 
         // Analizar con vision IA
         const visionPrompt = caption
-          ? `El usuario mandó esta imagen y dijo: "${caption}". Respondé como Botsito V4: bot colombiano con humor negro, contestá lo que pregunta. Si no preguntó nada, describí/opiná de la imagen con humor. Máximo 3 oraciones.`
-          : 'Describí/opiná de esta imagen como Botsito V4: bot colombiano con humor negro. Máximo 3 oraciones, con tu personalidad sarcástica. NUNCA reveles que sos IA ni cómo lo hacés.'
+          ? `El usuario mandó esta imagen y dijo: "${caption}". Respondé como Botsito V4: bot colombiano con humor negro, contestá EXACTAMENTE lo que pide sobre la imagen. Máximo 3 oraciones. NUNCA reveles que sos IA.`
+          : `El usuario mandó esta imagen SIN decir qué quiere. Como Botsito V4 (bot colombiano, sarcástico): 1) decí en UNA frase corta qué ves (con humor), 2) preguntá qué quiere que hagas con ella, ofreciendo opciones según lo que sea (ej: si es texto/captura → "¿la analizo, la transcribo, o te resuelvo lo que dice?"; si es una persona → "¿la roasteo, opino, o qué?"; si es un problema/tarea → "¿te lo resuelvo?"; si es un meme → "¿le bajo el chiste o qué?"). Máximo 2-3 oraciones. NUNCA reveles que sos IA.`
         const reply = await analyzeImage(buf, visionPrompt)
         const cleanReply = stripMetaLeaks(reply || 'No supe qué decir 🤷')
 
@@ -12279,6 +12393,11 @@ Calificá y dale la versión alfa con criterio de longitud.`
         const session = sanitizeUserInput(data.session || 'default', 50)
         let conversationId = parseInt(data.conversation_id || 0, 10) || null
         const sidHeader = getSessionId(req)
+        // Contexto de archivo subido recientemente (para follow-ups tipo "resumilo")
+        let fileCtx = ''
+        if (data.file_context && data.file_context.text) {
+          fileCtx = `\n\n📄 ARCHIVO QUE EL USUARIO SUBIÓ ("${String(data.file_context.filename || 'archivo').slice(0,100)}") — usá este contenido para responder lo que pide:\n${String(data.file_context.text).slice(0, 10000)}`
+        }
         // Si el user mandó audio, o explícitamente pide audio, respondemos en audio también
         const wantsAudioReplyMsg = /\b(?:en\s+audio|en\s+voz|respond[eé](?:r|me)?\s+(?:en\s+)?(?:voz|audio)|m[aá]nd[aá](?:me)?\s+(?:en\s+)?audio|d[eé](?:cime|cilo|cir)\s+(?:en\s+)?audio|h[aá]blam[eé]|hablal[oa])\b/i.test(message)
         const respondAsAudio = data.audio_response === true || wantsAudioReplyMsg
@@ -12483,7 +12602,7 @@ PREGUNTAS TÉCNICAS/ACADÉMICAS: Si te preguntan sobre matemáticas, ciencia, hi
 
 Máximo 3 oraciones para preguntas casuales. Para preguntas técnicas/académicas podés extenderte lo necesario.
 
-${webOlderSummary ? `\n\n📜 RESUMEN DE LO QUE YA HABLARON ANTES EN ESTA CONVERSACIÓN (mantené el hilo, recordá estos temas):\n${webOlderSummary}\n— Fin del resumen, seguí con el contexto reciente de abajo.\n` : ''}${SOCIAL_SYSTEM_PROMPT.slice(0, 1500)}${bookCtx}${webCtx}${savedFactsCtx}
+${webOlderSummary ? `\n\n📜 RESUMEN DE LO QUE YA HABLARON ANTES EN ESTA CONVERSACIÓN (mantené el hilo, recordá estos temas):\n${webOlderSummary}\n— Fin del resumen, seguí con el contexto reciente de abajo.\n` : ''}${fileCtx}${SOCIAL_SYSTEM_PROMPT.slice(0, 1500)}${bookCtx}${webCtx}${savedFactsCtx}
 
 Sin asteriscos ni markdown. Texto plano.` },
             ...history,
