@@ -475,13 +475,16 @@
   @keyframes orbBreathe { 0%,100% { transform: scale(1); box-shadow: 0 0 50px rgba(93,124,255,0.5); } 50% { transform: scale(1.06); box-shadow: 0 0 80px rgba(168,85,247,0.7); } }
   @keyframes orbThink { 0%,100% { box-shadow: 0 0 40px rgba(93,124,255,0.4); filter: brightness(0.9); } 50% { box-shadow: 0 0 90px rgba(236,72,153,0.8); filter: brightness(1.15); } }
   @keyframes orbSpeak { 0%,100% { transform: scale(1.02); } 30% { transform: scale(1.11); } 60% { transform: scale(0.98); } }
-  /* Barras de ecualizador debajo del orbe cuando habla */
-  .voice-eq { display: flex; gap: 5px; align-items: flex-end; height: 28px; }
-  .voice-eq span { width: 5px; background: linear-gradient(var(--accent2), var(--accent3)); border-radius: 3px; height: 6px; }
+  /* Barras de ecualizador: reaccionan a TU voz al escuchar (JS) y animan al hablar (CSS) */
+  .voice-eq { display: flex; gap: 5px; align-items: center; justify-content: center; height: 30px; opacity: 0.35; transition: opacity 0.3s; }
+  .voice-eq.live { opacity: 1; }                                   /* visible mientras escucha */
+  .voice-orb-wrap.speaking ~ .voice-eq { opacity: 1; }            /* visible mientras habla */
+  .voice-eq span { width: 5px; background: linear-gradient(var(--accent), var(--accent3)); border-radius: 3px; height: 6px; transition: height 0.08s ease-out; }
   .voice-orb-wrap.speaking ~ .voice-eq span { animation: eq 0.8s ease-in-out infinite; }
-  .voice-eq span:nth-child(1){ animation-delay: 0s; } .voice-eq span:nth-child(2){ animation-delay: .15s; }
-  .voice-eq span:nth-child(3){ animation-delay: .3s; } .voice-eq span:nth-child(4){ animation-delay: .45s; }
-  .voice-eq span:nth-child(5){ animation-delay: .6s; }
+  .voice-eq span:nth-child(1){ animation-delay: 0s; } .voice-eq span:nth-child(2){ animation-delay: .12s; }
+  .voice-eq span:nth-child(3){ animation-delay: .24s; } .voice-eq span:nth-child(4){ animation-delay: .36s; }
+  .voice-eq span:nth-child(5){ animation-delay: .48s; } .voice-eq span:nth-child(6){ animation-delay: .6s; }
+  .voice-eq span:nth-child(7){ animation-delay: .72s; }
   @keyframes eq { 0%,100% { height: 6px; } 50% { height: 26px; } }
   .voice-status { font-size: 1.1em; color: var(--text); text-align: center; min-height: 28px; font-weight: 500; text-shadow: 0 1px 4px rgba(0,0,0,0.5); }
   .voice-controls { display: flex; gap: 18px; align-items: center; }
@@ -807,6 +810,7 @@ function VoiceMode({ onTurn, onClose }) {
   const mutedRef = useRef(false);
   const camOnRef = useRef(false);
   const stateRef = useRef('idle');
+  const eqRef = useRef(null);  // contenedor de barras del ecualizador (reactivo a la voz)
   const setSt = (s) => { stateRef.current = s; setState(s); };
 
   useEffect(() => { mutedRef.current = muted; }, [muted]);
@@ -901,6 +905,19 @@ function VoiceMode({ onTurn, onClose }) {
           flags.speechMs += (now - lastTick);  // acumula tiempo hablando
         }
         lastTick = now;
+        // Animar barras del ecualizador con la voz real (5 bandas de frecuencia)
+        if (eqRef.current) {
+          const bars = eqRef.current.children;
+          const bands = bars.length;
+          const bucket = Math.floor(data.length / bands);
+          for (let i = 0; i < bands; i++) {
+            let sum = 0;
+            for (let j = 0; j < bucket; j++) sum += data[i * bucket + j];
+            const level = sum / bucket; // 0-255
+            const h = Math.max(6, Math.min(28, (level / 255) * 60));
+            bars[i].style.height = h + 'px';
+          }
+        }
         const silentFor = now - lastLoud;
         // Cortar si: ya habló y lleva 1.5s callado. O timeout 14s. O 4s sin nada de voz al inicio.
         if ((flags.spoke && silentFor > 1500) || (now - startedAt > 14000) || (!flags.spoke && now - startedAt > 4000)) {
@@ -919,6 +936,7 @@ function VoiceMode({ onTurn, onClose }) {
   async function processTurn(blob, mime) {
     if (!activeRef.current) return;
     setSt('thinking');
+    resetEq();  // limpiar alturas inline para que la animacion de 'hablando' funcione
     try {
       const audioDataUrl = await blobToDataUrl(blob);
       const frame = captureFrame();
@@ -970,6 +988,11 @@ function VoiceMode({ onTurn, onClose }) {
 
   function resumeAfterDelay() {
     setTimeout(() => { if (activeRef.current && !mutedRef.current) startListening(); else setSt('idle'); }, 1200);
+  }
+
+  // Limpia las alturas inline de las barras (para que CSS controle la animacion de 'hablando')
+  function resetEq() {
+    if (eqRef.current) for (const b of eqRef.current.children) b.style.height = '';
   }
 
   function blobToDataUrl(blob) {
@@ -1042,7 +1065,7 @@ function VoiceMode({ onTurn, onClose }) {
           <img src="/avatar.png" alt="" onError={(e) => { e.target.parentElement.innerHTML = '🦊'; }} />
         </div>
       </div>
-      <div className="voice-eq"><span></span><span></span><span></span><span></span><span></span></div>
+      <div ref={eqRef} className={`voice-eq ${state === 'listening' ? 'live' : ''}`}><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
       <div className="voice-status">{statusText}</div>
       <div className="voice-controls">
         <button className={`voice-btn ${camOn ? 'active' : ''}`} onClick={toggleCam} title={camOn ? 'Cámara activada' : 'Cámara desactivada'}>
