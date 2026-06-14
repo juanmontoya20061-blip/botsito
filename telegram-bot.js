@@ -414,7 +414,11 @@ async function ensureTelegramSchema() {
 }
 
 // ── Memoria por usuario (Postgres) ──
-const MAX_HISTORY = 12
+// MAX_HISTORY pares (user+assistant). 50 = 100 mensajes guardados.
+// Los últimos 30 mensajes se mandan al modelo (15 turnos), los más viejos quedan en backup
+// para resúmenes/búsqueda contextual.
+const MAX_HISTORY = 50
+const CONTEXT_WINDOW = 30  // mensajes que se mandan a Groq por turno
 async function getUserMemory(userId) {
   const r = await pgQuery('SELECT chat_history FROM tg_users WHERE user_id = $1', [userId])
   if (!r?.rows?.length) return []
@@ -9373,8 +9377,20 @@ async function aiRespondTo(ctx, userText, asAudio = false) {
     }
     const userId = ctx.from.id
     await appendMemory(userId, 'user', userText)
-    const history = await getUserMemory(userId)
+    const fullHistory = await getUserMemory(userId)
+    // Solo mandamos los últimos CONTEXT_WINDOW msgs al modelo (60 msgs = 30 turnos)
+    const history = fullHistory.slice(-CONTEXT_WINDOW)
     let sysPrompt = await buildBotSystemPrompt(ctx.chat.id, asAudio)
+
+    // Si hay historial más viejo, agregamos un resumen al system prompt
+    if (fullHistory.length > CONTEXT_WINDOW) {
+      const olderMsgs = fullHistory.slice(0, -CONTEXT_WINDOW)
+      const summary = olderMsgs
+        .slice(-20)  // máximo 20 mensajes viejos para no inflar prompt
+        .map(m => `${m.role === 'user' ? 'User' : 'Vos'}: ${(m.content || '').slice(0, 150)}`)
+        .join('\n')
+      sysPrompt += `\n\n📜 RESUMEN DE CONVERSACIÓN ANTERIOR (úsalo para mantener el hilo si referencian temas viejos):\n${summary}\n\n— Fin del resumen. Continuá la conversación con el contexto reciente que viene en messages.`
+    }
 
     // ── Contexto del reply: si el user hace reply a un mensaje, incluirlo ──
     const replyMsg = ctx.message?.reply_to_message
@@ -10035,16 +10051,31 @@ Tu trabajo doble:
 2) GENERAR la mejor respuesta Sigma/Alfa para mandarle a ella.
 
 ESTILO de la respuesta alfa que generás:
-- DOMINANTE, NARCISESTA, HUMOR NEGRO CABRÓN, FRAME INQUEBRANTABLE
+- DOMINANTE, NARCISISTA, HUMOR NEGRO CABRÓN, FRAME INQUEBRANTABLE
 - Nunca te justifiques, nunca expliques, nunca defiendas
 - Nunca validar a la chica
-- AMPLIFICACIÓN + RIDICULIZACIÓN + ABSURDO + PUSH-PULL
-- Arrogante pero divertido
-- CORTA (1-2 oraciones MAX)
+- AMPLIFICACIÓN + RIDICULIZACIÓN + ABSURDO + PUSH-PULL + INVERSIÓN DE ROLES
+- Arrogante pero divertido — el humor es clave, sin humor sos un creído común
+- CORTA (1-2 oraciones, pero CON PUNZÓN — no monosílabos)
 - Si el test es de mierda, devuélvelo multiplicado x10
 - Vos sos el premio, ella se gana tu atención
 
-Estilo: mezcla de Velacu (100 Shit Tests), Sigma de Iván Barca, La Biblia del Seductor.
+⚠️ PROHIBIDO RESPUESTAS DÉBILES Y GENÉRICAS — esto es lo MÁS importante:
+- ❌ NUNCA respondas "soltero, y vos?" / "sí, ¿y?" / "y vos?" / "depende" / "qué te importa" — son respuestas de PRINCIPIANTE, las rechazo
+- ❌ NUNCA hagas pregunta-eco sin gracia (ella pregunta X, vos preguntás X de vuelta)
+- ❌ NUNCA respondas con 3-5 palabras secas sin punzón ni humor
+- ✅ SIEMPRE meter una vuelta de tuerca: invertir, amplificar, ridiculizar o hacer broma absurda
+- ✅ EJEMPLOS DE RESPUESTAS CALIDAD (estilo objetivo):
+   - Ella: "¿Estás soltero?" → "¿Ya querés postularte? Las entrevistas son los martes y traés CV"
+   - Ella: "¿Tenés novia?" → "Tengo lista de espera, pero no garantizo nada"
+   - Ella: "¿Cuántos años tenés?" → "Los suficientes para no contestar esa pregunta. Próxima."
+   - Ella: "¿Vivís solo?" → "Solo, sí. Pero aviso que el departamento exige aplicación previa"
+   - Ella: "¿En qué trabajás?" → "En esto que estamos haciendo ahora, perdiendo el tiempo a propósito"
+   - Ella: "Te creés mucho, ¿no?" → "Me crezco lo necesario para que vos lo notes, parece que funcionó"
+   - Ella: "Hola" → "Hola. Llegás 15 minutos tarde a esta conversación, pero te dejo entrar igual"
+- 🎯 PATRÓN: tomá la pregunta de ella → invertí el frame (vos sos el que decide) → metele humor absurdo o sarcasmo
+
+Estilo: mezcla de Velacu (100 Shit Tests), Sigma de Iván Barca, La Biblia del Seductor. La respuesta tiene que sonar como ALGUIEN INTELIGENTE Y CREATIVO, no un macho básico.
 
 FORMATO DE RESPUESTA (estricto, sin desviarte):
 NOTA: X/10
@@ -11356,7 +11387,52 @@ renderCommands();
 </html>
 `
 
-// Memoria de sesiones web (en RAM, max 100 sesiones, 20 msgs cada una)
+// ── Rate limiting para endpoints web (OWASP API4 — anti-spam, anti-bruteforce) ──
+// Map<ip, { count, windowStart, blockedUntil }>
+const _rateLimits = new Map()
+function checkRateLimit(ip, maxPerMinute = 30, blockMinutes = 5) {
+  if (!ip) return { allowed: true }
+  const now = Date.now()
+  const entry = _rateLimits.get(ip) || { count: 0, windowStart: now, blockedUntil: 0 }
+
+  // ¿Está bloqueado todavía?
+  if (entry.blockedUntil > now) {
+    return { allowed: false, retryAfter: Math.ceil((entry.blockedUntil - now) / 1000) }
+  }
+  // ¿Ventana de 1 minuto venció? Reseteamos contador
+  if (now - entry.windowStart > 60_000) {
+    entry.count = 0
+    entry.windowStart = now
+  }
+  entry.count++
+  _rateLimits.set(ip, entry)
+
+  if (entry.count > maxPerMinute) {
+    entry.blockedUntil = now + blockMinutes * 60_000
+    console.log(`🚫 Rate limit: IP ${ip} bloqueada por ${blockMinutes}min (${entry.count} reqs/min)`)
+    return { allowed: false, retryAfter: blockMinutes * 60 }
+  }
+  return { allowed: true, remaining: maxPerMinute - entry.count }
+}
+// Limpieza periódica del cache (cada 10 min)
+setInterval(() => {
+  const now = Date.now()
+  for (const [ip, entry] of _rateLimits) {
+    if (entry.blockedUntil < now && (now - entry.windowStart) > 600_000) _rateLimits.delete(ip)
+  }
+}, 10 * 60_000).unref?.()
+
+// ── Sanitización básica de inputs (OWASP A03 — XSS) ──
+function sanitizeUserInput(text, maxLen = 1000) {
+  if (typeof text !== 'string') return ''
+  // Trim, cap length, eliminar caracteres de control (excepto \n \r \t)
+  return text
+    .slice(0, maxLen)
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
+    .trim()
+}
+
+// Memoria de sesiones web (en RAM, max 100 sesiones, hasta 60 msgs cada una)
 const webSessions = new Map()
 function getWebSession(id) {
   if (!webSessions.has(id)) webSessions.set(id, [])
@@ -11426,8 +11502,13 @@ function readJsonBody(req) {
 const httpServer = http.createServer(async (req, res) => {
   // CORS para abrir desde cualquier origen
   res.setHeader('Access-Control-Allow-Origin', '*')
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS')
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
+  // OWASP A05 — Security headers básicos
+  res.setHeader('X-Content-Type-Options', 'nosniff')             // anti-MIME-sniff
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN')                 // anti-clickjacking
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+  res.setHeader('Permissions-Policy', 'geolocation=(self), microphone=(self), camera=(self)')
   if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return }
 
   if (req.url === '/' || req.url === '/index.html') {
@@ -11554,14 +11635,21 @@ const httpServer = http.createServer(async (req, res) => {
   }
   // ── /api/shitest/grade — califica respuesta + genera versión alfa ──
   if (req.url === '/api/shitest/grade' && req.method === 'POST') {
+    const gradeIP = getRealIP(req)
+    const rl = checkRateLimit(gradeIP, 20, 5)
+    if (!rl.allowed) {
+      res.writeHead(429, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: `Demasiados intentos. Esperá ${rl.retryAfter}s.` }))
+      return
+    }
     let body = ''
     req.on('data', c => body += c)
     req.on('end', async () => {
       try {
         const data = JSON.parse(body)
-        const scenario = (data.scenario || '').slice(0, 500)
-        const response = (data.response || '').slice(0, 500)
-        const ideal = data.ideal || []
+        const scenario = sanitizeUserInput(data.scenario || '', 500)
+        const response = sanitizeUserInput(data.response || '', 500)
+        const ideal = Array.isArray(data.ideal) ? data.ideal.slice(0, 5) : []
         const currentLevel = Math.max(1, Math.min(5, parseInt(data.level || 1, 10)))
         if (!scenario || !response) {
           res.writeHead(400, { 'Content-Type': 'application/json' })
@@ -11590,6 +11678,22 @@ RESPUESTA ALFA QUE GENERÁS — USÁ CRITERIO PARA LA LONGITUD:
 - NUNCA más de 2 oraciones, NUNCA párrafos. La respuesta alfa debe ser CORTA y CHIRRIANTE, no narrativa.
 
 ESTILO: dominante, narcisista justo, humor negro cabrón, amplificación + ridiculización + absurdo + push-pull. NUNCA validar, NUNCA explicar, NUNCA justificar.
+
+⚠️ PROHIBIDO RESPUESTAS DÉBILES Y GENÉRICAS — esto es CRÍTICO:
+- ❌ NUNCA respondas "soltero, y vos?" / "sí, ¿y?" / "y vos?" / "depende" / "qué te importa" — son básicas
+- ❌ NUNCA hagas pregunta-eco sin gracia (ella pregunta X, vos preguntás X de vuelta)
+- ❌ NUNCA respuestas de 3-5 palabras secas sin punzón ni humor
+- ✅ SIEMPRE meter una vuelta de tuerca: invertir frame, amplificar, ridiculizar o broma absurda
+
+EJEMPLOS DE RESPUESTAS CALIDAD (este es el nivel a generar):
+- Ella: "¿Estás soltero?" → "¿Ya querés postularte? Las entrevistas son los martes y traés CV"
+- Ella: "¿Tenés novia?" → "Tengo lista de espera, pero no garantizo nada"
+- Ella: "¿Cuántos años tenés?" → "Los suficientes para no contestar esa pregunta. Próxima."
+- Ella: "Te creés mucho, ¿no?" → "Me crezco lo necesario para que vos lo notes, parece que funcionó"
+- Ella: "Hola" → "Hola. Llegás 15 minutos tarde a esta conversación, pero te dejo entrar"
+- Ella: "¿En qué trabajás?" → "En esto que estamos haciendo, perdiendo el tiempo a propósito"
+
+🎯 PATRÓN ALFA: tomá la pregunta de ella → invertí el frame (vos sos el que decide) → metele humor absurdo o sarcasmo. La respuesta tiene que sonar inteligente y creativa, no a macho básico.
 
 ${bookCtx ? `\n📖 PRINCIPIOS DE LOS LIBROS APLICABLES A ESTE CASO:\n${bookCtx.slice(0, 600)}\n` : ''}
 
@@ -11646,20 +11750,28 @@ Calificá y dale la versión alfa con criterio de longitud.`
   if (req.url === '/api/chat' && req.method === 'POST') {
     let body = ''
     const userIP = getRealIP(req)
+    // OWASP API4 — rate limit: max 30 mensajes/min por IP, bloqueo 5 min si abusa
+    const rl = checkRateLimit(userIP, 30, 5)
+    if (!rl.allowed) {
+      res.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': String(rl.retryAfter) })
+      res.end(JSON.stringify({ error: `Demasiados mensajes. Esperá ${rl.retryAfter}s antes de reintentar.` }))
+      return
+    }
     req.on('data', chunk => body += chunk)
     req.on('end', async () => {
       try {
         const data = JSON.parse(body)
-        const message = (data.message || '').slice(0, 500)
-        const session = (data.session || 'default').slice(0, 50)
+        const message = sanitizeUserInput(data.message || '', 500)
+        const session = sanitizeUserInput(data.session || 'default', 50)
         if (!message) {
           res.writeHead(400, { 'Content-Type': 'application/json' })
-          res.end(JSON.stringify({ error: 'Empty message' }))
+          res.end(JSON.stringify({ error: 'Mensaje vacío' }))
           return
         }
         const history = getWebSession(session)
         history.push({ role: 'user', content: message })
-        while (history.length > 20) history.shift()
+        // Subimos cap a 60 msgs (antes 20). Los más viejos se descartan.
+        while (history.length > 60) history.shift()
 
         // Buscar conocimiento relevante si es situación social
         const socialRx = /\b(?:chica|mujer|novia|crush|ex|amiga|cita|rechaz|me\s+dijo|friendzone|celos|seducci|conquist|manipul|shit\s*test|le\s+digo|le\s+respondo|qu[eé]\s+hago|situaci[oó]n|consejo\s+(?:alfa|sigma))\b/i
@@ -11818,6 +11930,14 @@ Sin asteriscos ni markdown. Texto plano.` },
 
   // POST /api/admin/login {password} → devuelve token si es correcto
   if (req.url === '/api/admin/login' && req.method === 'POST') {
+    // OWASP A07 — anti-bruteforce: 5 intentos/min, bloqueo 15min
+    const loginIP = getRealIP(req)
+    const rl = checkRateLimit(loginIP, 5, 15)
+    if (!rl.allowed) {
+      res.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': String(rl.retryAfter) })
+      res.end(JSON.stringify({ error: `Demasiados intentos. Esperá ${Math.ceil(rl.retryAfter/60)} min.` }))
+      return
+    }
     const body = await readJsonBody(req)
     if (!ADMIN_PASSWORD) {
       res.writeHead(503, { 'Content-Type': 'application/json' })
