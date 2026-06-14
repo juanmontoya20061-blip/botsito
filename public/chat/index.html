@@ -553,12 +553,31 @@ function groupConvsByDate(convs) {
   return groups;
 }
 
-const QUICK_PROMPTS = [
+// Pool grande de prompts — se eligen 4 random cada vez que se carga el welcome
+const QUICK_PROMPTS_POOL = [
   { title: '🤖 ¿Qué podés hacer?', text: 'Contame qué cosas sabés hacer' },
   { title: '💬 Dame un dato curioso', text: 'Dame un dato curioso random' },
   { title: '🎯 Probar un shit test', text: 'Lanzame un shit test' },
   { title: '🧠 Consejo de mentalidad', text: 'Dame un consejo de mentalidad sigma' },
+  { title: '😂 Contame un chiste', text: 'Contame un chiste pesado' },
+  { title: '🔥 Haceme un roast', text: 'Haceme un roast sin piedad' },
+  { title: '💪 Frase motivadora', text: 'Tirame una frase que me prenda el día' },
+  { title: '🌹 Tip de seducción', text: 'Dame un tip de seducción que sirva' },
+  { title: '🧮 Resolveme algo', text: 'Ayudame con un problema de matemáticas' },
+  { title: '📺 Recomendame una serie', text: 'Recomendame una serie buena para maratonear' },
+  { title: '🍳 Receta rápida', text: 'Dame una receta rápida y barata' },
+  { title: '💡 Idea de negocio', text: 'Tirame una idea de negocio con poca plata' },
+  { title: '🎵 Recomendame música', text: 'Recomendame canciones según mi mood' },
+  { title: '✍️ Ayuda a escribir', text: 'Ayudame a escribir un mensaje importante' },
+  { title: '🗺️ Dato de historia', text: 'Contame algo de historia que no sepa' },
+  { title: '🧘 Consejo de vida', text: 'Dame un consejo de vida real, sin cliché' },
+  { title: '⚡ Reto del día', text: 'Ponme un reto para hoy' },
+  { title: '🤔 Pregunta filosófica', text: 'Haceme una pregunta filosófica heavy' },
 ];
+function pickQuickPrompts(n = 4) {
+  const shuffled = [...QUICK_PROMPTS_POOL].sort(() => Math.random() - 0.5);
+  return shuffled.slice(0, n);
+}
 
 // ──── Sidebar item ────
 function ConvItem({ conv, active, onClick, onRename, onArchive, onDelete }) {
@@ -637,7 +656,9 @@ function extractSocialUrl(text) {
 }
 
 // ──── Shitest request detection ────
-const SHITEST_START_RX = /^\s*(?:\/?shit\s*tests?|shi+t?[\s_-]*tests?|dame\s+(?:un\s+)?(?:shit\s*test|shitests?|prueba\s+social|test\s+social)|hazme\s+(?:un\s+)?(?:shit\s*test|shitests?)|lanza(?:me)?\s+(?:un\s+)?(?:shit\s*test|shitests?)|tira(?:me)?\s+(?:un\s+)?(?:shit\s*test|shitests?)|p[oó]nme\s+(?:un\s+)?(?:shit\s*test|shitests?)|quiero\s+(?:un\s+)?(?:shit\s*test|shitests?|probar(?:me)?\s+(?:con\s+)?(?:un\s+)?shit\s*test)|pruebame|probar(?:me)?\s+(?:con\s+)?(?:un\s+)?shit\s*test|necesito\s+(?:un\s+)?shit\s*test|empieza\s+(?:un\s+)?shit\s*test)\b/i;
+// Detecta cualquier mención de shitest/shit test/prueba social en cualquier parte del mensaje.
+// Cubre: shitest, shittest, shit test, shitests, /shitest, "dame un shitest", "lanzame un shit test", etc.
+const SHITEST_START_RX = /\b(?:shi+t+\s*e?sts?|shi+t+\s+tests?|prueba\s+social|test\s+social)\b|\/shitest/i;
 const SHITEST_CANCEL_RX = /^\s*(?:cancelar|cancel|salir|skip|saltar|stop|ya\s+no|no\s+m[aá]s)\s*\.?\s*$/i;
 
 // ──── Download Card ────
@@ -654,24 +675,28 @@ function DownloadCard({ url }) {
 
   async function download(asAudio) {
     setBusy(true);
+    // Link directo GET — funciona en PC (descarga por Content-Disposition)
+    // y en Android WebView (lo captura el DownloadListener nativo)
+    const dlUrl = `/api/download?url=${encodeURIComponent(url)}&format=${asAudio ? 'audio' : 'video'}`;
     try {
-      const r = await fetch('/api/download', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Session-Id': SESSION_ID },
-        body: JSON.stringify({ url, format: asAudio ? 'audio' : 'video' }),
-      });
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Error');
-      const blob = await r.blob();
-      const cd = r.headers.get('content-disposition') || '';
-      const fname = cd.match(/filename="?([^";]+)"?/)?.[1] || `botsito-download${asAudio ? '.mp3' : '.mp4'}`;
+      // En Android WebView con DownloadListener: navegar dispara la descarga nativa
+      if (/wv|BotsitoApp/i.test(navigator.userAgent)) {
+        window.location.href = dlUrl;
+        setTimeout(() => setBusy(false), 3000);
+        return;
+      }
+      // En PC/navegador normal: crear link de descarga
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = fname;
+      a.href = dlUrl;
+      a.download = '';
+      document.body.appendChild(a);
       a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      document.body.removeChild(a);
+      setTimeout(() => setBusy(false), 3000);
     } catch (e) {
       alert('Error: ' + e.message);
-    } finally { setBusy(false); }
+      setBusy(false);
+    }
   }
 
   return (
@@ -700,6 +725,7 @@ function App() {
   const [recording, setRecording] = useState(false);
   const [recordingTime, setRecordingTime] = useState(0);
   const [activeShitest, setActiveShitest] = useState(null);  // { scenario, ideal, difficulty }
+  const [quickPrompts, setQuickPrompts] = useState(() => pickQuickPrompts(4));
   const [shitestLevel, setShitestLevel] = useState(() => {
     const saved = parseInt(localStorage.getItem('botsito_st_level') || '1', 10);
     return Math.max(1, Math.min(5, saved));
@@ -746,6 +772,8 @@ function App() {
     setActiveId(null);
     setMessages([]);
     setInput('');
+    setActiveShitest(null);
+    setQuickPrompts(pickQuickPrompts(4));
     setSidebarOpen(false);
     setTimeout(() => inputRef.current?.focus(), 100);
   }
@@ -883,7 +911,14 @@ function App() {
     }
 
     // ── Caso 2: texto normal → /api/chat ──
-    setMessages(prev => [...prev, { id: Date.now(), role: 'user', content: messageText, metadata: opts.userAudio ? { audioUrl: opts.userAudio } : undefined }]);
+    const isVoiceMsg = !!opts.userAudio;
+    // Si el user mandó audio, su burbuja muestra SOLO el audio (no la transcripción)
+    setMessages(prev => [...prev, {
+      id: Date.now(),
+      role: 'user',
+      content: isVoiceMsg ? '' : messageText,
+      metadata: isVoiceMsg ? { audioUrl: opts.userAudio, audioOnly: true } : undefined,
+    }]);
     try {
       const r = await api('/api/chat', {
         method: 'POST',
@@ -896,7 +931,14 @@ function App() {
       });
       if (r.conversation_id && r.conversation_id !== activeId) await refreshConvs(r.conversation_id);
       else setConversations(prev => prev.map(c => c.id === activeId ? { ...c, updated_at: new Date().toISOString() } : c).sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at)));
-      const botMsg = { id: Date.now() + 1, role: 'assistant', content: r.reply, metadata: r.audio ? { audioUrl: r.audio } : undefined };
+      // Si el user mandó audio Y hay respuesta de audio, el bot muestra SOLO audio (sin texto)
+      const botAudioOnly = isVoiceMsg && !!r.audio;
+      const botMsg = {
+        id: Date.now() + 1,
+        role: 'assistant',
+        content: botAudioOnly ? '' : r.reply,
+        metadata: r.audio ? { audioUrl: r.audio, audioOnly: botAudioOnly } : undefined,
+      };
       setMessages(prev => [...prev, botMsg]);
       // Auto-play audio response
       if (r.audio) {
@@ -1063,7 +1105,7 @@ function App() {
               <h1>Hola, soy Botsito</h1>
               <p>Preguntame lo que quieras, mandame fotos, audios o links de TikTok/YT/IG.</p>
               <div className="quick-prompts">
-                {QUICK_PROMPTS.map((p, i) => (
+                {quickPrompts.map((p, i) => (
                   <button key={i} className="quick-prompt" onClick={() => handleSend(p.text)}>
                     <strong>{p.title}</strong>
                     <span>{p.text}</span>

@@ -11998,6 +11998,63 @@ const httpServer = http.createServer(async (req, res) => {
     return
   }
 
+  // GET /api/download?url=...&format=audio|video → versión link directo (necesario para Android WebView)
+  if (req.url?.startsWith('/api/download?') && req.method === 'GET') {
+    const ip = getRealIP(req)
+    const rl = checkRateLimit(ip, 8, 10)
+    if (!rl.allowed) {
+      res.writeHead(429, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: `Demasiadas descargas. Esperá ${rl.retryAfter}s.` }))
+      return
+    }
+    try {
+      const parsedUrl = new URL(req.url, 'http://localhost')
+      const targetUrl = sanitizeUserInput(parsedUrl.searchParams.get('url') || '', 500)
+      const wantsAudio = parsedUrl.searchParams.get('format') === 'audio' || parsedUrl.searchParams.get('audio') === '1' || parsedUrl.searchParams.get('audio') === 'true'
+
+      const social = extractSocialUrl(targetUrl)
+      if (!social) {
+        res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' })
+        res.end('URL no válida')
+        return
+      }
+      const dl = await downloadSocialMedia(social.url)
+      if (!dl?.buffer) {
+        res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' })
+        res.end('No se pudo descargar')
+        return
+      }
+      let finalBuf = dl.buffer
+      let finalName = dl.filename
+      let contentType = dl.type === 'video' ? 'video/mp4' : (dl.type === 'image' ? 'image/jpeg' : 'application/octet-stream')
+      if (wantsAudio && dl.type === 'video') {
+        const tmpVid = path.join(os.tmpdir(), `web_dl_${Date.now()}.mp4`)
+        const tmpAud = path.join(os.tmpdir(), `web_dl_${Date.now()}.mp3`)
+        fsSync.writeFileSync(tmpVid, dl.buffer)
+        await new Promise((resolve, reject) => {
+          const proc = spawn('ffmpeg', ['-y', '-i', tmpVid, '-vn', '-acodec', 'libmp3lame', '-b:a', '192k', tmpAud])
+          proc.on('close', code => code === 0 ? resolve() : reject(new Error('ffmpeg falló')))
+          proc.on('error', reject)
+        })
+        finalBuf = fsSync.readFileSync(tmpAud)
+        finalName = dl.filename.replace(/\.(mp4|mov|webm|mkv)$/i, '.mp3')
+        contentType = 'audio/mpeg'
+        try { fsSync.unlinkSync(tmpVid); fsSync.unlinkSync(tmpAud) } catch {}
+      }
+      res.writeHead(200, {
+        'Content-Type': contentType,
+        'Content-Disposition': `attachment; filename="${finalName}"`,
+        'Content-Length': finalBuf.length,
+      })
+      res.end(finalBuf)
+    } catch (e) {
+      console.log('GET download err:', e.message)
+      res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' })
+      res.end('Error: ' + e.message.slice(0, 200))
+    }
+    return
+  }
+
   // POST /api/download — bajar TikTok/YT/IG y retornar el archivo
   if (req.url === '/api/download' && req.method === 'POST') {
     const ip = getRealIP(req)
@@ -12233,6 +12290,7 @@ Calificá y dale la versión alfa con criterio de longitud.`
 
         // Si hay session_id (cliente nuevo con multi-chat), persistir en DB
         let dbHistory = null
+        let webOlderSummary = ''
         if (sidHeader) {
           try {
             // Si no se pasó conversation_id, crear nueva conversación
@@ -12260,12 +12318,31 @@ Calificá y dale la versión alfa con criterio de longitud.`
                 `INSERT INTO web_messages (conversation_id, role, content) VALUES ($1, 'user', $2)`,
                 [conversationId, message]
               )
-              // Recuperar historial de la DB (últimos 60 msgs de esta conv)
-              const histR = await pgQuery(
-                `SELECT role, content FROM web_messages WHERE conversation_id = $1 ORDER BY created_at ASC, id ASC LIMIT 60`,
+              // MEMORIA ESCALONADA: últimos 40 msgs directos + resumen de los viejos
+              const recentR = await pgQuery(
+                `SELECT role, content FROM (
+                   SELECT role, content, id FROM web_messages WHERE conversation_id = $1
+                   ORDER BY created_at DESC, id DESC LIMIT 40
+                 ) sub ORDER BY id ASC`,
                 [conversationId]
               )
-              dbHistory = (histR?.rows || []).map(r => ({ role: r.role, content: r.content }))
+              dbHistory = (recentR?.rows || []).map(r => ({ role: r.role, content: r.content }))
+
+              // Si hay más de 40 mensajes, traemos un resumen de los anteriores
+              const cntR = await pgQuery(`SELECT COUNT(*)::int AS c FROM web_messages WHERE conversation_id = $1`, [conversationId])
+              const totalMsgs = cntR?.rows?.[0]?.c || 0
+              if (totalMsgs > 40) {
+                const olderR = await pgQuery(
+                  `SELECT role, content FROM (
+                     SELECT role, content, id FROM web_messages WHERE conversation_id = $1
+                     ORDER BY created_at DESC, id DESC OFFSET 40 LIMIT 60
+                   ) sub ORDER BY id ASC`,
+                  [conversationId]
+                )
+                webOlderSummary = (olderR?.rows || [])
+                  .map(r => `${r.role === 'user' ? 'User' : 'Vos'}: ${(r.content || '').slice(0, 120)}`)
+                  .join('\n').slice(0, 2500)
+              }
             }
           } catch (e) { console.log('DB persist err:', e.message) }
         }
@@ -12406,7 +12483,7 @@ PREGUNTAS TÉCNICAS/ACADÉMICAS: Si te preguntan sobre matemáticas, ciencia, hi
 
 Máximo 3 oraciones para preguntas casuales. Para preguntas técnicas/académicas podés extenderte lo necesario.
 
-${SOCIAL_SYSTEM_PROMPT.slice(0, 1500)}${bookCtx}${webCtx}${savedFactsCtx}
+${webOlderSummary ? `\n\n📜 RESUMEN DE LO QUE YA HABLARON ANTES EN ESTA CONVERSACIÓN (mantené el hilo, recordá estos temas):\n${webOlderSummary}\n— Fin del resumen, seguí con el contexto reciente de abajo.\n` : ''}${SOCIAL_SYSTEM_PROMPT.slice(0, 1500)}${bookCtx}${webCtx}${savedFactsCtx}
 
 Sin asteriscos ni markdown. Texto plano.` },
             ...history,
