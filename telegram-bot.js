@@ -12001,7 +12001,7 @@ const httpServer = http.createServer(async (req, res) => {
           return
         }
 
-        // Si hay session_id, crear/actualizar conversación
+        // Si hay session_id, crear/verificar conversación (el mensaje del user se guarda después con la descripción)
         if (sidHeader) {
           try {
             if (!conversationId) {
@@ -12010,9 +12010,7 @@ const httpServer = http.createServer(async (req, res) => {
                 [sidHeader, caption ? caption.slice(0, 60) : '📷 Imagen']
               )
               conversationId = r?.rows?.[0]?.id || null
-            }
-            if (conversationId) {
-              // Verificar ownership
+            } else {
               const own = await pgQuery(`SELECT 1 FROM web_conversations WHERE id = $1 AND session_id = $2`, [conversationId, sidHeader])
               if (!own?.rows?.length) {
                 const r = await pgQuery(
@@ -12021,24 +12019,39 @@ const httpServer = http.createServer(async (req, res) => {
                 )
                 conversationId = r?.rows?.[0]?.id || null
               }
-              await pgQuery(
-                `INSERT INTO web_messages (conversation_id, role, content, metadata) VALUES ($1, 'user', $2, $3)`,
-                [conversationId, caption || '[imagen]', JSON.stringify({ kind: 'image', size: buf.length })]
-              )
             }
-          } catch (e) { console.log('img persist err:', e.message) }
+          } catch (e) { console.log('img conv err:', e.message) }
         }
 
-        // Analizar con vision IA
+        // Analizar con vision IA — devuelve respuesta visible + descripción detallada para memoria
         const visionPrompt = caption
-          ? `El usuario mandó esta imagen y dijo: "${caption}". Respondé como Botsito V4: bot colombiano con humor negro, contestá EXACTAMENTE lo que pide sobre la imagen. Máximo 3 oraciones. NUNCA reveles que sos IA.`
-          : `El usuario mandó esta imagen SIN decir qué quiere. Como Botsito V4 (bot colombiano, sarcástico): 1) decí en UNA frase corta qué ves (con humor), 2) preguntá qué quiere que hagas con ella, ofreciendo opciones según lo que sea (ej: si es texto/captura → "¿la analizo, la transcribo, o te resuelvo lo que dice?"; si es una persona → "¿la roasteo, opino, o qué?"; si es un problema/tarea → "¿te lo resuelvo?"; si es un meme → "¿le bajo el chiste o qué?"). Máximo 2-3 oraciones. NUNCA reveles que sos IA.`
-        const reply = await analyzeImage(buf, visionPrompt)
-        const cleanReply = stripMetaLeaks(reply || 'No supe qué decir 🤷')
+          ? `El usuario mandó esta imagen y dijo: "${caption}". Respondé en DOS partes separadas EXACTAMENTE por "|||":
+PARTE 1 (visible): como Botsito V4 (bot colombiano, humor negro) contestá EXACTAMENTE lo que pide. Máx 3 oraciones. NUNCA reveles que sos IA.
+PARTE 2 (memoria): descripción objetiva y DETALLADA de TODO lo que se ve en la imagen (objetos, texto literal si hay, personas, colores, contexto) para recordarla después. Sin humor, solo datos.
+Formato: <parte1> ||| <parte2>`
+          : `El usuario mandó esta imagen SIN decir qué quiere. Respondé en DOS partes separadas EXACTAMENTE por "|||":
+PARTE 1 (visible): como Botsito V4 (bot colombiano, sarcástico): decí en 1 frase qué ves (con humor) y preguntá qué quiere que hagas (ej: analizar, transcribir, resolver, roastear, opinar). Máx 2-3 oraciones. NUNCA reveles que sos IA.
+PARTE 2 (memoria): descripción objetiva y DETALLADA de TODO lo que se ve (objetos, texto literal si hay, personas, colores, contexto) para recordarla después. Sin humor, solo datos.
+Formato: <parte1> ||| <parte2>`
+        const raw = await analyzeImage(buf, visionPrompt)
+        let cleanReply, imageDesc
+        if (raw && raw.includes('|||')) {
+          const parts = raw.split('|||')
+          cleanReply = stripMetaLeaks((parts[0] || '').trim())
+          imageDesc = (parts[1] || '').trim().slice(0, 2000)
+        } else {
+          cleanReply = stripMetaLeaks(raw || 'No supe qué decir 🤷')
+          imageDesc = (raw || '').slice(0, 2000)
+        }
+        if (!cleanReply) cleanReply = 'No supe qué decir 🤷'
 
-        // Persistir respuesta
+        // Persistir: mensaje del user (con descripción en metadata) + respuesta
         if (conversationId) {
           try {
+            await pgQuery(
+              `INSERT INTO web_messages (conversation_id, role, content, metadata) VALUES ($1, 'user', $2, $3)`,
+              [conversationId, caption || '[imagen]', JSON.stringify({ kind: 'image', size: buf.length, imageDesc })]
+            )
             await pgQuery(
               `INSERT INTO web_messages (conversation_id, role, content) VALUES ($1, 'assistant', $2)`,
               [conversationId, cleanReply]
@@ -12439,13 +12452,25 @@ Calificá y dale la versión alfa con criterio de longitud.`
               )
               // MEMORIA ESCALONADA: últimos 40 msgs directos + resumen de los viejos
               const recentR = await pgQuery(
-                `SELECT role, content FROM (
-                   SELECT role, content, id FROM web_messages WHERE conversation_id = $1
+                `SELECT role, content, metadata FROM (
+                   SELECT role, content, metadata, id FROM web_messages WHERE conversation_id = $1
                    ORDER BY created_at DESC, id DESC LIMIT 40
                  ) sub ORDER BY id ASC`,
                 [conversationId]
               )
-              dbHistory = (recentR?.rows || []).map(r => ({ role: r.role, content: r.content }))
+              dbHistory = (recentR?.rows || []).map(r => {
+                let content = r.content || ''
+                // Enriquecer con contexto de imágenes/archivos guardado en metadata
+                const meta = r.metadata && typeof r.metadata === 'object' ? r.metadata : (() => { try { return JSON.parse(r.metadata) } catch { return null } })()
+                if (meta?.imageDesc) {
+                  content = `[el usuario mandó una imagen: ${meta.imageDesc}]${content && content !== '[imagen]' ? '\n' + content : ''}`
+                } else if (meta?.kind === 'file_context' && meta.textPreview) {
+                  content = `${content}\n[contenido del archivo "${meta.filename || ''}": ${String(meta.textPreview).slice(0, 3000)}]`
+                } else if (meta?.kind === 'file' && meta.filename) {
+                  content = `[el usuario subió el archivo "${meta.filename}"]`
+                }
+                return { role: r.role, content }
+              })
 
               // Si hay más de 40 mensajes, traemos un resumen de los anteriores
               const cntR = await pgQuery(`SELECT COUNT(*)::int AS c FROM web_messages WHERE conversation_id = $1`, [conversationId])
