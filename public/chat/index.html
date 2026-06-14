@@ -231,11 +231,11 @@
   .input-row {
     display: flex;
     align-items: flex-end;
-    gap: 8px;
+    gap: 6px;
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: 16px;
-    padding: 8px;
+    padding: 6px;
     transition: border-color 0.15s;
   }
   .input-row:focus-within { border-color: var(--accent); }
@@ -248,12 +248,28 @@
     font-family: inherit;
     font-size: 0.95em;
     line-height: 1.5;
-    padding: 8px 8px;
+    padding: 8px 4px;
     resize: none;
     max-height: 200px;
     min-height: 24px;
   }
   .input-row textarea::placeholder { color: var(--text-dim); }
+  .icon-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-dim);
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: all 0.15s;
+  }
+  .icon-btn:hover { background: var(--panel2); color: var(--text); }
+  .icon-btn.recording { color: var(--danger); animation: pulse 1.2s infinite; }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
   .send-btn {
     background: linear-gradient(135deg, var(--accent), var(--accent2));
     border: none;
@@ -270,6 +286,104 @@
   .send-btn:disabled { opacity: 0.4; cursor: not-allowed; }
   .send-btn:not(:disabled):hover { transform: scale(1.05); }
   .input-hint { text-align: center; font-size: 0.72em; color: var(--text-dim); margin-top: 8px; }
+
+  /* Image preview before send */
+  .img-preview {
+    position: relative;
+    margin: 8px 0;
+    display: inline-block;
+  }
+  .img-preview img {
+    max-width: 200px;
+    max-height: 200px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    display: block;
+  }
+  .img-preview .remove-btn {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    background: rgba(0,0,0,0.7);
+    border: none;
+    color: white;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    cursor: pointer;
+    font-size: 0.85em;
+  }
+  .img-preview .remove-btn:hover { background: var(--danger); }
+
+  /* Message images */
+  .msg-image {
+    margin-top: 8px;
+    max-width: 320px;
+    max-height: 320px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    cursor: pointer;
+  }
+
+  /* Download card */
+  .dl-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px;
+    margin-top: 8px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    max-width: 360px;
+  }
+  .dl-card .icon { font-size: 1.6em; }
+  .dl-card .info { flex: 1; min-width: 0; }
+  .dl-card .name { font-size: 0.88em; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dl-card .meta { font-size: 0.75em; color: var(--text-dim); margin-top: 2px; }
+  .dl-card button {
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border: none;
+    color: white;
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-size: 0.82em;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .dl-card button:hover { transform: translateY(-1px); }
+  .dl-card button:disabled { opacity: 0.5; cursor: wait; }
+
+  /* Recording timer overlay */
+  .recording-overlay {
+    background: rgba(231, 76, 60, 0.1);
+    border: 1px solid var(--danger);
+    border-radius: 12px;
+    padding: 10px 14px;
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.88em;
+  }
+  .recording-overlay .dot {
+    width: 10px;
+    height: 10px;
+    background: var(--danger);
+    border-radius: 50%;
+    animation: pulse 1s infinite;
+  }
+  .recording-overlay .time { flex: 1; font-variant-numeric: tabular-nums; }
+  .recording-overlay button {
+    background: var(--danger);
+    border: none;
+    color: white;
+    padding: 6px 12px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.82em;
+  }
 
   .err-toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--danger); color: white; padding: 10px 18px; border-radius: 10px; font-size: 0.88em; box-shadow: 0 4px 20px rgba(231,76,60,0.4); z-index: 1000; }
 
@@ -431,6 +545,61 @@ function Sidebar({ conversations, activeId, onSelect, onNew, onRename, onArchive
   );
 }
 
+// ──── URL detection for downloads ────
+const SOCIAL_URL_RX = /https?:\/\/(?:www\.|vm\.|vt\.)?(?:tiktok\.com|instagram\.com|(?:twitter|x)\.com|youtu\.be|youtube\.com|facebook\.com|fb\.watch|reddit\.com|soundcloud\.com)\/\S+/i;
+function extractSocialUrl(text) {
+  if (!text) return null;
+  const m = text.match(SOCIAL_URL_RX);
+  return m ? m[0] : null;
+}
+
+// ──── Download Card ────
+function DownloadCard({ url }) {
+  const [busy, setBusy] = useState(false);
+  const platform = useMemo(() => {
+    if (/tiktok/i.test(url)) return { name: 'TikTok', icon: '🎵' };
+    if (/instagram/i.test(url)) return { name: 'Instagram', icon: '📸' };
+    if (/youtube|youtu\.be/i.test(url)) return { name: 'YouTube', icon: '▶️' };
+    if (/twitter|x\.com/i.test(url)) return { name: 'Twitter/X', icon: '🐦' };
+    if (/facebook|fb\.watch/i.test(url)) return { name: 'Facebook', icon: '👤' };
+    return { name: 'Social', icon: '🔗' };
+  }, [url]);
+
+  async function download(asAudio) {
+    setBusy(true);
+    try {
+      const r = await fetch('/api/download', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Session-Id': SESSION_ID },
+        body: JSON.stringify({ url, format: asAudio ? 'audio' : 'video' }),
+      });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Error');
+      const blob = await r.blob();
+      const cd = r.headers.get('content-disposition') || '';
+      const fname = cd.match(/filename="?([^";]+)"?/)?.[1] || `botsito-download${asAudio ? '.mp3' : '.mp4'}`;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = fname;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    } catch (e) {
+      alert('Error: ' + e.message);
+    } finally { setBusy(false); }
+  }
+
+  return (
+    <div className="dl-card">
+      <div className="icon">{platform.icon}</div>
+      <div className="info">
+        <div className="name">{platform.name}</div>
+        <div className="meta">{busy ? 'Descargando…' : 'Toca para descargar'}</div>
+      </div>
+      <button disabled={busy} onClick={() => download(false)}>🎬 Video</button>
+      <button disabled={busy} onClick={() => download(true)}>🎵 Audio</button>
+    </div>
+  );
+}
+
 // ──── Main app ────
 function App() {
   const [conversations, setConversations] = useState([]);
@@ -440,8 +609,14 @@ function App() {
   const [sending, setSending] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [err, setErr] = useState('');
+  const [pendingImage, setPendingImage] = useState(null);    // { dataUrl, name }
+  const [recording, setRecording] = useState(false);
+  const [recordingTime, setRecordingTime] = useState(0);
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
+  const fileInputRef = useRef(null);
+  const mediaRecorderRef = useRef(null);
+  const recordingTimerRef = useRef(null);
 
   // Cargar conversaciones al inicio
   useEffect(() => {
@@ -483,16 +658,45 @@ function App() {
     setTimeout(() => inputRef.current?.focus(), 100);
   }
 
+  async function refreshConvs(newId) {
+    try {
+      const list = await api('/api/conversations');
+      setConversations(list.conversations || []);
+      if (newId) setActiveId(newId);
+    } catch (e) { /* ignore */ }
+  }
+
   async function handleSend(text) {
     const messageText = (text || input).trim();
-    if (!messageText || sending) return;
+    if ((!messageText && !pendingImage) || sending) return;
     setInput('');
+    const imgToSend = pendingImage;
+    setPendingImage(null);
     setSending(true);
     setErr('');
 
-    // Agregar mensaje del user al UI inmediatamente
-    setMessages(prev => [...prev, { id: Date.now(), role: 'user', content: messageText }]);
+    // ── Caso 1: hay imagen pendiente → /api/image ──
+    if (imgToSend) {
+      setMessages(prev => [...prev, { id: Date.now(), role: 'user', content: messageText || '[imagen]', metadata: { kind: 'image', dataUrl: imgToSend.dataUrl } }]);
+      try {
+        const r = await api('/api/image', {
+          method: 'POST',
+          body: JSON.stringify({
+            image: imgToSend.dataUrl,
+            caption: messageText,
+            conversation_id: activeId,
+          }),
+        });
+        if (r.conversation_id && r.conversation_id !== activeId) await refreshConvs(r.conversation_id);
+        setMessages(prev => [...prev, { id: Date.now() + 1, role: 'assistant', content: r.reply }]);
+      } catch (e) {
+        setErr(e.message || 'Error con la imagen');
+      } finally { setSending(false); }
+      return;
+    }
 
+    // ── Caso 2: texto normal → /api/chat ──
+    setMessages(prev => [...prev, { id: Date.now(), role: 'user', content: messageText }]);
     try {
       const r = await api('/api/chat', {
         method: 'POST',
@@ -502,26 +706,99 @@ function App() {
           session: 'web-' + SESSION_ID.slice(0, 8),
         }),
       });
-
-      // Si se creó nueva conversación, actualizar
-      if (r.conversation_id && r.conversation_id !== activeId) {
-        setActiveId(r.conversation_id);
-        // Refrescar lista de conversaciones
-        const list = await api('/api/conversations');
-        setConversations(list.conversations || []);
-      } else {
-        // Update local time in sidebar
-        setConversations(prev => prev.map(c => c.id === activeId ? { ...c, updated_at: new Date().toISOString() } : c).sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at)));
-      }
-
+      if (r.conversation_id && r.conversation_id !== activeId) await refreshConvs(r.conversation_id);
+      else setConversations(prev => prev.map(c => c.id === activeId ? { ...c, updated_at: new Date().toISOString() } : c).sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at)));
       setMessages(prev => [...prev, { id: Date.now() + 1, role: 'assistant', content: r.reply }]);
     } catch (e) {
       setErr(e.message || 'Error de conexión');
-      // Quitar el mensaje del user si falló (opcional)
     } finally {
       setSending(false);
     }
   }
+
+  // ── Manejo de imagen ──
+  function onImageSelect(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) { setErr('Solo imágenes'); return; }
+    if (file.size > 8 * 1024 * 1024) { setErr('Imagen muy grande (max 8MB)'); return; }
+    const reader = new FileReader();
+    reader.onload = () => setPendingImage({ dataUrl: reader.result, name: file.name });
+    reader.onerror = () => setErr('No pude leer la imagen');
+    reader.readAsDataURL(file);
+    e.target.value = ''; // permite re-seleccionar misma imagen
+  }
+
+  // ── Manejo de audio ──
+  async function startRecording() {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
+      const rec = new MediaRecorder(stream, { mimeType: mime });
+      const chunks = [];
+      rec.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
+      rec.onstop = async () => {
+        stream.getTracks().forEach(t => t.stop());
+        clearInterval(recordingTimerRef.current);
+        const blob = new Blob(chunks, { type: mime });
+        await uploadAudio(blob, mime);
+      };
+      rec.start();
+      mediaRecorderRef.current = rec;
+      setRecording(true);
+      setRecordingTime(0);
+      recordingTimerRef.current = setInterval(() => setRecordingTime(t => t + 1), 1000);
+    } catch (e) {
+      setErr('No pude acceder al micrófono. Permitilo en el navegador.');
+    }
+  }
+  function stopRecording() {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop();
+    }
+    setRecording(false);
+  }
+  function cancelRecording() {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.onstop = () => {
+        mediaRecorderRef.current.stream?.getTracks?.().forEach(t => t.stop());
+      };
+      mediaRecorderRef.current.stop();
+    }
+    clearInterval(recordingTimerRef.current);
+    setRecording(false);
+    setRecordingTime(0);
+  }
+  async function uploadAudio(blob, mime) {
+    setSending(true);
+    try {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(r.result);
+        r.onerror = reject;
+        r.readAsDataURL(blob);
+      });
+      // 1) Transcribir
+      const trans = await api('/api/audio', {
+        method: 'POST',
+        body: JSON.stringify({ audio: dataUrl, mime }),
+      });
+      if (!trans.transcription) {
+        setErr(trans.error || 'No entendí el audio');
+        setSending(false);
+        return;
+      }
+      // 2) Mandar como mensaje normal
+      setInput('');
+      setSending(false);
+      await handleSend(trans.transcription);
+    } catch (e) {
+      setErr(e.message || 'Error con el audio');
+      setSending(false);
+    }
+  }
+
+  function fmtTime(s) { return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`; }
 
   async function handleRename(conv) {
     const newTitle = prompt('Nuevo título:', conv.title);
@@ -587,7 +864,7 @@ function App() {
             <div className="welcome">
               <div className="logo">🤖</div>
               <h1>Hola, soy Botsito</h1>
-              <p>Bot colombiano con humor negro, conocimiento de mentalidad y RAG sobre 6 libros. Preguntame cualquier cosa.</p>
+              <p>Bot colombiano con humor negro, conocimiento de mentalidad y RAG sobre 6 libros. Preguntame cualquier cosa, mandame fotos, audios o links de TikTok/YT/IG.</p>
               <div className="quick-prompts">
                 {QUICK_PROMPTS.map((p, i) => (
                   <button key={i} className="quick-prompt" onClick={() => handleSend(p.text)}>
@@ -599,15 +876,21 @@ function App() {
             </div>
           ) : (
             <div className="messages-inner">
-              {messages.map((m, i) => (
-                <div key={m.id || i} className="msg-row">
-                  <div className={`msg-avatar ${m.role}`}>{m.role === 'user' ? '👤' : '🤖'}</div>
-                  <div className="msg-content">
-                    <div className="role">{m.role === 'user' ? 'Vos' : 'Botsito'}</div>
-                    <div className="text">{m.content}</div>
+              {messages.map((m, i) => {
+                const meta = m.metadata && typeof m.metadata === 'string' ? (() => { try { return JSON.parse(m.metadata); } catch { return null; } })() : m.metadata;
+                const socialUrl = m.role === 'user' ? extractSocialUrl(m.content) : null;
+                return (
+                  <div key={m.id || i} className="msg-row">
+                    <div className={`msg-avatar ${m.role}`}>{m.role === 'user' ? '👤' : '🤖'}</div>
+                    <div className="msg-content">
+                      <div className="role">{m.role === 'user' ? 'Vos' : 'Botsito'}</div>
+                      <div className="text">{m.content}</div>
+                      {meta?.dataUrl && <img className="msg-image" src={meta.dataUrl} alt="" onClick={() => window.open(meta.dataUrl, '_blank')} />}
+                      {socialUrl && <DownloadCard url={socialUrl} />}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
               {sending && (
                 <div className="msg-row">
                   <div className="msg-avatar bot">🤖</div>
@@ -624,20 +907,47 @@ function App() {
 
         <div className="input-area">
           <div className="input-wrap">
+            {recording && (
+              <div className="recording-overlay">
+                <div className="dot"></div>
+                <div className="time">Grabando · {fmtTime(recordingTime)}</div>
+                <button onClick={cancelRecording}>Cancelar</button>
+                <button onClick={stopRecording} style={{background: 'var(--accent)'}}>Enviar</button>
+              </div>
+            )}
+
+            {pendingImage && (
+              <div className="img-preview">
+                <img src={pendingImage.dataUrl} alt="" />
+                <button className="remove-btn" onClick={() => setPendingImage(null)}>✕</button>
+              </div>
+            )}
+
             <div className="input-row">
+              <input ref={fileInputRef} type="file" accept="image/*" style={{display:'none'}} onChange={onImageSelect} />
+              <button className="icon-btn" onClick={() => fileInputRef.current?.click()} disabled={sending || recording} title="Subir imagen">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+              </button>
               <textarea
                 ref={inputRef}
                 value={input}
                 onChange={e => setInput(e.target.value)}
                 onKeyDown={onKeyDown}
-                placeholder="Escribí algo..."
+                placeholder={recording ? 'Grabando audio...' : 'Escribí algo, mandá foto o link...'}
                 rows={1}
+                disabled={recording}
               />
-              <button className="send-btn" onClick={() => handleSend()} disabled={!input.trim() || sending}>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
-              </button>
+              {!input.trim() && !pendingImage && !recording ? (
+                <button className="icon-btn" onClick={startRecording} disabled={sending} title="Grabar audio">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+                </button>
+              ) : (
+                <button className="send-btn" onClick={() => handleSend()} disabled={(!input.trim() && !pendingImage) || sending || recording}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+                </button>
+              )}
             </div>
-            <div className="input-hint">Enter para enviar · Shift+Enter para salto de línea</div>
+            <div className="input-hint">Enter envía · 📎 imagen · 🎤 audio · pegá link de TikTok/YT/IG para descargar</div>
           </div>
         </div>
       </main>

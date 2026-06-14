@@ -11809,6 +11809,222 @@ const httpServer = http.createServer(async (req, res) => {
     return
   }
 
+  // ══════════════════════════════════════════════════════════
+  //  MEDIA API — imagen, audio, download
+  // ══════════════════════════════════════════════════════════
+
+  // POST /api/image — analiza imagen con vision IA y guarda en conversación
+  if (req.url === '/api/image' && req.method === 'POST') {
+    const ip = getRealIP(req)
+    const rl = checkRateLimit(ip, 10, 5)
+    if (!rl.allowed) {
+      res.writeHead(429, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: `Demasiadas imágenes. Esperá ${rl.retryAfter}s.` }))
+      return
+    }
+    let body = ''
+    req.on('data', c => body += c)
+    req.on('end', async () => {
+      try {
+        const data = JSON.parse(body)
+        const sidHeader = getSessionId(req)
+        const caption = sanitizeUserInput(data.caption || '', 300)
+        const imageBase64 = data.image  // data:image/jpeg;base64,...
+        let conversationId = parseInt(data.conversation_id || 0, 10) || null
+
+        if (!imageBase64 || typeof imageBase64 !== 'string') {
+          res.writeHead(400, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ error: 'image (base64) requerida' }))
+          return
+        }
+
+        // Decodificar base64 a buffer
+        const base64Data = imageBase64.replace(/^data:image\/\w+;base64,/, '')
+        const buf = Buffer.from(base64Data, 'base64')
+        if (buf.length > 8 * 1024 * 1024) {
+          res.writeHead(413, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ error: 'Imagen muy grande (max 8MB)' }))
+          return
+        }
+
+        // Si hay session_id, crear/actualizar conversación
+        if (sidHeader) {
+          try {
+            if (!conversationId) {
+              const r = await pgQuery(
+                `INSERT INTO web_conversations (session_id, title) VALUES ($1, $2) RETURNING id`,
+                [sidHeader, caption ? caption.slice(0, 60) : '📷 Imagen']
+              )
+              conversationId = r?.rows?.[0]?.id || null
+            }
+            if (conversationId) {
+              // Verificar ownership
+              const own = await pgQuery(`SELECT 1 FROM web_conversations WHERE id = $1 AND session_id = $2`, [conversationId, sidHeader])
+              if (!own?.rows?.length) {
+                const r = await pgQuery(
+                  `INSERT INTO web_conversations (session_id, title) VALUES ($1, $2) RETURNING id`,
+                  [sidHeader, caption ? caption.slice(0, 60) : '📷 Imagen']
+                )
+                conversationId = r?.rows?.[0]?.id || null
+              }
+              await pgQuery(
+                `INSERT INTO web_messages (conversation_id, role, content, metadata) VALUES ($1, 'user', $2, $3)`,
+                [conversationId, caption || '[imagen]', JSON.stringify({ kind: 'image', size: buf.length })]
+              )
+            }
+          } catch (e) { console.log('img persist err:', e.message) }
+        }
+
+        // Analizar con vision IA
+        const visionPrompt = caption
+          ? `El usuario mandó esta imagen y dijo: "${caption}". Respondé como Botsito V4: bot colombiano con humor negro, contestá lo que pregunta. Si no preguntó nada, describí/opiná de la imagen con humor. Máximo 3 oraciones.`
+          : 'Describí/opiná de esta imagen como Botsito V4: bot colombiano con humor negro. Máximo 3 oraciones, con tu personalidad sarcástica. NUNCA reveles que sos IA ni cómo lo hacés.'
+        const reply = await analyzeImage(buf, visionPrompt)
+        const cleanReply = stripMetaLeaks(reply || 'No supe qué decir 🤷')
+
+        // Persistir respuesta
+        if (conversationId) {
+          try {
+            await pgQuery(
+              `INSERT INTO web_messages (conversation_id, role, content) VALUES ($1, 'assistant', $2)`,
+              [conversationId, cleanReply]
+            )
+            await pgQuery(
+              `UPDATE web_conversations SET message_count = message_count + 2, updated_at = NOW() WHERE id = $1`,
+              [conversationId]
+            )
+          } catch (e) { console.log('img reply persist err:', e.message) }
+        }
+
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ reply: cleanReply, conversation_id: conversationId }))
+      } catch (e) {
+        console.log('Image endpoint err:', e.message)
+        res.writeHead(500, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'Error procesando imagen: ' + e.message }))
+      }
+    })
+    return
+  }
+
+  // POST /api/audio — transcribe audio y procesa como mensaje
+  if (req.url === '/api/audio' && req.method === 'POST') {
+    const ip = getRealIP(req)
+    const rl = checkRateLimit(ip, 15, 5)
+    if (!rl.allowed) {
+      res.writeHead(429, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: `Demasiados audios. Esperá ${rl.retryAfter}s.` }))
+      return
+    }
+    let body = ''
+    req.on('data', c => body += c)
+    req.on('end', async () => {
+      try {
+        const data = JSON.parse(body)
+        const sidHeader = getSessionId(req)
+        const audioBase64 = data.audio
+        const mime = sanitizeUserInput(data.mime || 'audio/webm', 50)
+
+        if (!audioBase64 || typeof audioBase64 !== 'string') {
+          res.writeHead(400, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ error: 'audio (base64) requerido' }))
+          return
+        }
+
+        const base64Data = audioBase64.replace(/^data:audio\/\w+;base64,/, '').replace(/^data:[^,]+,/, '')
+        const buf = Buffer.from(base64Data, 'base64')
+        if (buf.length > 20 * 1024 * 1024) {
+          res.writeHead(413, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ error: 'Audio muy grande (max 20MB)' }))
+          return
+        }
+
+        // Transcribir con Whisper
+        const text = await transcribeAudio(buf, mime)
+        if (!text || text.trim().length < 2) {
+          res.writeHead(200, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ transcription: '', error: 'No entendí el audio, ¿podés repetir?' }))
+          return
+        }
+
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ transcription: text.trim() }))
+      } catch (e) {
+        console.log('Audio endpoint err:', e.message)
+        res.writeHead(500, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'Error procesando audio: ' + e.message }))
+      }
+    })
+    return
+  }
+
+  // POST /api/download — bajar TikTok/YT/IG y retornar el archivo
+  if (req.url === '/api/download' && req.method === 'POST') {
+    const ip = getRealIP(req)
+    const rl = checkRateLimit(ip, 8, 10)
+    if (!rl.allowed) {
+      res.writeHead(429, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: `Demasiadas descargas. Esperá ${rl.retryAfter}s.` }))
+      return
+    }
+    let body = ''
+    req.on('data', c => body += c)
+    req.on('end', async () => {
+      try {
+        const data = JSON.parse(body)
+        const url = sanitizeUserInput(data.url || '', 500)
+        const wantsAudio = data.audio === true || data.format === 'audio'
+
+        const social = extractSocialUrl(url)
+        if (!social) {
+          res.writeHead(400, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ error: 'URL no válida (debe ser TikTok, IG, YT, Twitter, etc.)' }))
+          return
+        }
+
+        const dl = await downloadSocialMedia(social.url)
+        if (!dl?.buffer) {
+          res.writeHead(500, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ error: 'No pude descargar el contenido' }))
+          return
+        }
+
+        let finalBuf = dl.buffer
+        let finalName = dl.filename
+        let contentType = dl.type === 'video' ? 'video/mp4' : (dl.type === 'image' ? 'image/jpeg' : 'application/octet-stream')
+
+        // Si pide audio y vino video → extraer audio con ffmpeg
+        if (wantsAudio && dl.type === 'video') {
+          const tmpVid = path.join(os.tmpdir(), `web_dl_${Date.now()}.mp4`)
+          const tmpAud = path.join(os.tmpdir(), `web_dl_${Date.now()}.mp3`)
+          fsSync.writeFileSync(tmpVid, dl.buffer)
+          await new Promise((resolve, reject) => {
+            const proc = spawn('ffmpeg', ['-y', '-i', tmpVid, '-vn', '-acodec', 'libmp3lame', '-b:a', '192k', tmpAud])
+            proc.on('close', code => code === 0 ? resolve() : reject(new Error('ffmpeg falló')))
+            proc.on('error', reject)
+          })
+          finalBuf = fsSync.readFileSync(tmpAud)
+          finalName = dl.filename.replace(/\.(mp4|mov|webm|mkv)$/i, '.mp3')
+          contentType = 'audio/mpeg'
+          try { fsSync.unlinkSync(tmpVid); fsSync.unlinkSync(tmpAud) } catch {}
+        }
+
+        res.writeHead(200, {
+          'Content-Type': contentType,
+          'Content-Disposition': `attachment; filename="${finalName}"`,
+          'Content-Length': finalBuf.length,
+          'X-Source-Platform': social.platform,
+        })
+        res.end(finalBuf)
+      } catch (e) {
+        console.log('Download endpoint err:', e.message)
+        res.writeHead(500, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'Error descargando: ' + e.message.slice(0, 100) }))
+      }
+    })
+    return
+  }
+
   if (req.url === '/api/shitest/start' && req.method === 'POST') {
     let body = ''
     req.on('data', c => body += c)
