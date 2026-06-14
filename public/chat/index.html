@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#0a0a0f">
+<title>Botsito V4</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='80' font-size='80'>🤖</text></svg>">
+<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0a0a0f;
+    --sidebar: #11111a;
+    --panel: #1a1a26;
+    --panel2: #232336;
+    --border: #2a2a3a;
+    --text: #ececf1;
+    --text-dim: #8e8ea0;
+    --accent: #5d7cff;
+    --accent2: #a855f7;
+    --accent3: #ec4899;
+    --user-bg: #2a2a3a;
+    --bot-bg: transparent;
+    --danger: #e74c3c;
+  }
+  html, body { height: 100%; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; overflow: hidden; }
+  body { line-height: 1.5; }
+  button { font-family: inherit; cursor: pointer; }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #2a2a3a; border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: #3a3a4a; }
+
+  .app { display: flex; height: 100dvh; height: 100vh; }
+
+  /* ─── Sidebar ─── */
+  .sidebar { width: 260px; background: var(--sidebar); display: flex; flex-direction: column; border-right: 1px solid var(--border); flex-shrink: 0; transition: transform 0.25s ease; }
+  .sidebar-header { padding: 12px; display: flex; gap: 8px; align-items: center; }
+  .new-chat-btn {
+    flex: 1;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    color: white;
+    border: none;
+    padding: 10px 14px;
+    border-radius: 10px;
+    font-weight: 600;
+    font-size: 0.92em;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    justify-content: center;
+    transition: transform 0.1s, box-shadow 0.15s;
+  }
+  .new-chat-btn:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(93,124,255,0.3); }
+  .new-chat-btn:active { transform: translateY(0); }
+  .close-sidebar-btn { display: none; background: transparent; border: none; color: var(--text-dim); width: 36px; height: 36px; border-radius: 8px; font-size: 1.3em; }
+  .close-sidebar-btn:hover { background: var(--panel); color: var(--text); }
+
+  .conv-list { flex: 1; overflow-y: auto; padding: 4px 8px 80px; }
+  .conv-group-label { padding: 12px 12px 4px; font-size: 0.72em; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600; }
+  .conv-item {
+    padding: 9px 12px;
+    border-radius: 8px;
+    color: var(--text);
+    font-size: 0.88em;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    transition: background 0.1s;
+    cursor: pointer;
+    position: relative;
+    overflow: hidden;
+  }
+  .conv-item:hover { background: var(--panel); }
+  .conv-item.active { background: var(--panel2); }
+  .conv-item .title {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .conv-item .menu-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-dim);
+    padding: 4px;
+    border-radius: 4px;
+    opacity: 0;
+    transition: opacity 0.1s;
+    font-size: 1em;
+    width: 24px;
+    height: 24px;
+  }
+  .conv-item:hover .menu-btn, .conv-item.active .menu-btn { opacity: 1; }
+  .conv-item .menu-btn:hover { background: var(--panel2); color: var(--text); }
+
+  .conv-menu {
+    position: absolute;
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 4px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+    z-index: 100;
+    min-width: 140px;
+  }
+  .conv-menu button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 8px 10px;
+    background: transparent;
+    border: none;
+    color: var(--text);
+    font-size: 0.85em;
+    border-radius: 5px;
+    text-align: left;
+  }
+  .conv-menu button:hover { background: var(--panel); }
+  .conv-menu button.danger { color: var(--danger); }
+
+  .sidebar-footer {
+    padding: 12px;
+    border-top: 1px solid var(--border);
+    font-size: 0.78em;
+    color: var(--text-dim);
+  }
+  .sidebar-footer .tg-link {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    background: var(--panel);
+    border-radius: 8px;
+    color: var(--text);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.15s;
+  }
+  .sidebar-footer .tg-link:hover { background: var(--panel2); }
+
+  /* ─── Main chat area ─── */
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
+  .topbar {
+    height: 52px;
+    display: flex;
+    align-items: center;
+    padding: 0 16px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+    gap: 12px;
+    flex-shrink: 0;
+  }
+  .topbar .hamburger { display: none; background: transparent; border: none; color: var(--text); padding: 8px; border-radius: 8px; font-size: 1.2em; }
+  .topbar .hamburger:hover { background: var(--panel); }
+  .topbar .conv-title {
+    flex: 1;
+    font-weight: 600;
+    font-size: 0.95em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .messages { flex: 1; overflow-y: auto; padding: 20px 0; }
+  .messages-inner { max-width: 780px; margin: 0 auto; padding: 0 16px; }
+  .msg-row { padding: 16px 0; display: flex; gap: 14px; }
+  .msg-avatar {
+    flex-shrink: 0;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.1em;
+    color: white;
+  }
+  .msg-avatar.user { background: var(--panel2); }
+  .msg-avatar.bot { background: linear-gradient(135deg, var(--accent), var(--accent2)); }
+  .msg-content { flex: 1; min-width: 0; }
+  .msg-content .role { font-weight: 600; font-size: 0.82em; color: var(--text-dim); margin-bottom: 4px; }
+  .msg-content .text { white-space: pre-wrap; word-wrap: break-word; font-size: 0.95em; }
+  .msg-content .text a { color: var(--accent); }
+
+  /* Welcome / empty state */
+  .welcome { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; padding: 32px; text-align: center; }
+  .welcome .logo {
+    width: 72px;
+    height: 72px;
+    border-radius: 18px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2), var(--accent3));
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 2em;
+    margin-bottom: 20px;
+    box-shadow: 0 8px 32px rgba(93,124,255,0.3);
+  }
+  .welcome h1 { font-size: 1.8em; margin-bottom: 8px; }
+  .welcome p { color: var(--text-dim); max-width: 480px; margin-bottom: 28px; }
+  .quick-prompts { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; max-width: 600px; width: 100%; }
+  .quick-prompt {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px 16px;
+    text-align: left;
+    color: var(--text);
+    font-size: 0.88em;
+    transition: border-color 0.15s, transform 0.1s;
+  }
+  .quick-prompt:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .quick-prompt strong { display: block; margin-bottom: 4px; }
+  .quick-prompt span { color: var(--text-dim); font-size: 0.92em; }
+
+  /* Typing dots */
+  .typing-dots { display: inline-flex; gap: 4px; padding: 4px 0; }
+  .typing-dots span { width: 8px; height: 8px; background: var(--text-dim); border-radius: 50%; animation: bounce 1.2s infinite; }
+  .typing-dots span:nth-child(2) { animation-delay: 0.15s; }
+  .typing-dots span:nth-child(3) { animation-delay: 0.3s; }
+  @keyframes bounce { 0%, 60%, 100% { opacity: 0.3; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-4px); } }
+
+  /* Input area */
+  .input-area { padding: 12px 16px 16px; background: linear-gradient(180deg, transparent 0%, var(--bg) 30%); }
+  .input-wrap { max-width: 780px; margin: 0 auto; position: relative; }
+  .input-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 8px;
+    transition: border-color 0.15s;
+  }
+  .input-row:focus-within { border-color: var(--accent); }
+  .input-row textarea {
+    flex: 1;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 0.95em;
+    line-height: 1.5;
+    padding: 8px 8px;
+    resize: none;
+    max-height: 200px;
+    min-height: 24px;
+  }
+  .input-row textarea::placeholder { color: var(--text-dim); }
+  .send-btn {
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border: none;
+    color: white;
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: opacity 0.15s, transform 0.1s;
+  }
+  .send-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .send-btn:not(:disabled):hover { transform: scale(1.05); }
+  .input-hint { text-align: center; font-size: 0.72em; color: var(--text-dim); margin-top: 8px; }
+
+  .err-toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--danger); color: white; padding: 10px 18px; border-radius: 10px; font-size: 0.88em; box-shadow: 0 4px 20px rgba(231,76,60,0.4); z-index: 1000; }
+
+  /* ─── Mobile ─── */
+  @media (max-width: 768px) {
+    .sidebar { position: fixed; left: 0; top: 0; bottom: 0; z-index: 100; transform: translateX(-100%); box-shadow: 8px 0 32px rgba(0,0,0,0.5); }
+    .sidebar.open { transform: translateX(0); }
+    .close-sidebar-btn { display: flex; align-items: center; justify-content: center; }
+    .topbar .hamburger { display: flex; }
+    .sidebar-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 99; }
+    .sidebar-overlay.open { display: block; }
+    .messages-inner { padding: 0 12px; }
+    .input-area { padding: 8px 12px 12px; }
+    .welcome h1 { font-size: 1.4em; }
+    .quick-prompts { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState, useEffect, useRef, useCallback, useMemo } = React;
+
+// ──── Helpers ────
+function uuid() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+    const r = Math.random() * 16 | 0;
+    return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+  });
+}
+
+function getOrCreateSessionId() {
+  let sid = localStorage.getItem('botsito_session_id');
+  if (!sid) {
+    sid = uuid();
+    localStorage.setItem('botsito_session_id', sid);
+  }
+  return sid;
+}
+
+const SESSION_ID = getOrCreateSessionId();
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, {
+    ...opts,
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Session-Id': SESSION_ID,
+      ...(opts.headers || {}),
+    },
+  });
+  if (!r.ok) {
+    const err = await r.json().catch(() => ({ error: 'Error' }));
+    throw new Error(err.error || `HTTP ${r.status}`);
+  }
+  return r.json();
+}
+
+function relativeTime(ts) {
+  const d = new Date(ts);
+  const diff = (Date.now() - d.getTime()) / 1000;
+  if (diff < 60) return 'ahora';
+  if (diff < 3600) return `${Math.floor(diff / 60)}min`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h`;
+  if (diff < 604800) return `${Math.floor(diff / 86400)}d`;
+  return d.toLocaleDateString('es-CO', { month: 'short', day: 'numeric' });
+}
+
+function groupConvsByDate(convs) {
+  const groups = { today: [], yesterday: [], week: [], older: [] };
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const yesterday = today - 86400000;
+  const weekAgo = today - 7 * 86400000;
+  for (const c of convs) {
+    const t = new Date(c.updated_at).getTime();
+    if (t >= today) groups.today.push(c);
+    else if (t >= yesterday) groups.yesterday.push(c);
+    else if (t >= weekAgo) groups.week.push(c);
+    else groups.older.push(c);
+  }
+  return groups;
+}
+
+const QUICK_PROMPTS = [
+  { title: '🤖 ¿Qué podés hacer?', text: 'Contame qué cosas sabés hacer' },
+  { title: '💬 Dame un dato curioso', text: 'Dame un dato curioso random' },
+  { title: '🎯 Probar un shit test', text: 'Lanzame un shit test' },
+  { title: '🧠 Consejo de mentalidad', text: 'Dame un consejo de mentalidad sigma' },
+];
+
+// ──── Sidebar item ────
+function ConvItem({ conv, active, onClick, onRename, onArchive, onDelete }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const close = () => setMenuOpen(false);
+    setTimeout(() => document.addEventListener('click', close, { once: true }), 0);
+    return () => document.removeEventListener('click', close);
+  }, [menuOpen]);
+  return (
+    <div className={`conv-item ${active ? 'active' : ''}`} onClick={onClick}>
+      <span style={{fontSize: '0.9em'}}>💬</span>
+      <span className="title">{conv.title || 'Sin título'}</span>
+      <button className="menu-btn" onClick={(e) => { e.stopPropagation(); setMenuOpen(v => !v); }}>⋯</button>
+      {menuOpen && (
+        <div className="conv-menu" style={{ right: 6, top: '100%' }} onClick={e => e.stopPropagation()}>
+          <button onClick={() => { setMenuOpen(false); onRename(conv); }}>✏️ Renombrar</button>
+          <button onClick={() => { setMenuOpen(false); onArchive(conv); }}>📦 Archivar</button>
+          <button className="danger" onClick={() => { setMenuOpen(false); onDelete(conv); }}>🗑️ Eliminar</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ──── Sidebar ────
+function Sidebar({ conversations, activeId, onSelect, onNew, onRename, onArchive, onDelete, mobileOpen, onCloseMobile }) {
+  const grouped = useMemo(() => groupConvsByDate(conversations), [conversations]);
+  return (
+    <>
+      <div className={`sidebar-overlay ${mobileOpen ? 'open' : ''}`} onClick={onCloseMobile} />
+      <aside className={`sidebar ${mobileOpen ? 'open' : ''}`}>
+        <div className="sidebar-header">
+          <button className="new-chat-btn" onClick={onNew}>
+            <span>+</span>
+            <span>Nuevo chat</span>
+          </button>
+          <button className="close-sidebar-btn" onClick={onCloseMobile}>✕</button>
+        </div>
+
+        <div className="conv-list">
+          {conversations.length === 0 && (
+            <div style={{padding: '20px 12px', color: '#666', fontSize: '0.85em', textAlign: 'center'}}>
+              Tus conversaciones aparecerán acá
+            </div>
+          )}
+          {grouped.today.length > 0 && <div className="conv-group-label">Hoy</div>}
+          {grouped.today.map(c => <ConvItem key={c.id} conv={c} active={c.id === activeId} onClick={() => onSelect(c)} onRename={onRename} onArchive={onArchive} onDelete={onDelete} />)}
+          {grouped.yesterday.length > 0 && <div className="conv-group-label">Ayer</div>}
+          {grouped.yesterday.map(c => <ConvItem key={c.id} conv={c} active={c.id === activeId} onClick={() => onSelect(c)} onRename={onRename} onArchive={onArchive} onDelete={onDelete} />)}
+          {grouped.week.length > 0 && <div className="conv-group-label">Últimos 7 días</div>}
+          {grouped.week.map(c => <ConvItem key={c.id} conv={c} active={c.id === activeId} onClick={() => onSelect(c)} onRename={onRename} onArchive={onArchive} onDelete={onDelete} />)}
+          {grouped.older.length > 0 && <div className="conv-group-label">Más viejas</div>}
+          {grouped.older.map(c => <ConvItem key={c.id} conv={c} active={c.id === activeId} onClick={() => onSelect(c)} onRename={onRename} onArchive={onArchive} onDelete={onDelete} />)}
+        </div>
+
+        <div className="sidebar-footer">
+          <a className="tg-link" href="https://t.me/Botsito_V4_Ache_bot" target="_blank">
+            <span>📱</span>
+            <span>Abrir en Telegram</span>
+          </a>
+          <div style={{marginTop: 8, fontSize: '0.72em', textAlign: 'center', color: 'var(--text-dim)'}}>Botsito V4 · made by Ache</div>
+        </div>
+      </aside>
+    </>
+  );
+}
+
+// ──── Main app ────
+function App() {
+  const [conversations, setConversations] = useState([]);
+  const [activeId, setActiveId] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [input, setInput] = useState('');
+  const [sending, setSending] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [err, setErr] = useState('');
+  const messagesEndRef = useRef(null);
+  const inputRef = useRef(null);
+
+  // Cargar conversaciones al inicio
+  useEffect(() => {
+    api('/api/conversations').then(d => setConversations(d.conversations || [])).catch(e => console.warn(e.message));
+  }, []);
+
+  // Cargar mensajes cuando cambia conversación activa
+  useEffect(() => {
+    if (!activeId) { setMessages([]); return; }
+    api(`/api/conversations/${activeId}/messages`).then(d => setMessages(d.messages || [])).catch(e => setErr(e.message));
+  }, [activeId]);
+
+  // Scroll to bottom on new message
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [messages, sending]);
+
+  // Auto-resize textarea
+  useEffect(() => {
+    if (!inputRef.current) return;
+    inputRef.current.style.height = 'auto';
+    inputRef.current.style.height = Math.min(inputRef.current.scrollHeight, 200) + 'px';
+  }, [input]);
+
+  // Error toast auto-dismiss
+  useEffect(() => {
+    if (!err) return;
+    const t = setTimeout(() => setErr(''), 4000);
+    return () => clearTimeout(t);
+  }, [err]);
+
+  const activeConv = useMemo(() => conversations.find(c => c.id === activeId), [conversations, activeId]);
+
+  async function handleNewChat() {
+    setActiveId(null);
+    setMessages([]);
+    setInput('');
+    setSidebarOpen(false);
+    setTimeout(() => inputRef.current?.focus(), 100);
+  }
+
+  async function handleSend(text) {
+    const messageText = (text || input).trim();
+    if (!messageText || sending) return;
+    setInput('');
+    setSending(true);
+    setErr('');
+
+    // Agregar mensaje del user al UI inmediatamente
+    setMessages(prev => [...prev, { id: Date.now(), role: 'user', content: messageText }]);
+
+    try {
+      const r = await api('/api/chat', {
+        method: 'POST',
+        body: JSON.stringify({
+          message: messageText,
+          conversation_id: activeId,
+          session: 'web-' + SESSION_ID.slice(0, 8),
+        }),
+      });
+
+      // Si se creó nueva conversación, actualizar
+      if (r.conversation_id && r.conversation_id !== activeId) {
+        setActiveId(r.conversation_id);
+        // Refrescar lista de conversaciones
+        const list = await api('/api/conversations');
+        setConversations(list.conversations || []);
+      } else {
+        // Update local time in sidebar
+        setConversations(prev => prev.map(c => c.id === activeId ? { ...c, updated_at: new Date().toISOString() } : c).sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at)));
+      }
+
+      setMessages(prev => [...prev, { id: Date.now() + 1, role: 'assistant', content: r.reply }]);
+    } catch (e) {
+      setErr(e.message || 'Error de conexión');
+      // Quitar el mensaje del user si falló (opcional)
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function handleRename(conv) {
+    const newTitle = prompt('Nuevo título:', conv.title);
+    if (!newTitle || newTitle === conv.title) return;
+    try {
+      const r = await api(`/api/conversations/${conv.id}`, { method: 'PATCH', body: JSON.stringify({ title: newTitle }) });
+      setConversations(prev => prev.map(c => c.id === conv.id ? { ...c, ...r.conversation } : c));
+    } catch (e) { setErr(e.message); }
+  }
+
+  async function handleArchive(conv) {
+    if (!confirm(`¿Archivar "${conv.title}"?`)) return;
+    try {
+      await api(`/api/conversations/${conv.id}`, { method: 'PATCH', body: JSON.stringify({ archived: true }) });
+      setConversations(prev => prev.filter(c => c.id !== conv.id));
+      if (activeId === conv.id) { setActiveId(null); setMessages([]); }
+    } catch (e) { setErr(e.message); }
+  }
+
+  async function handleDelete(conv) {
+    if (!confirm(`¿Eliminar "${conv.title}" permanentemente? No se puede deshacer.`)) return;
+    try {
+      await api(`/api/conversations/${conv.id}`, { method: 'DELETE' });
+      setConversations(prev => prev.filter(c => c.id !== conv.id));
+      if (activeId === conv.id) { setActiveId(null); setMessages([]); }
+    } catch (e) { setErr(e.message); }
+  }
+
+  function onSelectConv(conv) {
+    setActiveId(conv.id);
+    setSidebarOpen(false);
+  }
+
+  function onKeyDown(e) {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      handleSend();
+    }
+  }
+
+  return (
+    <div className="app">
+      <Sidebar
+        conversations={conversations}
+        activeId={activeId}
+        onSelect={onSelectConv}
+        onNew={handleNewChat}
+        onRename={handleRename}
+        onArchive={handleArchive}
+        onDelete={handleDelete}
+        mobileOpen={sidebarOpen}
+        onCloseMobile={() => setSidebarOpen(false)}
+      />
+
+      <main className="main">
+        <div className="topbar">
+          <button className="hamburger" onClick={() => setSidebarOpen(true)}>☰</button>
+          <div className="conv-title">{activeConv?.title || 'Botsito V4'}</div>
+        </div>
+
+        <div className="messages">
+          {messages.length === 0 && !sending ? (
+            <div className="welcome">
+              <div className="logo">🤖</div>
+              <h1>Hola, soy Botsito</h1>
+              <p>Bot colombiano con humor negro, conocimiento de mentalidad y RAG sobre 6 libros. Preguntame cualquier cosa.</p>
+              <div className="quick-prompts">
+                {QUICK_PROMPTS.map((p, i) => (
+                  <button key={i} className="quick-prompt" onClick={() => handleSend(p.text)}>
+                    <strong>{p.title}</strong>
+                    <span>{p.text}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="messages-inner">
+              {messages.map((m, i) => (
+                <div key={m.id || i} className="msg-row">
+                  <div className={`msg-avatar ${m.role}`}>{m.role === 'user' ? '👤' : '🤖'}</div>
+                  <div className="msg-content">
+                    <div className="role">{m.role === 'user' ? 'Vos' : 'Botsito'}</div>
+                    <div className="text">{m.content}</div>
+                  </div>
+                </div>
+              ))}
+              {sending && (
+                <div className="msg-row">
+                  <div className="msg-avatar bot">🤖</div>
+                  <div className="msg-content">
+                    <div className="role">Botsito</div>
+                    <div className="typing-dots"><span></span><span></span><span></span></div>
+                  </div>
+                </div>
+              )}
+              <div ref={messagesEndRef} />
+            </div>
+          )}
+        </div>
+
+        <div className="input-area">
+          <div className="input-wrap">
+            <div className="input-row">
+              <textarea
+                ref={inputRef}
+                value={input}
+                onChange={e => setInput(e.target.value)}
+                onKeyDown={onKeyDown}
+                placeholder="Escribí algo..."
+                rows={1}
+              />
+              <button className="send-btn" onClick={() => handleSend()} disabled={!input.trim() || sending}>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+              </button>
+            </div>
+            <div className="input-hint">Enter para enviar · Shift+Enter para salto de línea</div>
+          </div>
+        </div>
+      </main>
+
+      {err && <div className="err-toast">{err}</div>}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>

@@ -399,6 +399,31 @@ async function ensureTelegramSchema() {
     created_by BIGINT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
+
+  -- ── Conversaciones web (Sprint 3 — ChatGPT-like UI) ──
+  CREATE TABLE IF NOT EXISTS web_conversations (
+    id BIGSERIAL PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    user_id BIGINT,
+    title TEXT NOT NULL DEFAULT 'Nueva conversación',
+    archived BOOLEAN NOT NULL DEFAULT FALSE,
+    pinned BOOLEAN NOT NULL DEFAULT FALSE,
+    message_count INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS web_conv_session_idx ON web_conversations(session_id, archived, updated_at DESC);
+  CREATE INDEX IF NOT EXISTS web_conv_user_idx ON web_conversations(user_id, updated_at DESC) WHERE user_id IS NOT NULL;
+
+  CREATE TABLE IF NOT EXISTS web_messages (
+    id BIGSERIAL PRIMARY KEY,
+    conversation_id BIGINT NOT NULL REFERENCES web_conversations(id) ON DELETE CASCADE,
+    role TEXT NOT NULL CHECK (role IN ('user','assistant','system')),
+    content TEXT NOT NULL,
+    metadata JSONB,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS web_msg_conv_idx ON web_messages(conversation_id, created_at ASC);
   `
   const p = getPool()
   if (!p) return false
@@ -11608,6 +11633,182 @@ const httpServer = http.createServer(async (req, res) => {
     return
   }
   // ── /api/shitest/start — devuelve un escenario según nivel del jugador ──
+  // ══════════════════════════════════════════════════════════
+  //  CONVERSATIONS API — multi-chat estilo ChatGPT
+  // ══════════════════════════════════════════════════════════
+  // Identificación: header X-Session-Id (UUID generado en localStorage del cliente)
+  function getSessionId(req) {
+    const h = req.headers['x-session-id']
+    if (h && typeof h === 'string' && h.length >= 8 && h.length <= 100) return h
+    return null
+  }
+
+  // GET /api/conversations → lista las conversaciones del session_id
+  if (req.url === '/api/conversations' && req.method === 'GET') {
+    const sid = getSessionId(req)
+    if (!sid) {
+      res.writeHead(400, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: 'X-Session-Id requerido' }))
+      return
+    }
+    try {
+      const r = await pgQuery(
+        `SELECT id, title, archived, pinned, message_count, created_at, updated_at
+         FROM web_conversations
+         WHERE session_id = $1 AND archived = FALSE
+         ORDER BY pinned DESC, updated_at DESC
+         LIMIT 100`,
+        [sid]
+      )
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ conversations: r?.rows || [] }))
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: e.message }))
+    }
+    return
+  }
+
+  // POST /api/conversations → crea una nueva conversación vacía
+  if (req.url === '/api/conversations' && req.method === 'POST') {
+    const sid = getSessionId(req)
+    if (!sid) {
+      res.writeHead(400, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: 'X-Session-Id requerido' }))
+      return
+    }
+    try {
+      const body = await readJsonBody(req)
+      const title = sanitizeUserInput(body.title || 'Nueva conversación', 100)
+      const r = await pgQuery(
+        `INSERT INTO web_conversations (session_id, title) VALUES ($1, $2)
+         RETURNING id, title, archived, pinned, message_count, created_at, updated_at`,
+        [sid, title]
+      )
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ conversation: r?.rows?.[0] }))
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: e.message }))
+    }
+    return
+  }
+
+  // GET /api/conversations/:id/messages → todos los mensajes de una conversación
+  const convMsgMatch = req.url?.match(/^\/api\/conversations\/(\d+)\/messages$/)
+  if (convMsgMatch && req.method === 'GET') {
+    const sid = getSessionId(req)
+    const convId = parseInt(convMsgMatch[1], 10)
+    if (!sid) {
+      res.writeHead(400, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: 'X-Session-Id requerido' }))
+      return
+    }
+    try {
+      // Verificar que la conversación pertenece a este session_id
+      const owner = await pgQuery(`SELECT 1 FROM web_conversations WHERE id = $1 AND session_id = $2`, [convId, sid])
+      if (!owner?.rows?.length) {
+        res.writeHead(404, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'Conversación no encontrada' }))
+        return
+      }
+      const r = await pgQuery(
+        `SELECT id, role, content, metadata, created_at
+         FROM web_messages
+         WHERE conversation_id = $1
+         ORDER BY created_at ASC, id ASC`,
+        [convId]
+      )
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ messages: r?.rows || [] }))
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: e.message }))
+    }
+    return
+  }
+
+  // PATCH /api/conversations/:id → renombrar o archivar o pin
+  const convPatchMatch = req.url?.match(/^\/api\/conversations\/(\d+)$/)
+  if (convPatchMatch && req.method === 'PATCH') {
+    const sid = getSessionId(req)
+    const convId = parseInt(convPatchMatch[1], 10)
+    if (!sid) {
+      res.writeHead(400, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: 'X-Session-Id requerido' }))
+      return
+    }
+    try {
+      const body = await readJsonBody(req)
+      const updates = []
+      const params = [convId, sid]
+      let p = 3
+      if (typeof body.title === 'string') {
+        updates.push(`title = $${p++}`)
+        params.push(sanitizeUserInput(body.title, 100))
+      }
+      if (typeof body.archived === 'boolean') {
+        updates.push(`archived = $${p++}`)
+        params.push(body.archived)
+      }
+      if (typeof body.pinned === 'boolean') {
+        updates.push(`pinned = $${p++}`)
+        params.push(body.pinned)
+      }
+      if (!updates.length) {
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'Nada para actualizar' }))
+        return
+      }
+      updates.push(`updated_at = NOW()`)
+      const r = await pgQuery(
+        `UPDATE web_conversations SET ${updates.join(', ')}
+         WHERE id = $1 AND session_id = $2
+         RETURNING id, title, archived, pinned, message_count, updated_at`,
+        params
+      )
+      if (!r?.rows?.length) {
+        res.writeHead(404, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'Conversación no encontrada' }))
+        return
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ conversation: r.rows[0] }))
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: e.message }))
+    }
+    return
+  }
+
+  // DELETE /api/conversations/:id → borrar definitivamente
+  if (convPatchMatch && req.method === 'DELETE') {
+    const sid = getSessionId(req)
+    const convId = parseInt(convPatchMatch[1], 10)
+    if (!sid) {
+      res.writeHead(400, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: 'X-Session-Id requerido' }))
+      return
+    }
+    try {
+      const r = await pgQuery(
+        `DELETE FROM web_conversations WHERE id = $1 AND session_id = $2 RETURNING id`,
+        [convId, sid]
+      )
+      if (!r?.rows?.length) {
+        res.writeHead(404, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'Conversación no encontrada' }))
+        return
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: true }))
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: e.message }))
+    }
+    return
+  }
+
   if (req.url === '/api/shitest/start' && req.method === 'POST') {
     let body = ''
     req.on('data', c => body += c)
@@ -11763,15 +11964,60 @@ Calificá y dale la versión alfa con criterio de longitud.`
         const data = JSON.parse(body)
         const message = sanitizeUserInput(data.message || '', 500)
         const session = sanitizeUserInput(data.session || 'default', 50)
+        let conversationId = parseInt(data.conversation_id || 0, 10) || null
+        const sidHeader = getSessionId(req)
         if (!message) {
           res.writeHead(400, { 'Content-Type': 'application/json' })
           res.end(JSON.stringify({ error: 'Mensaje vacío' }))
           return
         }
-        const history = getWebSession(session)
-        history.push({ role: 'user', content: message })
-        // Subimos cap a 60 msgs (antes 20). Los más viejos se descartan.
-        while (history.length > 60) history.shift()
+
+        // Si hay session_id (cliente nuevo con multi-chat), persistir en DB
+        let dbHistory = null
+        if (sidHeader) {
+          try {
+            // Si no se pasó conversation_id, crear nueva conversación
+            if (!conversationId) {
+              const r = await pgQuery(
+                `INSERT INTO web_conversations (session_id, title) VALUES ($1, $2) RETURNING id`,
+                [sidHeader, message.slice(0, 60) || 'Nueva conversación']
+              )
+              conversationId = r?.rows?.[0]?.id || null
+            } else {
+              // Verificar ownership
+              const own = await pgQuery(`SELECT 1 FROM web_conversations WHERE id = $1 AND session_id = $2`, [conversationId, sidHeader])
+              if (!own?.rows?.length) {
+                // No es tuya → crear nueva
+                const r = await pgQuery(
+                  `INSERT INTO web_conversations (session_id, title) VALUES ($1, $2) RETURNING id`,
+                  [sidHeader, message.slice(0, 60)]
+                )
+                conversationId = r?.rows?.[0]?.id || null
+              }
+            }
+            // Guardar el mensaje del user
+            if (conversationId) {
+              await pgQuery(
+                `INSERT INTO web_messages (conversation_id, role, content) VALUES ($1, 'user', $2)`,
+                [conversationId, message]
+              )
+              // Recuperar historial de la DB (últimos 60 msgs de esta conv)
+              const histR = await pgQuery(
+                `SELECT role, content FROM web_messages WHERE conversation_id = $1 ORDER BY created_at ASC, id ASC LIMIT 60`,
+                [conversationId]
+              )
+              dbHistory = (histR?.rows || []).map(r => ({ role: r.role, content: r.content }))
+            }
+          } catch (e) { console.log('DB persist err:', e.message) }
+        }
+
+        // Si NO hay DB persistida, fallback al sistema viejo en RAM
+        const history = dbHistory || (() => {
+          const h = getWebSession(session)
+          h.push({ role: 'user', content: message })
+          while (h.length > 60) h.shift()
+          return h
+        })()
 
         // Buscar conocimiento relevante si es situación social
         const socialRx = /\b(?:chica|mujer|novia|crush|ex|amiga|cita|rechaz|me\s+dijo|friendzone|celos|seducci|conquist|manipul|shit\s*test|le\s+digo|le\s+respondo|qu[eé]\s+hago|situaci[oó]n|consejo\s+(?:alfa|sigma))\b/i
@@ -11900,8 +12146,30 @@ Sin asteriscos ni markdown. Texto plano.` },
         // Quitar "¿querés seguir?" finales
         reply = reply.replace(/\s*[¿]?(?:quer[eé]s|quieres)\s+(?:seguir|continuar|hablar\s+de\s+(?:algo\s+m[aá]s|otra\s+cosa))[^?.!]*[?.!]?\s*$/i, '').trim()
         history.push({ role: 'assistant', content: reply })
+
+        // Persistir la respuesta del bot y actualizar la conversación
+        if (conversationId) {
+          try {
+            await pgQuery(
+              `INSERT INTO web_messages (conversation_id, role, content) VALUES ($1, 'assistant', $2)`,
+              [conversationId, reply]
+            )
+            // Update message_count + updated_at, y si el título es el default, generar uno mejor
+            await pgQuery(
+              `UPDATE web_conversations
+               SET message_count = message_count + 2, updated_at = NOW(),
+                   title = CASE
+                     WHEN title = 'Nueva conversación' OR title = '' THEN $2
+                     ELSE title
+                   END
+               WHERE id = $1`,
+              [conversationId, message.slice(0, 60)]
+            )
+          } catch (e) { console.log('DB persist reply err:', e.message) }
+        }
+
         res.writeHead(200, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ reply }))
+        res.end(JSON.stringify({ reply, conversation_id: conversationId }))
       } catch (e) {
         console.log('Web chat err:', e.message)
         res.writeHead(500, { 'Content-Type': 'application/json' })
@@ -11924,6 +12192,19 @@ Sin asteriscos ni markdown. Texto plano.` },
     } catch (e) {
       res.writeHead(500, { 'Content-Type': 'text/plain' })
       res.end('Admin UI no encontrado: ' + e.message)
+    }
+    return
+  }
+
+  // GET /chat → sirve la UI ChatGPT-like
+  if (req.url === '/chat' || req.url === '/chat/') {
+    try {
+      const chatHtml = fsSync.readFileSync(path.join(__dirname, 'public', 'chat', 'index.html'), 'utf8')
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+      res.end(chatHtml)
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'text/plain' })
+      res.end('Chat UI no encontrado: ' + e.message)
     }
     return
   }
