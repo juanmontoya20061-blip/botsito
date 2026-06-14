@@ -805,6 +805,7 @@ function VoiceMode({ onTurn, onClose }) {
   const audioElRef = useRef(null);
   const activeRef = useRef(true);
   const mutedRef = useRef(false);
+  const camOnRef = useRef(false);
   const stateRef = useRef('idle');
   const setSt = (s) => { stateRef.current = s; setState(s); };
 
@@ -832,7 +833,8 @@ function VoiceMode({ onTurn, onClose }) {
 
   // ── Capturar frame de la cámara ──
   function captureFrame() {
-    if (!camOn || !videoRef.current || !canvasRef.current) return null;
+    // camOnRef (no el state camOn) para evitar closures viejos del loop de grabación
+    if (!camOnRef.current || !videoRef.current || !canvasRef.current) return null;
     try {
       const v = videoRef.current, c = canvasRef.current;
       if (!v.videoWidth) return null;
@@ -984,13 +986,23 @@ function VoiceMode({ onTurn, onClose }) {
     if (camOn) {
       try { camStreamRef.current?.getTracks().forEach(t => t.stop()); } catch {}
       camStreamRef.current = null;
+      camOnRef.current = false;
       setCamOn(false);
     } else {
       try {
         const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
         camStreamRef.current = s;
+        camOnRef.current = true;   // ref inmediato para que captureFrame lo vea
         setCamOn(true);
-        setTimeout(() => { if (videoRef.current) videoRef.current.srcObject = s; }, 100);
+        // Asignar el stream al <video> y esperar a que tenga frames listos
+        const attach = () => {
+          if (videoRef.current) {
+            videoRef.current.srcObject = s;
+            videoRef.current.play?.().catch(() => {});
+          }
+        };
+        attach();
+        setTimeout(attach, 150);
       } catch (e) {
         setCaption('No pude activar la cámara');
       }
