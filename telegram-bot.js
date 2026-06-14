@@ -11544,7 +11544,21 @@ const httpServer = http.createServer(async (req, res) => {
   res.setHeader('Permissions-Policy', 'geolocation=(self), microphone=(self), camera=(self)')
   if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return }
 
+  // / → ahora va al chat directo (ChatGPT-like)
   if (req.url === '/' || req.url === '/index.html') {
+    try {
+      const chatHtml = fsSync.readFileSync(path.join(__dirname, 'public', 'chat', 'index.html'), 'utf8')
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+      res.end(chatHtml)
+    } catch (e) {
+      // Fallback al landing viejo si el chat no carga
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+      res.end(WEB_PAGE)
+    }
+    return
+  }
+  // /info → landing vieja (página de marketing con features, precios, etc.)
+  if (req.url === '/info' || req.url === '/landing') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
     res.end(WEB_PAGE)
     return
