@@ -353,11 +353,15 @@
   /* Message images */
   .msg-image {
     margin-top: 8px;
-    max-width: 320px;
-    max-height: 320px;
-    border-radius: 12px;
+    max-width: min(380px, 80%);
+    max-height: 420px;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    border-radius: 14px;
     border: 1px solid var(--border);
     cursor: pointer;
+    display: block;
   }
 
   /* Download card */
@@ -436,25 +440,50 @@
   }
   .voice-cam {
     position: absolute; top: 0; left: 0; width: 100%; height: 100%;
-    object-fit: cover; opacity: 0.25; z-index: -1;
+    object-fit: cover; opacity: 0.92; z-index: -2;
   }
+  /* Velo oscuro suave sobre la cámara para que se lea el orbe y los controles */
+  .voice-overlay.cam-on::before {
+    content: ''; position: absolute; inset: 0; z-index: -1;
+    background: linear-gradient(180deg, rgba(0,0,0,0.35) 0%, rgba(0,0,0,0.15) 40%, rgba(0,0,0,0.55) 100%);
+  }
+  /* Wrapper con ondas tipo Siri */
+  .voice-orb-wrap { position: relative; width: 200px; height: 200px; display: flex; align-items: center; justify-content: center; }
+  .voice-ring {
+    position: absolute; width: 200px; height: 200px; border-radius: 50%;
+    border: 2px solid var(--accent2); opacity: 0; pointer-events: none;
+  }
+  .voice-orb-wrap.listening .voice-ring,
+  .voice-orb-wrap.speaking .voice-ring { animation: ripple 2.4s ease-out infinite; }
+  .voice-orb-wrap.speaking .voice-ring { animation-duration: 1.6s; border-color: var(--accent3); }
+  .voice-orb-wrap .voice-ring:nth-child(2) { animation-delay: 0.8s; }
+  .voice-orb-wrap .voice-ring:nth-child(3) { animation-delay: 1.6s; }
+  @keyframes ripple { 0% { transform: scale(0.85); opacity: 0.7; } 100% { transform: scale(1.9); opacity: 0; } }
   .voice-orb {
-    width: 180px; height: 180px; border-radius: 50%;
+    width: 150px; height: 150px; border-radius: 50%;
     background: linear-gradient(135deg, var(--accent), var(--accent2), var(--accent3));
     display: flex; align-items: center; justify-content: center;
     position: relative; overflow: hidden;
     box-shadow: 0 0 60px rgba(93,124,255,0.5);
-    transition: transform 0.2s;
+    transition: transform 0.25s;
+    z-index: 1;
   }
   .voice-orb img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
-  .voice-orb.listening { animation: orbPulse 1.4s ease-in-out infinite; }
-  .voice-orb.speaking { animation: orbSpeak 0.5s ease-in-out infinite; }
-  .voice-orb.thinking { animation: orbSpin 1.2s linear infinite; }
-  @keyframes orbPulse { 0%,100% { transform: scale(1); box-shadow: 0 0 50px rgba(93,124,255,0.4); } 50% { transform: scale(1.12); box-shadow: 0 0 90px rgba(168,85,247,0.7); } }
-  @keyframes orbSpeak { 0%,100% { transform: scale(1.05); } 25% { transform: scale(1.15); } 50% { transform: scale(1.0); } 75% { transform: scale(1.12); } }
-  @keyframes orbSpin { 0% { transform: rotate(0deg) scale(1); } 100% { transform: rotate(360deg) scale(1); } }
-  .voice-status { font-size: 1.1em; color: var(--text); text-align: center; min-height: 28px; font-weight: 500; }
-  .voice-caption { font-size: 0.88em; color: var(--text-dim); text-align: center; max-width: 600px; min-height: 20px; padding: 0 20px; }
+  .voice-orb-wrap.listening .voice-orb { animation: orbBreathe 2s ease-in-out infinite; }
+  .voice-orb-wrap.thinking .voice-orb { animation: orbThink 1.4s ease-in-out infinite; }
+  .voice-orb-wrap.speaking .voice-orb { animation: orbSpeak 0.45s ease-in-out infinite; }
+  @keyframes orbBreathe { 0%,100% { transform: scale(1); box-shadow: 0 0 50px rgba(93,124,255,0.5); } 50% { transform: scale(1.06); box-shadow: 0 0 80px rgba(168,85,247,0.7); } }
+  @keyframes orbThink { 0%,100% { box-shadow: 0 0 40px rgba(93,124,255,0.4); filter: brightness(0.9); } 50% { box-shadow: 0 0 90px rgba(236,72,153,0.8); filter: brightness(1.15); } }
+  @keyframes orbSpeak { 0%,100% { transform: scale(1.02); } 30% { transform: scale(1.11); } 60% { transform: scale(0.98); } }
+  /* Barras de ecualizador debajo del orbe cuando habla */
+  .voice-eq { display: flex; gap: 5px; align-items: flex-end; height: 28px; }
+  .voice-eq span { width: 5px; background: linear-gradient(var(--accent2), var(--accent3)); border-radius: 3px; height: 6px; }
+  .voice-orb-wrap.speaking ~ .voice-eq span { animation: eq 0.8s ease-in-out infinite; }
+  .voice-eq span:nth-child(1){ animation-delay: 0s; } .voice-eq span:nth-child(2){ animation-delay: .15s; }
+  .voice-eq span:nth-child(3){ animation-delay: .3s; } .voice-eq span:nth-child(4){ animation-delay: .45s; }
+  .voice-eq span:nth-child(5){ animation-delay: .6s; }
+  @keyframes eq { 0%,100% { height: 6px; } 50% { height: 26px; } }
+  .voice-status { font-size: 1.1em; color: var(--text); text-align: center; min-height: 28px; font-weight: 500; text-shadow: 0 1px 4px rgba(0,0,0,0.5); }
   .voice-controls { display: flex; gap: 18px; align-items: center; }
   .voice-btn {
     width: 60px; height: 60px; border-radius: 50%; border: none; cursor: pointer;
@@ -773,6 +802,7 @@ function VoiceMode({ onTurn, onClose }) {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const silenceTimerRef = useRef(null);
+  const audioElRef = useRef(null);
   const activeRef = useRef(true);
   const mutedRef = useRef(false);
   const stateRef = useRef('idle');
@@ -795,6 +825,7 @@ function VoiceMode({ onTurn, onClose }) {
     try { streamRef.current?.getTracks().forEach(t => t.stop()); } catch {}
     try { camStreamRef.current?.getTracks().forEach(t => t.stop()); } catch {}
     try { audioCtxRef.current?.close(); } catch {}
+    try { audioElRef.current?.pause(); } catch {}
     try { window.speechSynthesis?.cancel(); } catch {}
     clearTimeout(silenceTimerRef.current);
   }
@@ -822,11 +853,13 @@ function VoiceMode({ onTurn, onClose }) {
       const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
       const rec = new MediaRecorder(stream, { mimeType: mime });
       const chunks = [];
+      const flags = { spoke: false, speechMs: 0 };  // compartido con monitorSilence
       rec.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
       rec.onstop = async () => {
         if (!activeRef.current) return;
         const blob = new Blob(chunks, { type: mime });
-        if (blob.size < 2000) { // muy corto, reintentar escuchar
+        // Solo procesar si REALMENTE habló (>0.4s de voz) y el clip tiene tamaño. Si no, re-escuchar sin "pensar".
+        if (!flags.spoke || flags.speechMs < 400 || blob.size < 6000) {
           if (activeRef.current && !mutedRef.current) startListening();
           return;
         }
@@ -835,34 +868,40 @@ function VoiceMode({ onTurn, onClose }) {
       recorderRef.current = rec;
       rec.start();
       setSt('listening');
-      setCaption('Te escucho…');
-      monitorSilence(stream, rec);
+      monitorSilence(stream, rec, flags);
     } catch (e) {
-      setCaption('No pude acceder al micrófono');
       setSt('idle');
     }
   }
 
-  // Detección de silencio: para de grabar tras ~1.6s sin voz
-  function monitorSilence(stream, rec) {
+  // Detección de silencio: corta tras ~1.5s callado, solo si detectó voz real
+  function monitorSilence(stream, rec, flags) {
     try {
-      const ctx = audioCtxRef.current || new (window.AudioContext || window.webkitAudioContext)();
+      const ctx = audioCtxRef.current && audioCtxRef.current.state !== 'closed' ? audioCtxRef.current : new (window.AudioContext || window.webkitAudioContext)();
       audioCtxRef.current = ctx;
       const source = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 512;
       source.connect(analyser);
       const data = new Uint8Array(analyser.frequencyBinCount);
-      let spoke = false;
+      const startedAt = Date.now();
       let lastLoud = Date.now();
+      let lastTick = Date.now();
+      const SPEECH_THRESHOLD = 20;   // más alto = ignora ruido de fondo
       const tick = () => {
         if (!activeRef.current || rec.state === 'inactive') return;
         analyser.getByteFrequencyData(data);
         const avg = data.reduce((a, b) => a + b, 0) / data.length;
-        if (avg > 12) { lastLoud = Date.now(); spoke = true; }
-        const silentFor = Date.now() - lastLoud;
-        // Si habló y lleva 1.6s callado → cortar. Timeout máximo 15s.
-        if ((spoke && silentFor > 1600) || (Date.now() - lastLoud > 15000)) {
+        const now = Date.now();
+        if (avg > SPEECH_THRESHOLD) {
+          lastLoud = now;
+          flags.spoke = true;
+          flags.speechMs += (now - lastTick);  // acumula tiempo hablando
+        }
+        lastTick = now;
+        const silentFor = now - lastLoud;
+        // Cortar si: ya habló y lleva 1.5s callado. O timeout 14s. O 4s sin nada de voz al inicio.
+        if ((flags.spoke && silentFor > 1500) || (now - startedAt > 14000) || (!flags.spoke && now - startedAt > 4000)) {
           try { source.disconnect(); } catch {}
           if (rec.state !== 'inactive') rec.stop();
           return;
@@ -871,7 +910,6 @@ function VoiceMode({ onTurn, onClose }) {
       };
       requestAnimationFrame(tick);
     } catch {
-      // Sin análisis: cortar a los 6s fijos
       setTimeout(() => { if (rec.state !== 'inactive') rec.stop(); }, 6000);
     }
   }
@@ -879,34 +917,46 @@ function VoiceMode({ onTurn, onClose }) {
   async function processTurn(blob, mime) {
     if (!activeRef.current) return;
     setSt('thinking');
-    setCaption('Pensando…');
     try {
       const audioDataUrl = await blobToDataUrl(blob);
       const frame = captureFrame();
       const result = await onTurn(audioDataUrl, mime, frame);
       if (!activeRef.current) return;
-      if (result?.transcription) setCaption('Vos: ' + result.transcription);
+      if (!result?.transcription) { resumeAfterDelay(); return; }  // no entendió → re-escuchar sin texto
       const reply = result?.reply || '';
-      if (reply) speak(reply);
-      else { setCaption('No te entendí, repetí'); resumeAfterDelay(); }
+      if (result?.audio) speakAudio(result.audio);     // server TTS (confiable en Android)
+      else if (reply) speak(reply);                     // fallback navegador
+      else resumeAfterDelay();
     } catch (e) {
-      setCaption('Error: ' + (e.message || 'algo falló'));
       resumeAfterDelay();
     }
   }
 
-  // ── Hablar con SpeechSynthesis (TTS del navegador, instantáneo) ──
-  function speak(text) {
+  // ── Reproducir audio del server (mp3) — funciona en WebView Android ──
+  function speakAudio(audioUrl) {
     setSt('speaking');
-    setCaption(text);
+    try {
+      const audio = new Audio(audioUrl);
+      audioElRef.current = audio;
+      audio.onended = () => { if (activeRef.current && !mutedRef.current) startListening(); else setSt('idle'); };
+      audio.onerror = () => speak(''); // si falla, intentar SpeechSynthesis vacío→resume
+      audio.play().catch(() => resumeAfterDelay());
+    } catch {
+      resumeAfterDelay();
+    }
+  }
+
+  // ── Fallback: SpeechSynthesis del navegador ──
+  function speak(text) {
+    if (!text) { resumeAfterDelay(); return; }
+    setSt('speaking');
     try {
       window.speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(text);
       u.lang = 'es-ES';
       u.rate = 1.05;
-      u.pitch = 1.0;
       const voices = window.speechSynthesis.getVoices();
-      const esVoice = voices.find(v => /es[-_]/i.test(v.lang) && /male|hombre|jorge|diego|carlos/i.test(v.name)) || voices.find(v => /es[-_]/i.test(v.lang));
+      const esVoice = voices.find(v => /es[-_]/i.test(v.lang));
       if (esVoice) u.voice = esVoice;
       u.onend = () => { if (activeRef.current && !mutedRef.current) startListening(); else setSt('idle'); };
       u.onerror = () => resumeAfterDelay();
@@ -969,16 +1019,21 @@ function VoiceMode({ onTurn, onClose }) {
   }[state];
 
   return (
-    <div className="voice-overlay">
+    <div className={`voice-overlay ${camOn ? 'cam-on' : ''}`}>
       {camOn && <video ref={videoRef} className="voice-cam" autoPlay playsInline muted />}
       <canvas ref={canvasRef} style={{display:'none'}} />
-      <div className={`voice-orb ${state}`}>
-        <img src="/avatar.png" alt="" onError={(e) => { e.target.parentElement.innerHTML = '🦊'; }} />
+      <div className={`voice-orb-wrap ${state}`}>
+        <div className="voice-ring"></div>
+        <div className="voice-ring"></div>
+        <div className="voice-ring"></div>
+        <div className="voice-orb">
+          <img src="/avatar.png" alt="" onError={(e) => { e.target.parentElement.innerHTML = '🦊'; }} />
+        </div>
       </div>
+      <div className="voice-eq"><span></span><span></span><span></span><span></span><span></span></div>
       <div className="voice-status">{statusText}</div>
-      <div className="voice-caption">{caption}</div>
       <div className="voice-controls">
-        <button className={`voice-btn ${camOn ? 'active' : ''}`} onClick={toggleCam} title="Cámara">
+        <button className={`voice-btn ${camOn ? 'active' : ''}`} onClick={toggleCam} title={camOn ? 'Cámara activada' : 'Cámara desactivada'}>
           {camOn
             ? <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
             : <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M16 16v1a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2m5.66 0H14a2 2 0 0 1 2 2v3.34l1 1L23 7v10"/><line x1="1" y1="1" x2="23" y2="23"/></svg>}
@@ -992,7 +1047,7 @@ function VoiceMode({ onTurn, onClose }) {
             : <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>}
         </button>
       </div>
-      <div className="voice-hint">Hablá normal · el bot te responde con voz · la cámara le deja verte</div>
+      <div className="voice-hint">{camOn ? '📷 Cámara activada · el bot te ve' : '📷 Cámara desactivada · tocá el ícono para activarla'}</div>
     </div>
   );
 }
@@ -1065,21 +1120,22 @@ function App() {
     // 1) Transcribir
     const trans = await api('/api/audio', { method: 'POST', body: JSON.stringify({ audio: audioDataUrl, mime }) });
     const transcription = (trans.transcription || '').trim();
-    if (!transcription) return { transcription: '', reply: '' };
+    if (!transcription) return { transcription: '', reply: '', audio: null };
 
     const convId = activeIdRef.current;
-    let reply = '', newConvId = convId;
+    let reply = '', newConvId = convId, audio = null;
 
     if (frameDataUrl) {
-      // Con cámara → vision entiende la imagen + la pregunta
+      // Con cámara → vision entiende la imagen + la pregunta (vision no genera TTS server)
       const r = await api('/api/image', { method: 'POST', body: JSON.stringify({ image: frameDataUrl, caption: transcription, conversation_id: convId }) });
       reply = r.reply || ''; newConvId = r.conversation_id || convId;
     } else {
-      const r = await api('/api/chat', { method: 'POST', body: JSON.stringify({ message: transcription, conversation_id: convId, session: 'web-' + SESSION_ID.slice(0,8) }) });
-      reply = r.reply || ''; newConvId = r.conversation_id || convId;
+      // audio_response:true → el server devuelve mp3 (gtts), confiable en WebView Android
+      const r = await api('/api/chat', { method: 'POST', body: JSON.stringify({ message: transcription, conversation_id: convId, session: 'web-' + SESSION_ID.slice(0,8), audio_response: true }) });
+      reply = r.reply || ''; newConvId = r.conversation_id || convId; audio = r.audio || null;
     }
 
-    // Sincronizar conversación + reflejar mensajes en el chat visible
+    // Sincronizar conversación + reflejar mensajes en el chat visible (con audio guardado)
     if (newConvId && newConvId !== activeIdRef.current) {
       activeIdRef.current = newConvId;
       setActiveId(newConvId);
@@ -1088,9 +1144,9 @@ function App() {
     setMessages(prev => [
       ...prev,
       { id: Date.now(), role: 'user', content: transcription, metadata: { voice: true } },
-      { id: Date.now() + 1, role: 'assistant', content: reply },
+      { id: Date.now() + 1, role: 'assistant', content: reply, metadata: audio ? { audioUrl: audio } : undefined },
     ]);
-    return { transcription, reply };
+    return { transcription, reply, audio };
   }
 
   async function handleNewChat() {
@@ -1240,7 +1296,7 @@ function App() {
     if (imgToSend) {
       setLoadingKind('thinking');
       lastImageRef.current = imgToSend.dataUrl;  // guardar para follow-ups
-      setMessages(prev => [...prev, { id: Date.now(), role: 'user', content: messageText || '[imagen]', metadata: { kind: 'image', dataUrl: imgToSend.dataUrl } }]);
+      setMessages(prev => [...prev, { id: Date.now(), role: 'user', content: messageText || '', metadata: { kind: 'image', dataUrl: imgToSend.dataUrl } }]);
       try {
         const r = await api('/api/image', {
           method: 'POST',
@@ -1525,7 +1581,7 @@ function App() {
                           {meta.levelLine && <div className="level-line">{meta.levelLine}</div>}
                         </div>
                       ) : (
-                        m.content && <div className="msg-bubble">{m.content}</div>
+                        m.content && !/^\[(imagen|archivo)/i.test(m.content.trim()) && <div className="msg-bubble">{m.content}</div>
                       )}
                       {meta?.kind === 'file' && (
                         <div className="msg-bubble" style={{display:'flex', alignItems:'center', gap:8}}>

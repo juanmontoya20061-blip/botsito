@@ -7954,6 +7954,36 @@ async function fetchPageText(url, maxLen = 5000) {
   } catch { return '' }
 }
 
+// ── Wikipedia: fuente confiable (API oficial, gratis, sin key) ──
+// Busca el artículo más relevante y devuelve su resumen + extracto.
+async function wikipediaSearch(query, maxChars = 3000) {
+  for (const lang of ['es', 'en']) {
+    try {
+      // 1) Buscar el título más relevante
+      const sr = await axios.get(`https://${lang}.wikipedia.org/w/api.php`, {
+        timeout: 10_000,
+        params: { action: 'query', list: 'search', srsearch: query, format: 'json', srlimit: 1, origin: '*' },
+        headers: { 'User-Agent': 'BotsitoV4/1.0 (https://botsito-production.up.railway.app; ache@botsito.app)' },
+      })
+      const hit = sr.data?.query?.search?.[0]
+      if (!hit) continue
+      // 2) Traer el extracto del artículo
+      const ex = await axios.get(`https://${lang}.wikipedia.org/w/api.php`, {
+        timeout: 10_000,
+        params: { action: 'query', prop: 'extracts', exintro: false, explaintext: true, titles: hit.title, format: 'json', redirects: 1, origin: '*' },
+        headers: { 'User-Agent': 'BotsitoV4/1.0 (https://botsito-production.up.railway.app; ache@botsito.app)' },
+      })
+      const pages = ex.data?.query?.pages || {}
+      const page = Object.values(pages)[0]
+      const extract = page?.extract || ''
+      if (extract && extract.length > 50) {
+        return `[Wikipedia — ${hit.title}]\n${extract.slice(0, maxChars)}`
+      }
+    } catch (e) { /* probar siguiente idioma */ }
+  }
+  return ''
+}
+
 bot.command(['investigar', 'investigame', 'research', 'perplexity'], async (ctx) => {
   const tema = ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim()
   if (!tema) return ctx.reply('🔍 Usá: /investigar <tema>\n\nEj: /investigar inteligencia artificial en colombia 2026')
@@ -9493,16 +9523,20 @@ async function aiRespondTo(ctx, userText, asAudio = false) {
     if (needsWebRx.test(userText)) {
       try {
         const searchQ = userText.slice(0, 150)
+        let webContext = ''
+        // Wikipedia primero (enciclopédico confiable)
+        const wiki = await wikipediaSearch(searchQ, 2800)
+        if (wiki) webContext += wiki + '\n\n'
         const webResults = await webSearchDDG(searchQ, 4)
         if (webResults.length) {
-          let webContext = webResults.map(r => `[${r.title}] ${r.snippet}`).join('\n')
+          webContext += webResults.map(r => `[${r.title}] ${r.snippet}`).join('\n')
           const topUrl = webResults[0]?.url
-          if (topUrl) {
+          if (topUrl && !wiki) {
             const pageText = await fetchPageText(topUrl, 2000)
             if (pageText.length > 100) webContext += '\n\nCONTENIDO DE LA FUENTE PRINCIPAL:\n' + pageText.slice(0, 2000)
           }
-          sysPrompt += `\n\n🌐 RESULTADOS DE BÚSQUEDA WEB (usá esta info para responder con datos REALES, no inventes):\n${webContext.slice(0, 3000)}`
         }
+        if (webContext.trim()) sysPrompt += `\n\n🌐 DATOS REALES (Wikipedia/web — usalos como tu propio conocimiento, NO cites la fuente, no inventes):\n${webContext.slice(0, 3500)}`
       } catch (e) { console.log('Web search err in aiRespondTo:', e.message) }
     }
 
@@ -12529,15 +12563,20 @@ Calificá y dale la versión alfa con criterio de longitud.`
         let webCtx = ''
         if (needsWebRx.test(message)) {
           try {
+            // 1) Wikipedia primero (confiable, datos enciclopédicos)
+            const wiki = await wikipediaSearch(message.slice(0, 150), 2800)
+            if (wiki) webCtx += '\n\n📚 ' + wiki
+            // 2) DuckDuckGo para info actual / no enciclopédica
             const webResults = await webSearchDDG(message.slice(0, 150), 4)
             if (webResults.length) {
-              webCtx = '\n\n🌐 RESULTADOS WEB (respondé con datos REALES de acá):\n' + webResults.map(r => `[${r.title}] ${r.snippet}`).join('\n')
+              webCtx += '\n\n🌐 RESULTADOS WEB (datos REALES, usalos):\n' + webResults.map(r => `[${r.title}] ${r.snippet}`).join('\n')
               const topUrl = webResults[0]?.url
-              if (topUrl) {
+              if (topUrl && !wiki) {
                 const pageText = await fetchPageText(topUrl, 2000)
                 if (pageText.length > 100) webCtx += '\n\nFUENTE:\n' + pageText.slice(0, 2000)
               }
             }
+            if (webCtx) webCtx = '\n\n(Respondé con estos datos reales, presentándolos como tu propio conocimiento, sin decir "según Wikipedia" ni "según la web"):' + webCtx
           } catch (e) { console.log('Web search err:', e.message) }
         }
 
@@ -12629,7 +12668,7 @@ Máximo 3 oraciones para preguntas casuales. Para preguntas técnicas/académica
 
 ${webOlderSummary ? `\n\n📜 RESUMEN DE LO QUE YA HABLARON ANTES EN ESTA CONVERSACIÓN (mantené el hilo, recordá estos temas):\n${webOlderSummary}\n— Fin del resumen, seguí con el contexto reciente de abajo.\n` : ''}${fileCtx}${SOCIAL_SYSTEM_PROMPT.slice(0, 1500)}${bookCtx}${webCtx}${savedFactsCtx}
 
-Sin asteriscos ni markdown. Texto plano.` },
+Sin asteriscos ni markdown. Texto plano.${respondAsAudio ? '\n\n🎙️ ESTA RESPUESTA SE VA A ESCUCHAR EN VOZ (no se lee). Respondé CORTO y conversacional, máximo 2-3 oraciones, como si estuvieras hablando. Nada de listas, ni emojis, ni símbolos — solo palabras naturales.' : ''}` },
             ...history,
           ],
         })
@@ -12680,10 +12719,12 @@ Sin asteriscos ni markdown. Texto plano.` },
 
         // Generar audio TTS si el user pidió respuesta en audio o mandó audio
         let audioDataUrl = null
-        if (respondAsAudio && reply && reply.length < 800) {
+        if (respondAsAudio && reply) {
           try {
             const gtts = require('gtts')
-            const tts = new gtts(reply.slice(0, 500), 'es')
+            // Limpiar emojis/símbolos para que el TTS suene natural, y cortar a ~900 chars
+            const speakText = reply.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 900) || reply.slice(0, 900)
+            const tts = new gtts(speakText, 'es')
             const tmpFile = path.join(os.tmpdir(), `web_tts_${Date.now()}.mp3`)
             await new Promise((resolve, reject) => tts.save(tmpFile, (err) => err ? reject(err) : resolve()))
             const audioBuf = fsSync.readFileSync(tmpFile)
