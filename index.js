@@ -2568,7 +2568,7 @@ const gameState = new Map()  // groupJid -> { type, word, hint, attempts, catego
 const CHAT_MEMORY_FILE = path.join(DATA_DIR, 'chat_memory.json')
 
 // ── MÓDULOS EXTRAÍDOS A src/ ─────────────────────────────────
-const { applyStealth, alreadyProcessed, STEALTH, getOutgoingHistory, isAfk, isSleepHour, isPanicMode, enterPanicMode, enterAfk, cancelAfk } = require('./src/stealth')
+const { applyStealth, alreadyProcessed, STEALTH, getOutgoingHistory, isAfk, isSleepHour, isPanicMode, enterPanicMode, exitPanicMode, enterAfk, cancelAfk } = require('./src/stealth')
 const { indexParticipants: indexLidParticipants, addMapping: addLidMapping, resolvePhoneJid } = require('./src/utils/lidResolver')
 const elevenlabs = require('./src/voice/elevenlabs')
 const storage = require('./src/data/storage')
@@ -12558,7 +12558,7 @@ Tono profesional y claro. Si es matemática, química, física, usa notación co
 
 // 🛡️ /panic [horas] — modo pánico: dropea 90% mensajes + sleep N horas (default 4h)
 //   /panic 8 → activa por 8 horas
-//   /panic off → desactiva (no implementado, espera el timer)
+//   /panic off → desactiva inmediatamente
 // 🛡️ /stealthstatus — estado actual del stealth
 // 🛡️ /afk [min] — fuerza AFK por X minutos (default 60)
 if (comando === 'panic' || comando === 'panico' || comando === 'panicmode') {
@@ -12567,10 +12567,19 @@ if (comando === 'panic' || comando === 'panico' || comando === 'panicmode') {
     return
   }
   cancelAfk() // por si estaba AFK, cancela para poder responder
+  // /panic off | /panic 0 | /panic desactivar → apagar pánico inmediatamente
+  if (/^(off|0|no|desactivar|apagar|stop|cancel|cancelar)$/i.test(String(args[0] || ''))) {
+    exitPanicMode()
+    await sock.sendMessage(from, {
+      text: '✅ *PANIC MODE DESACTIVADO.* El bot vuelve a responder normal.',
+      __bypassStealth: true,
+    }, sendOptions())
+    return
+  }
   const hours = Math.max(1, Math.min(24, Number(args[0]) || 4))
   enterPanicMode(hours * 60 * 60 * 1000)
   await sock.sendMessage(from, {
-    text: `🚨 *PANIC MODE ACTIVADO* por ${hours} horas.\n\nEl bot va a:\n• Ignorar ~90% de los mensajes\n• Sleep extra largo entre respuestas\n• Read receipts apagados\n• Presence offline\n\nEsto es para que WhatsApp NO restrinja la cuenta cuando ve actividad sospechosa.`,
+    text: `🚨 *PANIC MODE ACTIVADO* por ${hours} horas.\n\nEl bot va a:\n• Ignorar ~90% de los mensajes\n• Sleep extra largo entre respuestas\n• Read receipts apagados\n• Presence offline\n\nPara apagarlo antes: */panic off*`,
     __bypassStealth: true,
   }, sendOptions())
   return

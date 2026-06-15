@@ -92,6 +92,10 @@ function enterPanicMode(durationMs = 4 * 60 * 60_000) {
   STEALTH.panicUntilTs = Date.now() + durationMs
   console.log(`🚨 STEALTH PANIC MODE activado por ${Math.round(durationMs/60000)} min`)
 }
+function exitPanicMode() {
+  STEALTH.panicUntilTs = 0
+  console.log('✅ STEALTH PANIC MODE desactivado manualmente')
+}
 
 // ── 🆕 Decide si DEBE saltar el envío ──
 // (Sleep mode + panic mode + AFK ya gestionado por gate)
@@ -415,6 +419,7 @@ module.exports = {
   isSleepHour,
   isPanicMode,
   enterPanicMode,
+  exitPanicMode,
   enterAfk,
   cancelAfk,
 }
