@@ -1,0 +1,4569 @@
+{
+  "120363410483212715@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {
+        "2026-06-07": {
+          "users": {
+            "62543783579866@lid": 4,
+            "83387343736876@lid": 2
+          },
+          "messages": 6
+        },
+        "2026-06-08": {
+          "users": {
+            "62543783579866@lid": 2,
+            "83387343736876@lid": 6
+          },
+          "messages": 8
+        }
+      },
+      "users": {
+        "62543783579866@lid": {
+          "audio": 0,
+          "words": 7,
+          "images": 0,
+          "commands": 6,
+          "lastSeen": 1780893068120,
+          "messages": 6,
+          "stickers": 0,
+          "documents": 0
+        },
+        "83387343736876@lid": {
+          "audio": 0,
+          "words": 11,
+          "images": 0,
+          "commands": 7,
+          "lastSeen": 1780893244821,
+          "messages": 8,
+          "stickers": 0,
+          "documents": 0
+        }
+      },
+      "totals": {
+        "audio": 0,
+        "words": 18,
+        "images": 0,
+        "commands": 13,
+        "messages": 14,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "authorized": true,
+    "weeklyEvent": {
+      "type": "messages",
+      "week": "2026-W23",
+      "label": "Rey/Reina del Chat",
+      "since": 1780834969321
+    },
+    "authorizedAt": 1780893060109,
+    "authorizedBy": "573106013616",
+    "authorizedName": "★Amigos ★",
+    "lastClosedWeek": null
+  },
+  "120363425192343628@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "authorized": false,
+    "weeklyEvent": null,
+    "authorizedAt": 1780838540371,
+    "authorizedBy": "migration-legacy",
+    "lastClosedWeek": null
+  },
+  "120363406493762111@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "authorized": false,
+    "weeklyEvent": null,
+    "authorizedAt": 1780838540371,
+    "authorizedBy": "migration-legacy",
+    "lastClosedWeek": null
+  },
+  "120363407924096297@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "authorized": false,
+    "weeklyEvent": null,
+    "authorizedAt": 1780838540371,
+    "authorizedBy": "migration-legacy",
+    "lastClosedWeek": null
+  },
+  "120363403421494482@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "weeklyEvent": null,
+    "lastClosedWeek": null
+  },
+  "120363424802370930@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {
+        "2026-06-09": {
+          "users": {
+            "20758080315512@lid": 2,
+            "52751493034164@lid": 1,
+            "159996826365987@lid": 2,
+            "208890515984637@lid": 8,
+            "210720323039283@lid": 3,
+            "258141056929810@lid": 3,
+            "266988723146833@lid": 3
+          },
+          "messages": 22
+        },
+        "2026-06-10": {
+          "users": {
+            "17940766273740@lid": 1,
+            "20758080315512@lid": 1,
+            "61242559430800@lid": 2,
+            "69407325839429@lid": 2,
+            "105948639191069@lid": 4,
+            "135498098061449@lid": 1,
+            "159996826365987@lid": 2,
+            "208040146022488@lid": 4,
+            "208890515984637@lid": 1,
+            "240402875584677@lid": 2,
+            "255237659066544@lid": 1
+          },
+          "messages": 21
+        },
+        "2026-06-14": {
+          "users": {
+            "208890515984637@lid": 4
+          },
+          "messages": 4
+        },
+        "2026-06-15": {
+          "users": {
+            "105948639191069@lid": 2,
+            "136417153962166@lid": 1,
+            "204565030936585@lid": 1
+          },
+          "messages": 4
+        }
+      },
+      "users": {
+        "17940766273740@lid": {
+          "audio": 0,
+          "words": 52,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781118418054,
+          "messages": 1,
+          "stickers": 0,
+          "documents": 0
+        },
+        "20758080315512@lid": {
+          "audio": 0,
+          "words": 63,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781090226046,
+          "messages": 3,
+          "stickers": 0,
+          "documents": 0
+        },
+        "52751493034164@lid": {
+          "audio": 0,
+          "words": 20,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781057458212,
+          "messages": 1,
+          "stickers": 0,
+          "documents": 0
+        },
+        "61242559430800@lid": {
+          "audio": 0,
+          "words": 66,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781119388580,
+          "messages": 2,
+          "stickers": 0,
+          "documents": 0
+        },
+        "69407325839429@lid": {
+          "audio": 0,
+          "words": 121,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781132488924,
+          "messages": 2,
+          "stickers": 0,
+          "documents": 0
+        },
+        "105948639191069@lid": {
+          "audio": 0,
+          "words": 200,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781526202705,
+          "messages": 6,
+          "stickers": 0,
+          "documents": 0
+        },
+        "135498098061449@lid": {
+          "audio": 0,
+          "words": 118,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781093307180,
+          "messages": 1,
+          "stickers": 0,
+          "documents": 0
+        },
+        "136417153962166@lid": {
+          "audio": 0,
+          "words": 14,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781526135440,
+          "messages": 1,
+          "stickers": 0,
+          "documents": 0
+        },
+        "159996826365987@lid": {
+          "audio": 0,
+          "words": 52,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781094204028,
+          "messages": 4,
+          "stickers": 0,
+          "documents": 0
+        },
+        "208040146022488@lid": {
+          "audio": 0,
+          "words": 264,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781127223928,
+          "messages": 4,
+          "stickers": 0,
+          "documents": 0
+        },
+        "208890515984637@lid": {
+          "audio": 0,
+          "words": 41,
+          "images": 0,
+          "commands": 8,
+          "lastSeen": 1781499493204,
+          "messages": 13,
+          "stickers": 3,
+          "documents": 0
+        },
+        "210720323039283@lid": {
+          "audio": 0,
+          "words": 12,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781048601377,
+          "messages": 3,
+          "stickers": 0,
+          "documents": 0
+        },
+        "240402875584677@lid": {
+          "audio": 0,
+          "words": 118,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781138420526,
+          "messages": 2,
+          "stickers": 0,
+          "documents": 0
+        },
+        "255237659066544@lid": {
+          "audio": 0,
+          "words": 31,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781110234882,
+          "messages": 1,
+          "stickers": 0,
+          "documents": 0
+        },
+        "258141056929810@lid": {
+          "audio": 0,
+          "words": 102,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781056432278,
+          "messages": 3,
+          "stickers": 0,
+          "documents": 0
+        },
+        "266988723146833@lid": {
+          "audio": 0,
+          "words": 105,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781057386887,
+          "messages": 3,
+          "stickers": 0,
+          "documents": 0
+        },
+        "204565030936585@lid": {
+          "messages": 1,
+          "commands": 0,
+          "audio": 0,
+          "images": 0,
+          "stickers": 0,
+          "documents": 0,
+          "words": 68,
+          "lastSeen": 1781531706180
+        }
+      },
+      "totals": {
+        "audio": 0,
+        "words": 1447,
+        "images": 0,
+        "commands": 8,
+        "messages": 51,
+        "stickers": 3,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": true,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "authorized": true,
+    "weeklyEvent": {
+      "type": "audios",
+      "week": "2026-W23",
+      "label": "Locutor/a Oficial",
+      "since": 1780834963796
+    },
+    "authorizedAt": 1781026947277,
+    "authorizedBy": "573106351022",
+    "authorizedName": "𝐄𝐳𝐢𝐨 𝐀𝐮𝐝𝐢𝐭𝐨𝐫𝐞 𝐇𝐲𝐩𝐞",
+    "lastClosedWeek": null
+  },
+  "120363408584058648@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {
+        "2026-06-07": {
+          "users": {
+            "62543783579866@lid": 1
+          },
+          "messages": 1
+        }
+      },
+      "users": {
+        "62543783579866@lid": {
+          "audio": 0,
+          "words": 1,
+          "images": 0,
+          "commands": 1,
+          "lastSeen": 1780859752538,
+          "messages": 1,
+          "stickers": 0,
+          "documents": 0
+        }
+      },
+      "totals": {
+        "audio": 0,
+        "words": 1,
+        "images": 0,
+        "commands": 1,
+        "messages": 1,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "authorized": false,
+    "weeklyEvent": {
+      "type": "stickers",
+      "week": "2026-W23",
+      "label": "Sticker Maestro/a",
+      "since": 1780834953551
+    },
+    "authorizedAt": 1780859752681,
+    "authorizedBy": "573106013616",
+    "authorizedName": "⚜️✦ 𝐈𝐍𝐆 𝐱 𝐈𝐍𝐆 ✦⚜️",
+    "lastClosedWeek": null
+  },
+  "120363426039529201@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "authorized": false,
+    "weeklyEvent": {
+      "type": "audios",
+      "week": "2026-W23",
+      "label": "Locutor/a Oficial",
+      "since": 1780834935293
+    },
+    "authorizedAt": 1780838540371,
+    "authorizedBy": "migration-legacy",
+    "lastClosedWeek": null
+  },
+  "120363409175528837@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {
+        "2026-06-10": {
+          "users": {
+            "2500342067212@lid": 1,
+            "10673614520442@lid": 3,
+            "12975482126414@lid": 1,
+            "15878963896561@lid": 2,
+            "62543783579866@lid": 24,
+            "85908489502898@lid": 2,
+            "90603006214237@lid": 9,
+            "97023764222098@lid": 10,
+            "111712518803651@lid": 1,
+            "192960532590656@lid": 1,
+            "211098431168560@lid": 3,
+            "217489258606658@lid": 4,
+            "226981002117352@lid": 6,
+            "252205479243872@lid": 5,
+            "254769591517197@lid": 2,
+            "265416731533351@lid": 1,
+            "278812617084959@lid": 29
+          },
+          "messages": 104
+        }
+      },
+      "users": {
+        "2500342067212@lid": {
+          "audio": 0,
+          "words": 1,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781131834446,
+          "messages": 1,
+          "stickers": 0,
+          "documents": 0
+        },
+        "10673614520442@lid": {
+          "audio": 0,
+          "words": 1,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781109735896,
+          "messages": 3,
+          "stickers": 2,
+          "documents": 0
+        },
+        "12975482126414@lid": {
+          "audio": 0,
+          "words": 3,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781123215074,
+          "messages": 1,
+          "stickers": 0,
+          "documents": 0
+        },
+        "15878963896561@lid": {
+          "audio": 0,
+          "words": 1,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781106074241,
+          "messages": 2,
+          "stickers": 1,
+          "documents": 0
+        },
+        "62543783579866@lid": {
+          "audio": 0,
+          "words": 43,
+          "images": 0,
+          "commands": 14,
+          "lastSeen": 1781126863435,
+          "messages": 24,
+          "stickers": 0,
+          "documents": 0
+        },
+        "85908489502898@lid": {
+          "audio": 0,
+          "words": 4,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781127152728,
+          "messages": 2,
+          "stickers": 1,
+          "documents": 0
+        },
+        "90603006214237@lid": {
+          "audio": 0,
+          "words": 1,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781131842164,
+          "messages": 9,
+          "stickers": 8,
+          "documents": 0
+        },
+        "97023764222098@lid": {
+          "audio": 0,
+          "words": 35,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781106354295,
+          "messages": 10,
+          "stickers": 1,
+          "documents": 0
+        },
+        "111712518803651@lid": {
+          "audio": 0,
+          "words": 1,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781123161201,
+          "messages": 1,
+          "stickers": 0,
+          "documents": 0
+        },
+        "192960532590656@lid": {
+          "audio": 0,
+          "words": 2,
+          "images": 0,
+          "commands": 1,
+          "lastSeen": 1781127521194,
+          "messages": 1,
+          "stickers": 0,
+          "documents": 0
+        },
+        "211098431168560@lid": {
+          "audio": 0,
+          "words": 8,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781124869705,
+          "messages": 3,
+          "stickers": 0,
+          "documents": 0
+        },
+        "217489258606658@lid": {
+          "audio": 0,
+          "words": 29,
+          "images": 0,
+          "commands": 1,
+          "lastSeen": 1781114530888,
+          "messages": 4,
+          "stickers": 0,
+          "documents": 0
+        },
+        "226981002117352@lid": {
+          "audio": 0,
+          "words": 13,
+          "images": 0,
+          "commands": 2,
+          "lastSeen": 1781128644187,
+          "messages": 6,
+          "stickers": 2,
+          "documents": 0
+        },
+        "252205479243872@lid": {
+          "audio": 0,
+          "words": 4,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781134771769,
+          "messages": 5,
+          "stickers": 3,
+          "documents": 0
+        },
+        "254769591517197@lid": {
+          "audio": 0,
+          "words": 1,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781129875995,
+          "messages": 2,
+          "stickers": 1,
+          "documents": 0
+        },
+        "265416731533351@lid": {
+          "audio": 0,
+          "words": 4,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781118392039,
+          "messages": 1,
+          "stickers": 0,
+          "documents": 0
+        },
+        "278812617084959@lid": {
+          "audio": 0,
+          "words": 50,
+          "images": 0,
+          "commands": 20,
+          "lastSeen": 1781138747792,
+          "messages": 29,
+          "stickers": 0,
+          "documents": 0
+        }
+      },
+      "totals": {
+        "audio": 0,
+        "words": 201,
+        "images": 0,
+        "commands": 38,
+        "messages": 104,
+        "stickers": 19,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": true,
+      "moderation": {
+        "gore": "off",
+        "nsfw": "off",
+        "armas": "off",
+        "drogas": "off"
+      },
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": true,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "authorized": true,
+    "weeklyEvent": null,
+    "authorizedAt": 1781103627084,
+    "authorizedBy": "573106013616",
+    "authorizedName": "🔥SE VALE DE TODO🔥",
+    "lastClosedWeek": null
+  },
+  "120363423579337726@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "weeklyEvent": null,
+    "lastClosedWeek": null
+  },
+  "120363427937244740@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "authorized": false,
+    "weeklyEvent": {
+      "type": "messages",
+      "week": "2026-W23",
+      "label": "Rey/Reina del Chat",
+      "since": 1780834948589
+    },
+    "authorizedAt": 1780838540371,
+    "authorizedBy": "migration-legacy",
+    "lastClosedWeek": null
+  },
+  "120363425936883411@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "weeklyEvent": null,
+    "lastClosedWeek": null
+  },
+  "120363421225674871@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "weeklyEvent": null,
+    "lastClosedWeek": null
+  },
+  "120363420277999608@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "weeklyEvent": null,
+    "lastClosedWeek": null
+  },
+  "120363406535637239@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "weeklyEvent": null,
+    "lastClosedWeek": null
+  },
+  "120363403501963003@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "weeklyEvent": null,
+    "lastClosedWeek": null
+  },
+  "120363401740821106@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "weeklyEvent": null,
+    "lastClosedWeek": null
+  },
+  "120363420754332260@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "weeklyEvent": null,
+    "lastClosedWeek": null
+  },
+  "120363408633872021@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "weeklyEvent": null,
+    "lastClosedWeek": null
+  },
+  "120363408911410896@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {
+        "2026-06-07": {
+          "users": {
+            "62543783579866@lid": 101
+          },
+          "messages": 101
+        },
+        "2026-06-08": {
+          "users": {
+            "62543783579866@lid": 81,
+            "202327453638709@lid": 8
+          },
+          "messages": 89
+        },
+        "2026-06-09": {
+          "users": {
+            "62543783579866@lid": 89,
+            "202327453638709@lid": 4
+          },
+          "messages": 93
+        },
+        "2026-06-10": {
+          "users": {
+            "62543783579866@lid": 48,
+            "202327453638709@lid": 22
+          },
+          "messages": 70
+        },
+        "2026-06-11": {
+          "users": {
+            "62543783579866@lid": 22,
+            "202327453638709@lid": 9
+          },
+          "messages": 31
+        },
+        "2026-06-14": {
+          "users": {
+            "62543783579866@lid": 16,
+            "202327453638709@lid": 5
+          },
+          "messages": 21
+        }
+      },
+      "users": {
+        "62543783579866@lid": {
+          "audio": 2,
+          "words": 1694,
+          "images": 2,
+          "commands": 142,
+          "lastSeen": 1781498741551,
+          "messages": 357,
+          "stickers": 10,
+          "documents": 2
+        },
+        "202327453638709@lid": {
+          "audio": 0,
+          "words": 154,
+          "images": 4,
+          "commands": 14,
+          "lastSeen": 1781498206385,
+          "messages": 48,
+          "stickers": 1,
+          "documents": 0
+        }
+      },
+      "totals": {
+        "audio": 2,
+        "words": 1848,
+        "images": 6,
+        "commands": 156,
+        "messages": 405,
+        "stickers": 11,
+        "documents": 2
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": true,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": true,
+      "moderation": {
+        "gore": "off",
+        "nsfw": "off",
+        "armas": "off",
+        "drogas": "off"
+      },
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": true,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "authorized": true,
+    "weeklyEvent": {
+      "type": "messages",
+      "week": "2026-W23",
+      "label": "Rey/Reina del Chat",
+      "since": 1780834919919
+    },
+    "authorizedAt": 1780890531070,
+    "authorizedBy": "573106013616",
+    "authorizedName": "Hh",
+    "lastClosedWeek": null
+  },
+  "120363406268924439@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {
+        "2026-06-09": {
+          "users": {
+            "62543783579866@lid": 1,
+            "206459648344152@lid": 2
+          },
+          "messages": 3
+        },
+        "2026-06-10": {
+          "users": {
+            "118069422719006@lid": 2,
+            "208688820306135@lid": 1
+          },
+          "messages": 3
+        }
+      },
+      "users": {
+        "62543783579866@lid": {
+          "audio": 0,
+          "words": 1,
+          "images": 0,
+          "commands": 1,
+          "lastSeen": 1781047198189,
+          "messages": 1,
+          "stickers": 0,
+          "documents": 0
+        },
+        "118069422719006@lid": {
+          "audio": 0,
+          "words": 4,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781068039553,
+          "messages": 2,
+          "stickers": 0,
+          "documents": 0
+        },
+        "206459648344152@lid": {
+          "audio": 0,
+          "words": 0,
+          "images": 2,
+          "commands": 0,
+          "lastSeen": 1781057010580,
+          "messages": 2,
+          "stickers": 0,
+          "documents": 0
+        },
+        "208688820306135@lid": {
+          "audio": 0,
+          "words": 10,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781106200703,
+          "messages": 1,
+          "stickers": 0,
+          "documents": 0
+        }
+      },
+      "totals": {
+        "audio": 0,
+        "words": 15,
+        "images": 2,
+        "commands": 1,
+        "messages": 6,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "authorized": true,
+    "weeklyEvent": {
+      "type": "commands",
+      "week": "2026-W23",
+      "label": "Bot-aholic",
+      "since": 1780834957939
+    },
+    "authorizedAt": 1781047198382,
+    "authorizedBy": "573106013616",
+    "authorizedName": "Grupo para hacer amistades",
+    "lastClosedWeek": null
+  },
+  "120363423937087257@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "weeklyEvent": null,
+    "lastClosedWeek": null
+  },
+  "120363410002438781@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "authorized": false,
+    "weeklyEvent": null,
+    "authorizedAt": 1780838540371,
+    "authorizedBy": "migration-legacy",
+    "lastClosedWeek": null
+  },
+  "120363426276292900@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "weeklyEvent": null,
+    "lastClosedWeek": null
+  },
+  "120363426724214053@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "authorized": false,
+    "weeklyEvent": null,
+    "authorizedAt": 1780838540371,
+    "authorizedBy": "migration-legacy",
+    "lastClosedWeek": null
+  },
+  "120363425364775221@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "weeklyEvent": null,
+    "lastClosedWeek": null
+  },
+  "120363354649937974@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "weeklyEvent": null,
+    "lastClosedWeek": null
+  },
+  "120363401054597164@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "weeklyEvent": null,
+    "lastClosedWeek": null
+  },
+  "120363049304053172@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "authorized": false,
+    "weeklyEvent": {
+      "type": "commands",
+      "week": "2026-W23",
+      "label": "Bot-aholic",
+      "since": 1780834944194
+    },
+    "authorizedAt": 1780838540371,
+    "authorizedBy": "migration-legacy",
+    "lastClosedWeek": null
+  },
+  "120363425823895456@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "weeklyEvent": null,
+    "lastClosedWeek": null
+  },
+  "120363428932271880@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {
+        "2026-06-07": {
+          "users": {
+            "62543783579866@lid": 7,
+            "277167795638447@lid": 1
+          },
+          "messages": 8
+        },
+        "2026-06-08": {
+          "users": {
+            "29107379273879@lid": 1,
+            "62543783579866@lid": 23,
+            "184684231299210@lid": 1,
+            "277167795638447@lid": 8
+          },
+          "messages": 33
+        },
+        "2026-06-09": {
+          "users": {
+            "62543783579866@lid": 27,
+            "147614418882605@lid": 5,
+            "277167795638447@lid": 46
+          },
+          "messages": 78
+        },
+        "2026-06-10": {
+          "users": {
+            "62543783579866@lid": 1
+          },
+          "messages": 1
+        },
+        "2026-06-11": {
+          "users": {
+            "35593014784129@lid": 31,
+            "62543783579866@lid": 62,
+            "184684231299210@lid": 16,
+            "277167795638447@lid": 34
+          },
+          "messages": 143
+        }
+      },
+      "users": {
+        "29107379273879@lid": {
+          "audio": 0,
+          "words": 1,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1780954524888,
+          "messages": 1,
+          "stickers": 0,
+          "documents": 0
+        },
+        "35593014784129@lid": {
+          "audio": 0,
+          "words": 106,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781201752988,
+          "messages": 31,
+          "stickers": 1,
+          "documents": 0
+        },
+        "62543783579866@lid": {
+          "audio": 2,
+          "words": 635,
+          "images": 1,
+          "commands": 29,
+          "lastSeen": 1781210924037,
+          "messages": 120,
+          "stickers": 19,
+          "documents": 0
+        },
+        "147614418882605@lid": {
+          "audio": 0,
+          "words": 15,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1780976258029,
+          "messages": 5,
+          "stickers": 1,
+          "documents": 0
+        },
+        "184684231299210@lid": {
+          "audio": 0,
+          "words": 47,
+          "images": 0,
+          "commands": 1,
+          "lastSeen": 1781201712836,
+          "messages": 17,
+          "stickers": 1,
+          "documents": 0
+        },
+        "277167795638447@lid": {
+          "audio": 0,
+          "words": 86,
+          "images": 0,
+          "commands": 6,
+          "lastSeen": 1781209402611,
+          "messages": 89,
+          "stickers": 58,
+          "documents": 0
+        }
+      },
+      "totals": {
+        "audio": 2,
+        "words": 890,
+        "images": 1,
+        "commands": 36,
+        "messages": 263,
+        "stickers": 80,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "authorized": true,
+    "weeklyEvent": {
+      "type": "commands",
+      "week": "2026-W23",
+      "label": "Bot-aholic",
+      "since": 1780834914613
+    },
+    "authorizedAt": 1780896373260,
+    "authorizedBy": "573106013616",
+    "authorizedName": "Top infieles",
+    "lastClosedWeek": null
+  },
+  "120363428742232363@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {
+        "2026-06-07": {
+          "users": {
+            "14830975078520@lid": 1
+          },
+          "messages": 1
+        }
+      },
+      "users": {
+        "14830975078520@lid": {
+          "audio": 0,
+          "words": 1,
+          "images": 0,
+          "commands": 1,
+          "lastSeen": 1780837608706,
+          "messages": 1,
+          "stickers": 0,
+          "documents": 0
+        }
+      },
+      "totals": {
+        "audio": 0,
+        "words": 1,
+        "images": 0,
+        "commands": 1,
+        "messages": 1,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "authorized": false,
+    "weeklyEvent": null,
+    "authorizedAt": 1780838540371,
+    "authorizedBy": "migration-legacy",
+    "lastClosedWeek": null
+  },
+  "120363325088052013@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "authorized": false,
+    "weeklyEvent": {
+      "type": "audios",
+      "week": "2026-W23",
+      "label": "Locutor/a Oficial",
+      "since": 1780834939601
+    },
+    "authorizedAt": 1780838540371,
+    "authorizedBy": "migration-legacy",
+    "lastClosedWeek": null
+  },
+  "120363374034649541@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "weeklyEvent": null,
+    "lastClosedWeek": null
+  },
+  "120363405501167929@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "weeklyEvent": null,
+    "lastClosedWeek": null
+  },
+  "120363427326229764@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "weeklyEvent": null,
+    "lastClosedWeek": null
+  },
+  "573148846006-1633134492@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {
+        "2026-06-09": {
+          "users": {
+            "62543783579866@lid": 56
+          },
+          "messages": 56
+        },
+        "2026-06-10": {
+          "users": {
+            "62543783579866@lid": 144
+          },
+          "messages": 144
+        },
+        "2026-06-11": {
+          "users": {
+            "62543783579866@lid": 21
+          },
+          "messages": 21
+        },
+        "2026-06-14": {
+          "users": {
+            "62543783579866@lid": 114
+          },
+          "messages": 114
+        },
+        "2026-06-15": {
+          "users": {
+            "62543783579866@lid": 16
+          },
+          "messages": 16
+        }
+      },
+      "users": {
+        "62543783579866@lid": {
+          "audio": 5,
+          "words": 21708,
+          "images": 43,
+          "commands": 104,
+          "lastSeen": 1781531725291,
+          "messages": 351,
+          "stickers": 0,
+          "documents": 16
+        }
+      },
+      "totals": {
+        "audio": 5,
+        "words": 21708,
+        "images": 43,
+        "commands": 104,
+        "messages": 351,
+        "stickers": 0,
+        "documents": 16
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "moderation": {
+        "gore": "kick",
+        "nsfw": "warn",
+        "armas": "off",
+        "drogas": "off"
+      },
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "dailySummary": true,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "authorized": true,
+    "weeklyEvent": null,
+    "authorizedAt": 1781024654077,
+    "authorizedBy": "573106013616",
+    "authorizedName": "Anotador",
+    "lastClosedWeek": null
+  },
+  "120363408072514232@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "weeklyEvent": null,
+    "lastClosedWeek": null
+  },
+  "120363425297230115@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "weeklyEvent": null,
+    "lastClosedWeek": null
+  },
+  "120363426224779563@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {
+        "2026-06-07": {
+          "users": {
+            "62543783579866@lid": 3,
+            "205072491401237@lid": 1,
+            "225365876314145@lid": 1
+          },
+          "messages": 5
+        }
+      },
+      "users": {
+        "62543783579866@lid": {
+          "audio": 0,
+          "words": 4,
+          "images": 0,
+          "commands": 3,
+          "lastSeen": 1780855987905,
+          "messages": 3,
+          "stickers": 0,
+          "documents": 0
+        },
+        "205072491401237@lid": {
+          "audio": 0,
+          "words": 8,
+          "images": 0,
+          "commands": 1,
+          "lastSeen": 1780855841806,
+          "messages": 1,
+          "stickers": 0,
+          "documents": 0
+        },
+        "225365876314145@lid": {
+          "audio": 0,
+          "words": 9,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1780860219828,
+          "messages": 1,
+          "stickers": 0,
+          "documents": 0
+        }
+      },
+      "totals": {
+        "audio": 0,
+        "words": 21,
+        "images": 0,
+        "commands": 4,
+        "messages": 5,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": true,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "authorized": false,
+    "weeklyEvent": {
+      "type": "audios",
+      "week": "2026-W23",
+      "label": "Locutor/a Oficial",
+      "since": 1780834923437
+    },
+    "authorizedAt": 1780855809715,
+    "authorizedBy": "62543783579866",
+    "authorizedName": "⚜️⋆༺ 𝐀𝐒𝐓𝐑𝐀 𝐀𝐍𝐆𝐄𝐋𝐒 𝐇𝐘𝐏𝐄 ༻⋆⚜️",
+    "lastClosedWeek": null
+  },
+  "120363405234048954@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "weeklyEvent": null,
+    "lastClosedWeek": null
+  },
+  "120363418607928286@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {
+        "2026-06-07": {
+          "users": {
+            "60855408451707@lid": 4,
+            "62543783579866@lid": 17,
+            "75467625345271@lid": 1,
+            "86106175439050@lid": 40,
+            "95305643089976@lid": 3,
+            "106069200212148@lid": 2,
+            "128841032953956@lid": 12,
+            "129188472324191@lid": 5,
+            "129935830200520@lid": 2,
+            "156230173597832@lid": 18,
+            "158695451299910@lid": 58,
+            "173796489220130@lid": 31,
+            "217489258606658@lid": 58,
+            "264862815023338@lid": 41,
+            "281204477665448@lid": 1
+          },
+          "messages": 293
+        },
+        "2026-06-08": {
+          "users": {
+            "62543783579866@lid": 29,
+            "75467625345271@lid": 1,
+            "129188472324191@lid": 4,
+            "138612150677540@lid": 6,
+            "156230173597832@lid": 2,
+            "158695451299910@lid": 4,
+            "173796489220130@lid": 1,
+            "217489258606658@lid": 114,
+            "227509132116141@lid": 4
+          },
+          "messages": 165
+        },
+        "2026-06-09": {
+          "users": {
+            "62543783579866@lid": 35,
+            "75467625345271@lid": 4,
+            "86106175439050@lid": 10,
+            "95305643089976@lid": 11,
+            "128841032953956@lid": 18,
+            "129188472324191@lid": 2,
+            "132100862832756@lid": 1,
+            "138612150677540@lid": 6,
+            "156230173597832@lid": 12,
+            "158695451299910@lid": 4,
+            "173796489220130@lid": 25,
+            "182755556110545@lid": 8,
+            "207864069152899@lid": 2,
+            "217489258606658@lid": 66,
+            "227509132116141@lid": 36,
+            "281204477665448@lid": 2
+          },
+          "messages": 242
+        },
+        "2026-06-10": {
+          "users": {
+            "60855408451707@lid": 2,
+            "62543783579866@lid": 3,
+            "86106175439050@lid": 5,
+            "95305643089976@lid": 13,
+            "128841032953956@lid": 1,
+            "138612150677540@lid": 4,
+            "156230173597832@lid": 2,
+            "158695451299910@lid": 12,
+            "163965258756309@lid": 1,
+            "173796489220130@lid": 46,
+            "181716442464399@lid": 3,
+            "217489258606658@lid": 35,
+            "227509132116141@lid": 52,
+            "229184454586449@lid": 1,
+            "281204477665448@lid": 10
+          },
+          "messages": 190
+        }
+      },
+      "users": {
+        "60855408451707@lid": {
+          "audio": 0,
+          "words": 19,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781122312898,
+          "messages": 6,
+          "stickers": 1,
+          "documents": 0
+        },
+        "62543783579866@lid": {
+          "audio": 0,
+          "words": 382,
+          "images": 0,
+          "commands": 33,
+          "lastSeen": 1781112641857,
+          "messages": 84,
+          "stickers": 6,
+          "documents": 0
+        },
+        "75467625345271@lid": {
+          "audio": 0,
+          "words": 1,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781056155586,
+          "messages": 6,
+          "stickers": 5,
+          "documents": 0
+        },
+        "86106175439050@lid": {
+          "audio": 1,
+          "words": 148,
+          "images": 3,
+          "commands": 0,
+          "lastSeen": 1781138417006,
+          "messages": 55,
+          "stickers": 1,
+          "documents": 0
+        },
+        "95305643089976@lid": {
+          "audio": 3,
+          "words": 75,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781138406058,
+          "messages": 27,
+          "stickers": 5,
+          "documents": 0
+        },
+        "106069200212148@lid": {
+          "audio": 0,
+          "words": 6,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1780852683998,
+          "messages": 2,
+          "stickers": 0,
+          "documents": 0
+        },
+        "128841032953956@lid": {
+          "audio": 2,
+          "words": 41,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781138420536,
+          "messages": 31,
+          "stickers": 11,
+          "documents": 0
+        },
+        "129188472324191@lid": {
+          "audio": 0,
+          "words": 39,
+          "images": 0,
+          "commands": 1,
+          "lastSeen": 1780968369355,
+          "messages": 11,
+          "stickers": 3,
+          "documents": 0
+        },
+        "129935830200520@lid": {
+          "audio": 0,
+          "words": 11,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1780852586416,
+          "messages": 2,
+          "stickers": 0,
+          "documents": 0
+        },
+        "132100862832756@lid": {
+          "audio": 0,
+          "words": 0,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1780999767282,
+          "messages": 1,
+          "stickers": 1,
+          "documents": 0
+        },
+        "138612150677540@lid": {
+          "audio": 0,
+          "words": 37,
+          "images": 0,
+          "commands": 1,
+          "lastSeen": 1781132723212,
+          "messages": 16,
+          "stickers": 1,
+          "documents": 0
+        },
+        "156230173597832@lid": {
+          "audio": 0,
+          "words": 50,
+          "images": 6,
+          "commands": 0,
+          "lastSeen": 1781113617281,
+          "messages": 34,
+          "stickers": 5,
+          "documents": 0
+        },
+        "158695451299910@lid": {
+          "audio": 0,
+          "words": 278,
+          "images": 2,
+          "commands": 11,
+          "lastSeen": 1781122848013,
+          "messages": 78,
+          "stickers": 1,
+          "documents": 0
+        },
+        "163965258756309@lid": {
+          "audio": 0,
+          "words": 0,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781091311896,
+          "messages": 1,
+          "stickers": 0,
+          "documents": 0
+        },
+        "173796489220130@lid": {
+          "audio": 1,
+          "words": 373,
+          "images": 10,
+          "commands": 0,
+          "lastSeen": 1781138419938,
+          "messages": 103,
+          "stickers": 22,
+          "documents": 0
+        },
+        "181716442464399@lid": {
+          "audio": 1,
+          "words": 1,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781112370414,
+          "messages": 3,
+          "stickers": 1,
+          "documents": 0
+        },
+        "182755556110545@lid": {
+          "audio": 0,
+          "words": 25,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1780980439370,
+          "messages": 8,
+          "stickers": 2,
+          "documents": 0
+        },
+        "207864069152899@lid": {
+          "audio": 0,
+          "words": 5,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781066444293,
+          "messages": 2,
+          "stickers": 0,
+          "documents": 0
+        },
+        "217489258606658@lid": {
+          "audio": 0,
+          "words": 1310,
+          "images": 0,
+          "commands": 84,
+          "lastSeen": 1781138396109,
+          "messages": 273,
+          "stickers": 68,
+          "documents": 0
+        },
+        "227509132116141@lid": {
+          "audio": 1,
+          "words": 253,
+          "images": 3,
+          "commands": 0,
+          "lastSeen": 1781138526691,
+          "messages": 92,
+          "stickers": 25,
+          "documents": 0
+        },
+        "229184454586449@lid": {
+          "audio": 0,
+          "words": 1,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781138431229,
+          "messages": 1,
+          "stickers": 0,
+          "documents": 0
+        },
+        "264862815023338@lid": {
+          "audio": 4,
+          "words": 129,
+          "images": 2,
+          "commands": 0,
+          "lastSeen": 1780862844161,
+          "messages": 41,
+          "stickers": 2,
+          "documents": 0
+        },
+        "281204477665448@lid": {
+          "audio": 0,
+          "words": 36,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781109587644,
+          "messages": 13,
+          "stickers": 1,
+          "documents": 0
+        }
+      },
+      "totals": {
+        "audio": 13,
+        "words": 3220,
+        "images": 26,
+        "commands": 130,
+        "messages": 890,
+        "stickers": 161,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": true,
+      "moderation": {
+        "gore": "off",
+        "nsfw": "off",
+        "armas": "off",
+        "drogas": "off"
+      },
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "authorized": true,
+    "weeklyEvent": null,
+    "authorizedAt": 1780928874072,
+    "authorizedBy": "573106013616",
+    "authorizedName": "Arkal Army 👁️🔪",
+    "lastClosedWeek": null
+  },
+  "120363399119458236@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "weeklyEvent": null,
+    "lastClosedWeek": null
+  },
+  "120363421272406073@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "weeklyEvent": null,
+    "lastClosedWeek": null
+  },
+  "120363405201541241@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "weeklyEvent": null,
+    "lastClosedWeek": null
+  },
+  "120363424049235258@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "weeklyEvent": null,
+    "lastClosedWeek": null
+  },
+  "120363416775038157@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "weeklyEvent": null,
+    "lastClosedWeek": null
+  },
+  "120363403295780341@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "weeklyEvent": null,
+    "lastClosedWeek": null
+  },
+  "120363386380317607@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "weeklyEvent": null,
+    "lastClosedWeek": null
+  },
+  "120363406975398936@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {},
+      "users": {},
+      "totals": {
+        "audio": 0,
+        "words": 0,
+        "images": 0,
+        "commands": 0,
+        "messages": 0,
+        "stickers": 0,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "authorized": false,
+    "weeklyEvent": null,
+    "authorizedAt": 1780838540371,
+    "authorizedBy": "migration-legacy",
+    "lastClosedWeek": null
+  },
+  "120363426386164722@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {
+        "2026-06-07": {
+          "users": {
+            "62543783579866@lid": 11,
+            "80037202100472@lid": 130,
+            "158081304535122@lid": 52,
+            "204849186611419@lid": 43,
+            "222295142473754@lid": 165
+          },
+          "messages": 401
+        },
+        "2026-06-08": {
+          "users": {
+            "43293958225941@lid": 1,
+            "62543783579866@lid": 49,
+            "80037202100472@lid": 3,
+            "204849186611419@lid": 69,
+            "222295142473754@lid": 57,
+            "223849954160701@lid": 3
+          },
+          "messages": 182
+        },
+        "2026-06-09": {
+          "users": {
+            "11394682462213@lid": 1,
+            "20929996443859@lid": 75,
+            "61152163840072@lid": 1,
+            "62543783579866@lid": 111,
+            "80037202100472@lid": 62,
+            "92286666960936@lid": 189,
+            "94395479146745@lid": 38,
+            "105278271971522@lid": 128,
+            "191735946846364@lid": 1,
+            "204849186611419@lid": 248,
+            "223849954160701@lid": 43,
+            "236850971189478@lid": 1,
+            "246458829799539@lid": 2,
+            "254528989433998@lid": 1
+          },
+          "messages": 901
+        },
+        "2026-06-10": {
+          "users": {
+            "11394682462213@lid": 1,
+            "20929996443859@lid": 6,
+            "38032052891716@lid": 1,
+            "52338505052224@lid": 1,
+            "62543783579866@lid": 37,
+            "80037202100472@lid": 64,
+            "105278271971522@lid": 7,
+            "126439928103055@lid": 1,
+            "170089831759989@lid": 16,
+            "204849186611419@lid": 23,
+            "223849954160701@lid": 16,
+            "245629246804027@lid": 1,
+            "275419576185006@lid": 2
+          },
+          "messages": 176
+        },
+        "2026-06-11": {
+          "users": {
+            "11394682462213@lid": 2,
+            "38032052891716@lid": 1,
+            "62543783579866@lid": 12,
+            "80037202100472@lid": 13,
+            "94395479146745@lid": 1,
+            "170089831759989@lid": 2,
+            "204849186611419@lid": 7,
+            "223849954160701@lid": 1,
+            "275419576185006@lid": 4
+          },
+          "messages": 43
+        },
+        "2026-06-14": {
+          "users": {
+            "53807954321632@lid": 10,
+            "62543783579866@lid": 10,
+            "80037202100472@lid": 39,
+            "94395479146745@lid": 3,
+            "99630993952831@lid": 1,
+            "162144242921721@lid": 1,
+            "170089831759989@lid": 1,
+            "204849186611419@lid": 11,
+            "223849954160701@lid": 3,
+            "245629246804027@lid": 1
+          },
+          "messages": 80
+        }
+      },
+      "users": {
+        "11394682462213@lid": {
+          "audio": 0,
+          "words": 15,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781201640560,
+          "messages": 4,
+          "stickers": 0,
+          "documents": 0
+        },
+        "20929996443859@lid": {
+          "audio": 3,
+          "words": 39,
+          "images": 0,
+          "commands": 17,
+          "lastSeen": 1781129398447,
+          "messages": 81,
+          "stickers": 54,
+          "documents": 0
+        },
+        "38032052891716@lid": {
+          "audio": 0,
+          "words": 3,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781213160541,
+          "messages": 2,
+          "stickers": 1,
+          "documents": 0
+        },
+        "43293958225941@lid": {
+          "audio": 0,
+          "words": 8,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1780894653150,
+          "messages": 1,
+          "stickers": 0,
+          "documents": 0
+        },
+        "52338505052224@lid": {
+          "audio": 0,
+          "words": 1,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781110448204,
+          "messages": 1,
+          "stickers": 0,
+          "documents": 0
+        },
+        "53807954321632@lid": {
+          "audio": 0,
+          "words": 16,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781498226173,
+          "messages": 10,
+          "stickers": 4,
+          "documents": 0
+        },
+        "61152163840072@lid": {
+          "audio": 0,
+          "words": 0,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781067543842,
+          "messages": 1,
+          "stickers": 1,
+          "documents": 0
+        },
+        "62543783579866@lid": {
+          "audio": 1,
+          "words": 836,
+          "images": 1,
+          "commands": 72,
+          "lastSeen": 1781498838132,
+          "messages": 230,
+          "stickers": 36,
+          "documents": 0
+        },
+        "80037202100472@lid": {
+          "audio": 0,
+          "words": 1919,
+          "images": 1,
+          "commands": 14,
+          "lastSeen": 1781498704109,
+          "messages": 311,
+          "stickers": 53,
+          "documents": 0
+        },
+        "92286666960936@lid": {
+          "audio": 1,
+          "words": 242,
+          "images": 0,
+          "commands": 8,
+          "lastSeen": 1781065950620,
+          "messages": 189,
+          "stickers": 108,
+          "documents": 0
+        },
+        "94395479146745@lid": {
+          "audio": 0,
+          "words": 78,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781498034165,
+          "messages": 42,
+          "stickers": 16,
+          "documents": 0
+        },
+        "99630993952831@lid": {
+          "audio": 0,
+          "words": 1,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781497799604,
+          "messages": 1,
+          "stickers": 0,
+          "documents": 0
+        },
+        "105278271971522@lid": {
+          "audio": 1,
+          "words": 340,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781068907566,
+          "messages": 135,
+          "stickers": 34,
+          "documents": 0
+        },
+        "126439928103055@lid": {
+          "audio": 0,
+          "words": 1,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781111668990,
+          "messages": 1,
+          "stickers": 0,
+          "documents": 0
+        },
+        "158081304535122@lid": {
+          "audio": 1,
+          "words": 162,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1780853474544,
+          "messages": 52,
+          "stickers": 4,
+          "documents": 0
+        },
+        "162144242921721@lid": {
+          "audio": 0,
+          "words": 1,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781497804997,
+          "messages": 1,
+          "stickers": 0,
+          "documents": 0
+        },
+        "170089831759989@lid": {
+          "audio": 0,
+          "words": 46,
+          "images": 0,
+          "commands": 3,
+          "lastSeen": 1781497800622,
+          "messages": 19,
+          "stickers": 3,
+          "documents": 0
+        },
+        "191735946846364@lid": {
+          "audio": 0,
+          "words": 0,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781056178798,
+          "messages": 1,
+          "stickers": 1,
+          "documents": 0
+        },
+        "204849186611419@lid": {
+          "audio": 0,
+          "words": 943,
+          "images": 2,
+          "commands": 59,
+          "lastSeen": 1781498232565,
+          "messages": 401,
+          "stickers": 84,
+          "documents": 0
+        },
+        "222295142473754@lid": {
+          "audio": 1,
+          "words": 720,
+          "images": 0,
+          "commands": 15,
+          "lastSeen": 1780895784337,
+          "messages": 222,
+          "stickers": 10,
+          "documents": 0
+        },
+        "223849954160701@lid": {
+          "audio": 0,
+          "words": 128,
+          "images": 0,
+          "commands": 23,
+          "lastSeen": 1781497959921,
+          "messages": 66,
+          "stickers": 14,
+          "documents": 0
+        },
+        "236850971189478@lid": {
+          "audio": 0,
+          "words": 0,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781058640147,
+          "messages": 1,
+          "stickers": 1,
+          "documents": 0
+        },
+        "245629246804027@lid": {
+          "audio": 0,
+          "words": 2,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781497804941,
+          "messages": 2,
+          "stickers": 1,
+          "documents": 0
+        },
+        "246458829799539@lid": {
+          "audio": 0,
+          "words": 0,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781065886130,
+          "messages": 2,
+          "stickers": 2,
+          "documents": 0
+        },
+        "254528989433998@lid": {
+          "audio": 0,
+          "words": 2,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781064773006,
+          "messages": 1,
+          "stickers": 0,
+          "documents": 0
+        },
+        "275419576185006@lid": {
+          "audio": 0,
+          "words": 6,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781201624085,
+          "messages": 6,
+          "stickers": 2,
+          "documents": 0
+        }
+      },
+      "totals": {
+        "audio": 8,
+        "words": 5509,
+        "images": 4,
+        "commands": 211,
+        "messages": 1783,
+        "stickers": 429,
+        "documents": 0
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": false,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": false,
+      "moderation": {
+        "gore": "kick",
+        "nsfw": "kick",
+        "armas": "off",
+        "drogas": "off"
+      },
+      "adminDelete": false,
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": false,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "authorized": true,
+    "weeklyEvent": {
+      "type": "images",
+      "week": "2026-W23",
+      "label": "Fotógrafo/a",
+      "since": 1780834929362
+    },
+    "authorizedAt": 1780890821986,
+    "authorizedBy": "573106013616",
+    "authorizedName": "Herederos de espeit 🤑",
+    "lastClosedWeek": null
+  },
+  "__meta": {
+    "migration_revokeAllAuth_v1": 1780839047835,
+    "migration_revokeAllAuth_v2": 1780890126051,
+    "migration_weeklyEventsToFalse_v1": 1780835604467,
+    "migration_legacyGroupsToDynamic_v1": 1780838540371
+  },
+  "120363408277704672@g.us": {
+    "bets": {
+      "active": null,
+      "history": []
+    },
+    "shop": {
+      "items": {}
+    },
+    "stats": {
+      "days": {
+        "2026-06-07": {
+          "users": {
+            "3535395647631@lid": 4,
+            "52120065700046@lid": 2,
+            "62543783579866@lid": 6,
+            "102500115951863@lid": 5,
+            "108955267235860@lid": 3,
+            "164562225647858@lid": 15,
+            "211098431168560@lid": 2,
+            "274650961559633@lid": 1
+          },
+          "messages": 38
+        },
+        "2026-06-08": {
+          "users": {
+            "52120065700046@lid": 1,
+            "62543783579866@lid": 29,
+            "202327453638709@lid": 6,
+            "257136101699791@lid": 1,
+            "278812617084959@lid": 2
+          },
+          "messages": 39
+        },
+        "2026-06-09": {
+          "users": {
+            "1327597879409@lid": 1,
+            "9247903461610@lid": 14,
+            "12975482126414@lid": 37,
+            "21071763865697@lid": 22,
+            "28265968357435@lid": 48,
+            "35390715101437@lid": 1,
+            "52120065700046@lid": 50,
+            "53833841508513@lid": 6,
+            "55577514352854@lid": 7,
+            "62543783579866@lid": 200,
+            "69514683261037@lid": 39,
+            "77442991522017@lid": 51,
+            "85393261261041@lid": 1,
+            "85908489502898@lid": 22,
+            "102500115951863@lid": 29,
+            "128114613084403@lid": 4,
+            "164562225647858@lid": 2,
+            "168118693413028@lid": 20,
+            "177769250041902@lid": 9,
+            "202327453638709@lid": 60,
+            "211411913425138@lid": 6,
+            "217489258606658@lid": 42,
+            "257136101699791@lid": 9,
+            "273954539343971@lid": 1,
+            "275419576185006@lid": 9
+          },
+          "messages": 690
+        },
+        "2026-06-10": {
+          "users": {
+            "45183626412074@lid": 3,
+            "52120065700046@lid": 13,
+            "62543783579866@lid": 1,
+            "105695588413494@lid": 1,
+            "177769250041902@lid": 5,
+            "189610676215825@lid": 7,
+            "281449877999717@lid": 2
+          },
+          "messages": 32
+        }
+      },
+      "users": {
+        "1327597879409@lid": {
+          "audio": 0,
+          "words": 1,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781057977959,
+          "messages": 1,
+          "stickers": 0,
+          "documents": 0
+        },
+        "3535395647631@lid": {
+          "audio": 0,
+          "words": 12,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1780858651960,
+          "messages": 4,
+          "stickers": 1,
+          "documents": 0
+        },
+        "9247903461610@lid": {
+          "audio": 0,
+          "words": 25,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781051814670,
+          "messages": 14,
+          "stickers": 1,
+          "documents": 0
+        },
+        "12975482126414@lid": {
+          "audio": 0,
+          "words": 94,
+          "images": 0,
+          "commands": 16,
+          "lastSeen": 1781050698452,
+          "messages": 37,
+          "stickers": 0,
+          "documents": 0
+        },
+        "21071763865697@lid": {
+          "audio": 0,
+          "words": 79,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781029026399,
+          "messages": 22,
+          "stickers": 5,
+          "documents": 0
+        },
+        "28265968357435@lid": {
+          "audio": 2,
+          "words": 112,
+          "images": 1,
+          "commands": 0,
+          "lastSeen": 1781029244502,
+          "messages": 48,
+          "stickers": 20,
+          "documents": 0
+        },
+        "35390715101437@lid": {
+          "audio": 0,
+          "words": 2,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781053735501,
+          "messages": 1,
+          "stickers": 0,
+          "documents": 0
+        },
+        "45183626412074@lid": {
+          "audio": 0,
+          "words": 7,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781118399884,
+          "messages": 3,
+          "stickers": 0,
+          "documents": 0
+        },
+        "52120065700046@lid": {
+          "audio": 0,
+          "words": 218,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781120516381,
+          "messages": 66,
+          "stickers": 13,
+          "documents": 0
+        },
+        "53833841508513@lid": {
+          "audio": 0,
+          "words": 0,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781028846785,
+          "messages": 6,
+          "stickers": 6,
+          "documents": 0
+        },
+        "55577514352854@lid": {
+          "audio": 0,
+          "words": 14,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781051632999,
+          "messages": 7,
+          "stickers": 0,
+          "documents": 0
+        },
+        "62543783579866@lid": {
+          "audio": 0,
+          "words": 879,
+          "images": 2,
+          "commands": 78,
+          "lastSeen": 1781103939215,
+          "messages": 236,
+          "stickers": 18,
+          "documents": 1
+        },
+        "69514683261037@lid": {
+          "audio": 0,
+          "words": 152,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781053425040,
+          "messages": 39,
+          "stickers": 1,
+          "documents": 0
+        },
+        "77442991522017@lid": {
+          "audio": 0,
+          "words": 117,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781053982532,
+          "messages": 51,
+          "stickers": 25,
+          "documents": 0
+        },
+        "85393261261041@lid": {
+          "audio": 0,
+          "words": 0,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781049689103,
+          "messages": 1,
+          "stickers": 1,
+          "documents": 0
+        },
+        "85908489502898@lid": {
+          "audio": 0,
+          "words": 0,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781053804402,
+          "messages": 22,
+          "stickers": 22,
+          "documents": 0
+        },
+        "102500115951863@lid": {
+          "audio": 0,
+          "words": 101,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781062850855,
+          "messages": 34,
+          "stickers": 0,
+          "documents": 0
+        },
+        "105695588413494@lid": {
+          "audio": 0,
+          "words": 6,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781123914579,
+          "messages": 1,
+          "stickers": 0,
+          "documents": 0
+        },
+        "108955267235860@lid": {
+          "audio": 0,
+          "words": 8,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1780862357346,
+          "messages": 3,
+          "stickers": 0,
+          "documents": 0
+        },
+        "128114613084403@lid": {
+          "audio": 0,
+          "words": 3,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781060856191,
+          "messages": 4,
+          "stickers": 2,
+          "documents": 0
+        },
+        "164562225647858@lid": {
+          "audio": 0,
+          "words": 38,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1780972184346,
+          "messages": 17,
+          "stickers": 3,
+          "documents": 0
+        },
+        "168118693413028@lid": {
+          "audio": 0,
+          "words": 80,
+          "images": 0,
+          "commands": 1,
+          "lastSeen": 1781052290395,
+          "messages": 20,
+          "stickers": 0,
+          "documents": 0
+        },
+        "177769250041902@lid": {
+          "audio": 0,
+          "words": 12,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781094694621,
+          "messages": 14,
+          "stickers": 7,
+          "documents": 0
+        },
+        "189610676215825@lid": {
+          "audio": 0,
+          "words": 23,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781094777103,
+          "messages": 7,
+          "stickers": 2,
+          "documents": 0
+        },
+        "202327453638709@lid": {
+          "audio": 0,
+          "words": 171,
+          "images": 2,
+          "commands": 27,
+          "lastSeen": 1781052319862,
+          "messages": 66,
+          "stickers": 11,
+          "documents": 0
+        },
+        "211098431168560@lid": {
+          "audio": 0,
+          "words": 0,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1780835912577,
+          "messages": 2,
+          "stickers": 2,
+          "documents": 0
+        },
+        "211411913425138@lid": {
+          "audio": 0,
+          "words": 17,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781057258201,
+          "messages": 6,
+          "stickers": 1,
+          "documents": 0
+        },
+        "217489258606658@lid": {
+          "audio": 0,
+          "words": 143,
+          "images": 0,
+          "commands": 3,
+          "lastSeen": 1781030769432,
+          "messages": 42,
+          "stickers": 17,
+          "documents": 0
+        },
+        "257136101699791@lid": {
+          "audio": 1,
+          "words": 20,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781051654287,
+          "messages": 10,
+          "stickers": 2,
+          "documents": 0
+        },
+        "273954539343971@lid": {
+          "audio": 0,
+          "words": 0,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781053608399,
+          "messages": 1,
+          "stickers": 1,
+          "documents": 0
+        },
+        "274650961559633@lid": {
+          "audio": 0,
+          "words": 6,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1780849500073,
+          "messages": 1,
+          "stickers": 0,
+          "documents": 0
+        },
+        "275419576185006@lid": {
+          "audio": 0,
+          "words": 8,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781010575804,
+          "messages": 9,
+          "stickers": 6,
+          "documents": 0
+        },
+        "278812617084959@lid": {
+          "audio": 0,
+          "words": 7,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1780895168616,
+          "messages": 2,
+          "stickers": 0,
+          "documents": 0
+        },
+        "281449877999717@lid": {
+          "audio": 0,
+          "words": 0,
+          "images": 0,
+          "commands": 0,
+          "lastSeen": 1781094771982,
+          "messages": 2,
+          "stickers": 2,
+          "documents": 0
+        }
+      },
+      "totals": {
+        "audio": 3,
+        "words": 2355,
+        "images": 5,
+        "commands": 125,
+        "messages": 799,
+        "stickers": 169,
+        "documents": 1
+      }
+    },
+    "backups": [],
+    "settings": {
+      "adult": false,
+      "godmode": false,
+      "antilink": true,
+      "antiflood": {
+        "max": 5,
+        "action": "delete",
+        "enabled": false,
+        "windowMs": 8000
+      },
+      "antiDelete": true,
+      "moderation": {
+        "gore": "off",
+        "nsfw": "off",
+        "armas": "off",
+        "drogas": "off"
+      },
+      "antiBoredom": false,
+      "personality": "toxico",
+      "antitroyanos": false,
+      "gifsDisabled": true,
+      "disabledUsers": [],
+      "dramaDetector": false,
+      "boredomMinutes": 30,
+      "commandsLocked": false,
+      "botDisabledHere": false,
+      "slowModeSeconds": 0,
+      "weeklyEventsEnabled": false
+    },
+    "tempBans": {},
+    "authorized": true,
+    "weeklyEvent": null,
+    "authorizedAt": 1780894028044,
+    "authorizedBy": "573106013616",
+    "authorizedName": "♡ঔ꧁amistades y más꧂ঔ",
+    "lastClosedWeek": null
+  }
+}

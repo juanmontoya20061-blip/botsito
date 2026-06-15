@@ -1,11 +1,7 @@
 node_modules/
-.data/
-.cache/
+
 bin/
 *.lock
 bot.lock
-.env
-.env.*
-auth_info/
-auth_info_backup/
+
 *.log
