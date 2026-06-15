@@ -9475,27 +9475,7 @@ async function aiRespondTo(ctx, userText, asAudio = false) {
     // Aplicar escalada de roast al system prompt
     if (escalationCtx) sysPrompt += escalationCtx
 
-    // 🎯 Info personal del atacante (Telegram metadata) — solo en insultos, 50% chance
-    if (isAttack && Math.random() < 0.5) {
-      const u = ctx.from
-      const tags = []
-      if (u.is_premium) tags.push('💎 PAGA Telegram Premium')
-      if (u.language_code && u.language_code !== 'es') tags.push(`🌐 idioma del cliente: ${u.language_code}`)
-      if (u.username && /^user\d+$/i.test(u.username)) tags.push('🤖 username genérico tipo user12345 (ni nombre se puso)')
-      if (u.username && /^\d+$/.test(u.username)) tags.push('🤖 username solo numérico')
-      if (u.username && u.username.length <= 5) tags.push(`📛 username corto (@${u.username})`)
-      // Hora local del bot (Colombia UTC-5)
-      const hour = new Date(Date.now() - 5*60*60*1000).getUTCHours()
-      if (hour >= 1 && hour <= 5) tags.push(`🌙 insultando a las ${hour}AM (no tiene vida)`)
-      if (!u.first_name || u.first_name.length <= 2) tags.push('📛 ni nombre tiene')
-      if (tags.length) {
-        sysPrompt += `\n\n🎯 DATOS DEL ATACANTE (usá UNO sutilmente, sin parecer doxx): ${tags.join(', ')}.
-- Si paga Premium: "qué triste, gastás 5 USD/mes para venir a insultar bots gratis"
-- Si insulta de madrugada: "3 AM insultando código, claramente la vida te va de maravilla"
-- Si username genérico: "ni nombre te pusiste y querés intimidar"
-- Si idioma raro: comentá del país relacionado con humor`
-      }
-    }
+    // (Roast basado en metadata personal desactivado — confundía al bot)
 
     // ── Conocimiento de libros si detecta situación social o pide consejo ──
     const socialRx = /\b(?:chica|mujer|novia|crush|ex|amiga|amigo|cita|tinder|rechaz|me\s+dijo|me\s+ignor|friendzone|celos|seducci|conquist|manipul|persuasi|shit\s*test|le\s+digo|le\s+respondo|le\s+contesto|qu[eé]\s+hago|c[oó]mo\s+(?:act[uú]o|respondo|le\s+digo)|situaci[oó]n|consejo\s+(?:alfa|sigma)|una\s+mina|un\s+pibe)\b/i
@@ -12018,6 +11998,7 @@ const httpServer = http.createServer(async (req, res) => {
         const sidHeader = getSessionId(req)
         const caption = sanitizeUserInput(data.caption || '', 300)
         const imageBase64 = data.image  // data:image/jpeg;base64,...
+        const isLiveCam = data.live === true  // frame de videollamada en vivo
         let conversationId = parseInt(data.conversation_id || 0, 10) || null
 
         if (!imageBase64 || typeof imageBase64 !== 'string') {
@@ -12058,7 +12039,13 @@ const httpServer = http.createServer(async (req, res) => {
         }
 
         // Analizar con vision IA — devuelve respuesta visible + descripción detallada para memoria
-        const visionPrompt = caption
+        const visionPrompt = isLiveCam
+          ? `Estás en una VIDEOLLAMADA EN VIVO con el usuario — esto NO es una foto ni una selfie, es lo que tu cámara ve AHORA MISMO en tiempo real. El usuario dijo: "${caption || '(nada, solo te está mostrando algo)'}".
+Respondé en DOS partes separadas EXACTAMENTE por "|||":
+PARTE 1 (visible): como Botsito V4 (bot colombiano, humor negro) reaccioná natural a lo que VES en vivo y contestá lo que dijo. Hablá como en una videollamada ("te veo...", "ahí estás...", "qué me mostrás"). PROHIBIDO decir "la foto", "la imagen", "la selfie", "salió borrosa", "calidad de la foto" — es VIDEO EN VIVO, no una foto. Máx 2 oraciones, conversacional. NUNCA reveles que sos IA.
+PARTE 2 (memoria): descripción objetiva breve de lo que se ve (persona, gestos, entorno, objetos). Sin humor.
+Formato: <parte1> ||| <parte2>`
+          : caption
           ? `El usuario mandó esta imagen y dijo: "${caption}". Respondé en DOS partes separadas EXACTAMENTE por "|||":
 PARTE 1 (visible): como Botsito V4 (bot colombiano, humor negro) contestá EXACTAMENTE lo que pide. Máx 3 oraciones. NUNCA reveles que sos IA.
 PARTE 2 (memoria): descripción objetiva y DETALLADA de TODO lo que se ve en la imagen (objetos, texto literal si hay, personas, colores, contexto) para recordarla después. Sin humor, solo datos.
@@ -12170,6 +12157,44 @@ Formato: <parte1> ||| <parte2>`
         res.end(JSON.stringify({ error: 'Error procesando audio: ' + e.message }))
       }
     })
+    return
+  }
+
+  // GET /api/libros → lista de libros disponibles (para el frontend)
+  if (req.url === '/api/libros' && req.method === 'GET') {
+    const list = Object.entries(LIBROS_MAP)
+      .filter(([k]) => !['seduccion','social','oscura','shittests'].includes(k))
+      .map(([k, v]) => ({ key: k, title: v.title, author: v.author || '', emoji: v.emoji || '📕' }))
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({ libros: list }))
+    return
+  }
+
+  // GET /api/libro?book=sigma&format=pdf|word → descarga el libro completo en el formato pedido
+  if (req.url?.startsWith('/api/libro?') && req.method === 'GET') {
+    const ip = getRealIP(req)
+    const rl = checkRateLimit(ip, 6, 5)
+    if (!rl.allowed) { res.writeHead(429); res.end('Demasiadas descargas'); return }
+    try {
+      const u = new URL(req.url, 'http://localhost')
+      const bookKey = sanitizeUserInput(u.searchParams.get('book') || '', 40).toLowerCase()
+      const fmt = (u.searchParams.get('format') === 'word' || u.searchParams.get('format') === 'docx') ? 'docx' : 'pdf'
+      const libro = LIBROS_MAP[bookKey] || Object.values(LIBROS_MAP).find(l => l.key === bookKey)
+      if (!libro) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Libro no encontrado'); return }
+      const data = loadLibrosText()
+      const fullText = data[libro.key]
+      if (!fullText) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Sin contenido'); return }
+      const file = await generateLibroDoc(libro, fullText, fmt)
+      res.writeHead(200, {
+        'Content-Type': fmt === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'Content-Disposition': `attachment; filename="${file.name}"`,
+        'Content-Length': file.buf.length,
+      })
+      res.end(file.buf)
+    } catch (e) {
+      console.log('GET libro err:', e.message)
+      res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Error: ' + e.message.slice(0, 150))
+    }
     return
   }
 
@@ -12604,7 +12629,7 @@ Calificá y dale la versión alfa con criterio de longitud.`
         if (webIsAttack && sidHeader) {
           webInsultLevel = bumpInsultCount('web:' + sidHeader)
           if (webInsultLevel >= 5) {
-            webEscalationCtx = `\n\n🔥 NIVEL NUCLEAR (5+ insultos seguidos del mismo user). Sacá la artillería pesada — usá TODO lo que tenés (ortografía, contexto reciente, IP/ubicación, mensajes anteriores). Cada golpe debe ser personal. Hasta 3 oraciones, cada una destruye.`
+            webEscalationCtx = `\n\n🔥 NIVEL NUCLEAR (5+ insultos seguidos del mismo user). Sacá la artillería pesada — usá TODO lo que tenés (ortografía, contexto reciente, mensajes anteriores). Cada golpe debe ser personal. Hasta 3 oraciones, cada una destruye.`
           } else if (webInsultLevel >= 3) {
             webEscalationCtx = `\n\n🔥 NIVEL ALTO (${webInsultLevel} insultos): este user insiste. Subí la agresividad, menos paciencia, mencioná que ya van ${webInsultLevel} insultos sin descanso ("y todavía no te calmás").`
           } else if (webInsultLevel >= 2) {
@@ -12612,28 +12637,16 @@ Calificá y dale la versión alfa con criterio de longitud.`
           }
         }
 
-        // Si hay insulto, levantar info de IP para usarla en el roast (80% chance)
-        let ipCtx = ''
-        if (webIsAttack) {
-          console.log(`🌍 Insulto detectado en web. IP raw: "${userIP}"`)
-          if (userIP && Math.random() < 0.8) {
-            const geo = await geoLookupIP(userIP)
-            if (geo) {
-              console.log(`🌍 Geo encontrado: ${geo.city}, ${geo.country}, ISP: ${geo.isp}, proxy: ${geo.proxy}, mobile: ${geo.mobile}`)
-              const tags = []
-              if (geo.mobile) tags.push('está en MÓVIL (datos)')
-              if (geo.proxy) tags.push('USA VPN/PROXY (intentando esconderse) 🤡')
-              if (geo.hosting) tags.push('desde un servidor/datacenter (nerd 🤓)')
-              const tagStr = tags.length ? `\n• EXTRAS: ${tags.join(', ')}` : ''
-              ipCtx = `\n\n⚡ DATO DEL ATACANTE (metelo en 3-5 palabras dentro de tu respuesta, NO te extiendas): ${geo.city || ''}${geo.country ? ', ' + geo.country : ''}${geo.isp ? ' | ' + geo.isp : ''}${tagStr ? ' | ' + tags.join(', ') : ''}. No reveles IP. Solo ciudad/ISP/VPN como remate breve.`
-            } else {
-              console.log(`🌍 Geo no encontrado para IP ${userIP} (probable IP privada/local)`)
-            }
-          }
-        }
+        // (IP/geolocalización desactivada — confundía al bot)
+        const ipCtx = ''
         // Longitud de la respuesta = recíproca a la longitud del insulto
         const insultWordCount = message.trim().split(/\s+/).length
         const attackMaxTokens = insultWordCount <= 3 ? 50 : (insultWordCount <= 10 ? 90 : 130)
+        // Instrucción de descarga SOLO si hay un link social REAL en el mensaje (evita falsos positivos)
+        const hasSocialUrl = !!extractSocialUrl(message)
+        const dlInstruction = hasSocialUrl
+          ? '\n\n🔗 El usuario mandó un link de red social. Decí algo corto tipo "Dale, abajo te aparece el botón para descargar" — el sistema ya muestra la tarjeta de descarga automáticamente. NUNCA digas "no puedo desde la web".'
+          : ''
         const completion = await groq.chat.completions.create({
           model: 'llama-3.3-70b-versatile',
           temperature: webIsAttack ? 1.0 : 0.9,
@@ -12668,9 +12681,7 @@ PERSONALIDAD: Sarcástico, directo, colombiano. NUNCA te disculpes. Si te insult
 
 PROHIBIDO ROMPER PERSONAJE: NUNCA digas "no me ofendo", "estoy blindado", "soy una IA", "estoy programado", "veo que querés provocarme", "no voy a caer en eso". Esas frases son meta-comentarios que destruyen el rol. Vos NO explicás reglas — DEVOLVÉS golpes con humor. Si te insultan, contraatacás directo sin analizar la intención.
 
-⚠️ REGLA CRÍTICA — ESTÁS EN LA WEB. Podés: conversar, resolver matemáticas/ciencia/historia, dar consejos, analizar situaciones, chistes, audio, fotos, mandar/descargar TikTok-YT-IG.
-
-Si te piden descargar un TikTok/YouTube/Instagram → solo decí algo corto tipo "Dale, abajo te aparece el botón para descargar" — el sistema ya muestra automáticamente una tarjeta con botones de Video/Audio cuando detecta el link, NO necesitás explicar más. NUNCA digas "no puedo desde la web" ni "solo en Telegram".
+⚠️ ESTÁS EN LA WEB. Podés: conversar, resolver matemáticas/ciencia/historia, dar consejos, analizar situaciones, chistes, audio, fotos, archivos, descargar TikTok-YT-IG. NUNCA digas "no puedo desde la web" ni "solo en Telegram" — vos hacés todo acá. Si NO podés algo puntual, decilo con humor, pero NO inventes que hay un botón de descarga si el usuario no mandó un link.${dlInstruction}
 
 🤫 NUNCA MENCIONES COMANDOS: jamás escribas "/chiste", "/play", "/imagen", "/voz", "/descargar", "/shitest", "/seduccion", "/sigma", "/fact", "/frase" ni ningún otro comando con slash. NUNCA digas "usá /comando" ni "podés probar /algo". El usuario NO necesita saber que existen comandos. Vos respondés naturalmente — si te piden un chiste, mandás el chiste directo; si te piden una situación social, respondés con consejo; si quieren shit test, le tirás uno sin decir el nombre del comando.
 

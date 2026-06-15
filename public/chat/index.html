@@ -732,6 +732,23 @@ function extractSocialUrl(text) {
   return m ? m[0] : null;
 }
 
+// ──── Detección de pedido de libro ────
+const LIBROS = [
+  { key: 'sigma', title: 'SIGMA', rx: /\bsigma\b/i },
+  { key: '120lecciones', title: '120 Lecciones', rx: /\b120\s*lecciones|lecciones\b/i },
+  { key: 'biblia', title: 'La Biblia de la Seducción', rx: /\bbiblia\b|biblia\s+de\s+la\s+seducci/i },
+  { key: '110shittests', title: '110 Shit Tests', rx: /\b110\s*shit|110\b/i },
+  { key: 'psicologia', title: 'Psicología Social', rx: /\bpsicolog[íi]a\s+social|psicolog[íi]a\b/i },
+  { key: 'manipulacion', title: 'Manipulación Oscura', rx: /\bmanipulaci[óo]n|oscura\b/i },
+];
+const BOOK_REQUEST_RX = /\b(?:p[aá]same|pasame|dame|mand[áa]me|env[íi]ame|env[íi]a|quiero|necesito|descarg[áa]r?(?:me)?|baj[áa]r?(?:me)?|comparte|reg[áa]lame)\b[\s\S]{0,30}\blibro\b|\blibro\s+(?:de\s+|del\s+)?(?:sigma|psicolog|manipulaci|biblia|lecciones|shit)/i;
+function detectBookRequest(text) {
+  if (!text || !/\blibro\b/i.test(text)) return null;
+  if (!BOOK_REQUEST_RX.test(text)) return null;
+  for (const b of LIBROS) { if (b.rx.test(text)) return b; }
+  return null; // pidió "un libro" pero sin especificar cuál
+}
+
 // ──── Shitest request detection ────
 // Detecta cualquier mención de shitest/shit test/prueba social en cualquier parte del mensaje.
 // Cubre: shitest, shittest, shit test, shitests, /shitest, "dame un shitest", "lanzame un shit test", etc.
@@ -742,6 +759,30 @@ const SHITEST_CANCEL_RX = /^\s*(?:cancelar|cancel|salir|skip|saltar|stop|ya\s+no
 const NEEDS_SEARCH_RX = /\b(?:busc[áa]|investig[áa]|googlea|qu[ié]en\s+(?:es|fue|gan[óo]|invent[óo]|descubri[óo])|cu[áa]ndo\s+(?:fue|es|sali[óo]|ocurri[óo]|pas[óo])|d[óo]nde\s+(?:queda|est[áa]|naci[óo])|cu[áa]nto(?:s)?\s+(?:cuesta|vale|mide|pesa|hay|son|es)|precio\s+de|cotizaci[óo]n|d[óo]lar|euro|bitcoin|noticias?|[úu]ltimo|reciente|actualidad|qu[ée]\s+pas[óo]\s+(?:con|en)|resultado\s+de|capital\s+de|poblaci[óo]n\s+de|deriv|integr|ecuaci[óo]n|l[íi]mite|factoriz|resolv[ée]|calcul[áa]|cu[áa]nto\s+es|f[óo]rmula|teorema|historia\s+de|biograf[íi]a|estad[íi]stic|compar[áa]|diferencia\s+entre|por\s+qu[ée]\s+|explic[áa]me\s+(?:c[óo]mo|por\s+qu[ée]|en\s+detalle))/i;
 
 // ──── Download Card ────
+function BookCard({ bookKey, title }) {
+  const [busy, setBusy] = useState(false);
+  function download(fmt) {
+    setBusy(true);
+    const url = `/api/libro?book=${encodeURIComponent(bookKey)}&format=${fmt}`;
+    try {
+      if (/wv|BotsitoApp/i.test(navigator.userAgent)) { window.location.href = url; }
+      else { const a = document.createElement('a'); a.href = url; a.download = ''; document.body.appendChild(a); a.click(); document.body.removeChild(a); }
+    } catch (e) { alert('Error: ' + e.message); }
+    setTimeout(() => setBusy(false), 4000);
+  }
+  return (
+    <div className="dl-card">
+      <div className="icon">📕</div>
+      <div className="info">
+        <div className="name">{title}</div>
+        <div className="meta">{busy ? 'Generando…' : 'Libro completo'}</div>
+      </div>
+      <button disabled={busy} onClick={() => download('pdf')}>📄 PDF</button>
+      <button disabled={busy} onClick={() => download('word')}>📝 Word</button>
+    </div>
+  );
+}
+
 function DownloadCard({ url }) {
   const [busy, setBusy] = useState(false);
   const platform = useMemo(() => {
@@ -842,9 +883,12 @@ function VoiceMode({ onTurn, onClose }) {
     try {
       const v = videoRef.current, c = canvasRef.current;
       if (!v.videoWidth) return null;
-      c.width = 640; c.height = Math.round(640 * v.videoHeight / v.videoWidth);
-      c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
-      return c.toDataURL('image/jpeg', 0.7);
+      const W = 960;
+      c.width = W; c.height = Math.round(W * v.videoHeight / v.videoWidth);
+      const ctx2d = c.getContext('2d');
+      ctx2d.imageSmoothingEnabled = true; ctx2d.imageSmoothingQuality = 'high';
+      ctx2d.drawImage(v, 0, 0, c.width, c.height);
+      return c.toDataURL('image/jpeg', 0.88);
     } catch { return null; }
   }
 
@@ -1161,8 +1205,8 @@ function App() {
     let reply = '', newConvId = convId, audio = null;
 
     if (frameDataUrl) {
-      // Con cámara → vision entiende lo que ve + la pregunta, y responde en voz
-      const r = await api('/api/image', { method: 'POST', body: JSON.stringify({ image: frameDataUrl, caption: transcription, conversation_id: convId, audio_response: true }) });
+      // Con cámara → videollamada en vivo: vision ve el frame actual + responde en voz
+      const r = await api('/api/image', { method: 'POST', body: JSON.stringify({ image: frameDataUrl, caption: transcription, conversation_id: convId, audio_response: true, live: true }) });
       reply = r.reply || ''; newConvId = r.conversation_id || convId; audio = r.audio || null;
     } else {
       // audio_response:true → el server devuelve mp3 (gtts), confiable en WebView Android
@@ -1279,6 +1323,28 @@ function App() {
     const messageText = (text || input).trim();
     if ((!messageText && !pendingImage) || sending) return;
     setLoadingKind('typing'); // por defecto; se ajusta a 'searching' si la pregunta lo amerita
+
+    // ── Detectar pedido de libro ──
+    if (!activeShitest && !pendingImage) {
+      const book = detectBookRequest(messageText);
+      if (book) {
+        setInput('');
+        setMessages(prev => [...prev,
+          { id: Date.now(), role: 'user', content: messageText },
+          { id: Date.now()+1, role: 'assistant', content: `Dale, acá tenés "${book.title}" completo. Elegí el formato:`, metadata: { kind: 'book', bookKey: book.key, title: book.title } },
+        ]);
+        return;
+      }
+      // Pidió "un libro" sin especificar → listar opciones
+      if (/\blibro\b/i.test(messageText) && BOOK_REQUEST_RX.test(messageText)) {
+        setInput('');
+        setMessages(prev => [...prev,
+          { id: Date.now(), role: 'user', content: messageText },
+          { id: Date.now()+1, role: 'assistant', content: 'Tengo estos: SIGMA, 120 Lecciones, La Biblia de la Seducción, 110 Shit Tests, Psicología Social y Manipulación Oscura. ¿Cuál querés?' },
+        ]);
+        return;
+      }
+    }
 
     // ── Detectar pedido de shitest ──
     if (!activeShitest && !pendingImage && SHITEST_START_RX.test(messageText)) {
@@ -1627,6 +1693,7 @@ function App() {
                       {meta?.dataUrl && <img className="msg-image" src={meta.dataUrl} alt="" onClick={() => window.open(meta.dataUrl, '_blank')} />}
                       {meta?.audioUrl && <audio controls src={meta.audioUrl} style={{marginTop: 6, maxWidth: 280, display: 'block'}} />}
                       {socialUrl && <DownloadCard url={socialUrl} />}
+                      {meta?.kind === 'book' && <BookCard bookKey={meta.bookKey} title={meta.title} />}
                     </div>
                   </div>
                 );
