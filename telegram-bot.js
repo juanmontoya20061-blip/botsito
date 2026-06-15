@@ -755,6 +755,40 @@ async function tiktokFallbackAPI(url) {
   }
 }
 
+// Descarga TODOS los items de un post (carrusel de IG con varias fotos/videos)
+// Devuelve array de { buffer, type, filename }. Best-effort: IG suele requerir auth.
+async function downloadSocialMediaMulti(url) {
+  url = await resolveShortUrl(url)
+  const yt = await getYtDlp()
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'tg-multi-'))
+  const out = path.join(dir, '%(autonumber)s.%(ext)s')
+  const flags = [
+    '--no-check-certificates', '--no-warnings', '--socket-timeout', '30',
+    '--retries', '3', '--yes-playlist',
+    '--user-agent', 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)',
+    '--add-header', 'Referer: https://www.instagram.com/',
+    '-o', out,
+  ]
+  try {
+    await yt.execPromise([url, ...flags], { windowsHide: true, maxBuffer: 1024 * 1024 * 128 })
+  } catch (e) {
+    console.log('IG multi 1er intento:', e.message?.slice(0, 80))
+  }
+  let files = []
+  try { files = (await fs.readdir(dir)).sort() } catch {}
+  const results = []
+  for (const f of files) {
+    if (!/\.(mp4|webm|mov|mkv|jpg|jpeg|png|webp)$/i.test(f)) continue
+    try {
+      const buffer = await fs.readFile(path.join(dir, f))
+      const type = /\.(mp4|webm|mov|mkv)$/i.test(f) ? 'video' : 'image'
+      results.push({ buffer, type, filename: f })
+    } catch {}
+  }
+  setTimeout(() => fs.rm(dir, { recursive: true, force: true }).catch(() => {}), 30_000)
+  return results
+}
+
 async function downloadSocialMedia(url) {
   // 0. Resolver short URLs primero
   url = await resolveShortUrl(url)
@@ -12218,6 +12252,28 @@ Formato: <parte1> ||| <parte2>`
         res.end('URL no válida')
         return
       }
+
+      // Instagram (y solo si NO pidió audio): intentar carrusel completo → si hay varias, zip
+      if (/instagram\.com/i.test(social.url) && !wantsAudio) {
+        try {
+          const items = await downloadSocialMediaMulti(social.url)
+          if (items.length > 1) {
+            const JSZip = require('jszip')
+            const zip = new JSZip()
+            items.forEach((it, i) => zip.file(`${String(i+1).padStart(2,'0')}_${it.filename}`, it.buffer))
+            const zipBuf = await zip.generateAsync({ type: 'nodebuffer' })
+            res.writeHead(200, {
+              'Content-Type': 'application/zip',
+              'Content-Disposition': `attachment; filename="instagram_${Date.now()}.zip"`,
+              'Content-Length': zipBuf.length,
+            })
+            res.end(zipBuf)
+            return
+          }
+          // Si solo trajo 1, seguir al flujo normal de abajo
+        } catch (e) { console.log('IG multi err:', e.message) }
+      }
+
       const dl = await downloadSocialMedia(social.url)
       if (!dl?.buffer) {
         res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' })
