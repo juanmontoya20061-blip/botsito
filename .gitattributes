@@ -1,0 +1,14 @@
+# Normalizar fin de línea a LF (frena el churn CRLF<->LF en Windows)
+* text=auto eol=lf
+
+# Binarios: nunca tocar
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.mp3 binary
+*.mp4 binary
+*.ico binary
+*.zip binary
+*.pdf binary
