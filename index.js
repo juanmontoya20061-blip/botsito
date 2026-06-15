@@ -6484,28 +6484,34 @@ console.log('[startBot] prepareAnimeImages OK')
 
   activeSock = sock
 
-  // ── Vinculación por CÓDIGO (8 dígitos) en vez de QR — ideal para Railway ──
-  // Si WA_PAIRING_NUMBER está seteado (número del bot, ej: 573106013616) y no está registrado,
-  // pedimos un código. En WhatsApp: Dispositivos vinculados → Vincular con número de teléfono → escribir código.
-  if (process.env.WA_PAIRING_NUMBER && !state.creds.registered) {
+  // ── Modo de vinculación: si hay WA_PAIRING_NUMBER → código (8 dígitos), sino QR ──
+  const usePairing = !!process.env.WA_PAIRING_NUMBER && !state.creds.registered
+  let pairingRequested = false  // pedir el código UNA sola vez (no regenerar)
+
+  // Pedir el código de vinculación una vez (estable). Funciona mejor que QR en Railway.
+  if (usePairing) {
     setTimeout(async () => {
+      if (pairingRequested || state.creds.registered) return
+      pairingRequested = true
       try {
         const num = String(process.env.WA_PAIRING_NUMBER).replace(/\D/g, '')
         const code = await sock.requestPairingCode(num)
         const pretty = code?.match(/.{1,4}/g)?.join('-') || code
         console.log('\n══════════════════════════════════')
         console.log(`🔑 CÓDIGO DE VINCULACIÓN: ${pretty}`)
-        console.log('   WhatsApp → Dispositivos vinculados →')
-        console.log('   "Vincular con número de teléfono" → escribí el código')
+        console.log('   Tenés ~2 min. En WhatsApp del bot:')
+        console.log('   Ajustes → Dispositivos vinculados → Vincular un dispositivo')
+        console.log('   → "Vincular con número de teléfono" → escribí el código')
         console.log('══════════════════════════════════\n')
       } catch (e) {
-        console.log('No pude pedir código de vinculación (cae a QR):', e.message)
+        console.log('No pude pedir código de vinculación:', e.message)
       }
-    }, 3000)
+    }, 3500)
   }
 
   sock.ev.on('connection.update', ({ connection, lastDisconnect, qr }) => {
-   if (qr) {
+   if (qr && !usePairing) {
+  // Solo mostramos QR si NO estamos en modo código (sino se pelean y el código expira)
   console.log('QR_DATA:' + qr)
   qrcode.generate(qr, { small: true })
 }
