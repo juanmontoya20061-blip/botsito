@@ -6441,6 +6441,25 @@ console.log('[startBot] prepareAnimeImages...')
 await prepareAnimeImages()
 console.log('[startBot] prepareAnimeImages OK')
 
+  // ── Restaurar sesión desde variable de entorno (para Railway) ──
+  // El volumen montado en /app/auth_info TAPA lo que se sube por git, así que
+  // la sesión local se inyecta por env. Solo escribe si el volumen está vacío.
+  try {
+    const authDir = path.join(process.cwd(), 'auth_info')
+    const credsPath = path.join(authDir, 'creds.json')
+    if (process.env.WA_CREDS_B64 && !fsSync.existsSync(credsPath)) {
+      fsSync.mkdirSync(authDir, { recursive: true })
+      const json = Buffer.from(process.env.WA_CREDS_B64, 'base64').toString('utf8')
+      JSON.parse(json) // validar que es JSON antes de escribir
+      fsSync.writeFileSync(credsPath, json)
+      console.log('✅ creds.json restaurado desde WA_CREDS_B64 (sesión inyectada)')
+    } else if (process.env.WA_CREDS_B64 && fsSync.existsSync(credsPath)) {
+      console.log('ℹ️ Ya existe creds.json en el volumen, no se pisa con WA_CREDS_B64')
+    }
+  } catch (e) {
+    console.log('⚠️ No pude restaurar WA_CREDS_B64:', e.message)
+  }
+
   console.log('[startBot] useMultiFileAuthState...')
   const { state, saveCreds } = await useMultiFileAuthState('auth_info')
   console.log('[startBot] fetchLatestBaileysVersion (timeout 10s)...')
