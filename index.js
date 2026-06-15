@@ -6484,6 +6484,26 @@ console.log('[startBot] prepareAnimeImages OK')
 
   activeSock = sock
 
+  // ── Vinculación por CÓDIGO (8 dígitos) en vez de QR — ideal para Railway ──
+  // Si WA_PAIRING_NUMBER está seteado (número del bot, ej: 573106013616) y no está registrado,
+  // pedimos un código. En WhatsApp: Dispositivos vinculados → Vincular con número de teléfono → escribir código.
+  if (process.env.WA_PAIRING_NUMBER && !state.creds.registered) {
+    setTimeout(async () => {
+      try {
+        const num = String(process.env.WA_PAIRING_NUMBER).replace(/\D/g, '')
+        const code = await sock.requestPairingCode(num)
+        const pretty = code?.match(/.{1,4}/g)?.join('-') || code
+        console.log('\n══════════════════════════════════')
+        console.log(`🔑 CÓDIGO DE VINCULACIÓN: ${pretty}`)
+        console.log('   WhatsApp → Dispositivos vinculados →')
+        console.log('   "Vincular con número de teléfono" → escribí el código')
+        console.log('══════════════════════════════════\n')
+      } catch (e) {
+        console.log('No pude pedir código de vinculación (cae a QR):', e.message)
+      }
+    }, 3000)
+  }
+
   sock.ev.on('connection.update', ({ connection, lastDisconnect, qr }) => {
    if (qr) {
   console.log('QR_DATA:' + qr)
