@@ -116,7 +116,8 @@ ownerNumber: '62543783579866',
 // ── PATHS ───────────────────────────────────────────────────
 const YTDLP_PATH = path.join(__dirname, 'bin', process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp')
 const GIF_CACHE_DIR = path.join(__dirname, '.cache', 'gifs')
-const INSTANCE_LOCK_FILE = path.join(__dirname, 'bot.lock')
+// El candado va en tmp (siempre escribible, incluso con usuario no-root en Docker)
+const INSTANCE_LOCK_FILE = path.join(os.tmpdir(), 'botsito-wa.lock')
 const DATA_DIR = path.join(__dirname, '.data')
 const KARMA_FILE = path.join(DATA_DIR, 'karma.json')
 const MARRIAGES_FILE = path.join(DATA_DIR, 'marriages.json')
@@ -4065,8 +4066,9 @@ function acquireInstanceLock() {
     process.once('SIGINT', () => { release(); process.exit(0) })
     process.once('SIGTERM', () => { release(); process.exit(0) })
   } catch (e) {
-    console.error('No pude crear candado de instancia:', e.message)
-    process.exit(1)
+    // No-fatal: en Railway (1 réplica por servicio) no hace falta el candado.
+    // Si no se puede escribir (permisos/Docker), seguimos igual.
+    console.warn('⚠️ No pude crear candado de instancia (sigo igual):', e.message)
   }
 }
 
