@@ -5,3 +5,13 @@ bin/
 bot.lock
 
 *.log
+
+# Secretos / sesión — NUNCA subir
+.env
+.env.*
+auth_info/
+auth_info_backup/
+wa_creds_b64.txt
+wa_session_b64.txt
+.data/
+.cache/
